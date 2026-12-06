@@ -1,239 +1,296 @@
-# MKC Back Office
+# MKC Trade Center POS Back Office
 
-A read-only web viewer for the **BUSY Accounting** company database (`BusyComp0021_db12026`):
-sales invoices, purchases and returns, items and stock, customer/supplier ledgers and a
-customer-by-product discount report, behind a user login with an admin panel.
+**Version:** `v1.2.0` · **Status:** Production-Ready Native Windows Deployment (No Docker Required)  
+**Location:** No. 69, Kurunegala Road, Galgamuwa · **Credit:** Designed By [ArshaD AhameD](https://arshadahamed.com)
 
-Stack: Next.js 16 (App Router) · React 19 · Tailwind CSS 4 · `mssql` (msnodesqlv8 for Windows auth, tedious for SQL logins) · `jose` sessions ·
-`bcryptjs` · Recharts · lucide icons.
+A fast, **strictly read-only** web back-office & business intelligence portal for the **BUSY Accounting** SQL Server database (`BusyComp0021_db12026`, compatible with **SQL Server 2008 R2 through SQL Server 2025** and optional MySQL/MariaDB mirror).
 
-The database analysis this app is built on is in [`../docs/DATABASE_ANALYSIS.md`](../docs/DATABASE_ANALYSIS.md).
+> **Zero Write Access Guarantee:** Every database query is verified by [`src/lib/sql-guard.ts`](src/lib/sql-guard.ts) and executed as read-only `SELECT` under `READ UNCOMMITTED`. Nothing in this web app can ever edit, delete, or lock BUSY desktop records.
 
-## 1. Prepare SQL Server (one time)
+---
 
-The Node driver talks to SQL Server over TCP/IP, which is **off** by default.
+## Quick Navigation
 
-1. Open **SQL Server 2025 Configuration Manager** → _SQL Server Network Configuration_ →
-   _Protocols for SQLSERVER2025_ → right-click **TCP/IP** → **Enable**.
-2. (Recommended) TCP/IP → _Properties_ → _IP Addresses_ → **IPAll**: clear _TCP Dynamic Ports_,
-   set _TCP Port_ = `1433`.
-3. _SQL Server Services_ → restart **SQL Server (SQLSERVER2025)**.
-4. Keep **SQL Server Browser** running if you connect by instance name instead of a port.
+- [1. System URLs & Quick Reference](#1-system-urls--quick-reference)
+- [2. Safely Updating an Existing Installation (Keep `.env.local` & Settings)](#2-safely-updating-an-existing-installation-keep-envlocal--settings)
+- [3. First-Time Setup on a New Windows PC](#3-first-time-setup-on-a-new-windows-pc)
+- [4. Environment Variables (`.env.local`)](#4-environment-variables-envlocal)
+- [5. Daily Startup, Shutdown & Windows Boot Auto-Start](#5-daily-startup-shutdown--windows-boot-auto-start)
+- [6. Maintenance Mode (Turn ON & Turn OFF)](#6-maintenance-mode-turn-on--turn-off)
+- [7. Screens & Features Guide](#7-screens--features-guide)
+- [8. Alerts, Limits & Security Controls](#8-alerts-limits--security-controls)
+- [9. Versioning & Release Workflow](#9-versioning--release-workflow)
+- [10. Optional MySQL / MariaDB Copy & Previous Financial Years](#10-optional-mysql--mariadb-copy--previous-financial-years)
+- [11. Scripts & Project Map](#11-scripts--project-map)
 
-By default the app signs in with **Windows authentication**: it connects as the Windows account that runs `npm run dev` / `npm run start` (through the installed _ODBC Driver 18 for SQL Server_), so no database password is stored anywhere. If you later run the app under a different account (for example as a Windows service), give that account a SQL Server login with `db_datareader` on the BUSY database. To use a SQL Server login instead, set `DB_AUTH=sql` and fill `DB_USER` / `DB_PASSWORD`; [`sql/create-readonly-login.sql`](sql/create-readonly-login.sql) creates a read-only one.
+Additional guides:
+- [`PORTABLE_DEPLOYMENT.md`](PORTABLE_DEPLOYMENT.md) — Step-by-step portable Windows migration, SQL Server 2008 R2 TCP/IP setup & Cloudflare Tunnel checklist
+- [`CHANGELOG.md`](CHANGELOG.md) — Full Semantic Versioning (`SemVer 2.0.0`) release history
 
-## 2. Configure
+---
 
-After the first start an administrator can change the database connection on **Admin → Database & data → Database connection** (find SQL Servers on the network, Windows authentication or SQL login, database list, optional connection string). Those settings are saved in `data/connection.json` and override the `DB_*` values below, which remain the fallback (**Use .env.local settings**). See `docs/BACKUP_SYNC.md` for connecting to the ERP PC directly.
+## 1. System URLs & Quick Reference
 
-Edit `.env.local` (a template is in `.env.example`):
+| Purpose | URL / Path |
+| --- | --- |
+| **Local Dashboard** | `http://localhost:3002/dashboard` |
+| **Public Dashboard (Cloudflare Tunnel)** | `https://busy.mkctc.cc/dashboard` |
+| **Sign-In Screen** | `/login` (always open for administrators, even in Maintenance Mode) |
+| **Maintenance Status Screen** | `/maintenance` (admins can preview anytime at `/maintenance?preview=1`) |
+| **Readiness / Health JSON** | `/api/health` (returns HTTP `200`, `status`, `maintenance`, `version`, `build`) |
+| **Runtime Secrets (Never in Git)** | `.env.local` |
+| **Runtime App Data (Never in Git)** | `data\` (users, 2FA, devices, settings, price history, activity log, branding) |
 
-| Variable                 | Meaning                                                                                    |
-| ------------------------ | ------------------------------------------------------------------------------------------ |
-| `DB_AUTH`                | `windows` (default, no password) or `sql` (uses `DB_USER` / `DB_PASSWORD`)                 |
-| `DB_ODBC_DRIVER`         | ODBC driver for Windows authentication, `ODBC Driver 18 for SQL Server`                    |
-| `DB_SERVER`              | `localhost` or the PC name / IP of the SQL Server                                          |
-| `DB_INSTANCE`            | `SQLSERVER2025` (leave `DB_PORT` empty to use this)                                        |
-| `DB_PORT`                | `1433` if you fixed the port in step 1.2 (overrides the instance name)                     |
-| `DB_NAME`                | `BusyComp0021_db12026`                                                                     |
-| `DB_USER`, `DB_PASSWORD` | only for `DB_AUTH=sql`                                                                     |
-| `SESSION_SECRET`         | long random text; changing it signs everybody out                                          |
-| `COOKIE_SECURE`          | `true` only when served over HTTPS                                                         |
-| `SESSION_HOURS`          | how long a sign-in lasts (default 12)                                                      |
-| `TRUST_PROXY`            | `true` only behind a reverse proxy you control; lets the activity log show real client IPs |
+**Tech Stack:** Next.js 16 (App Router + Turbopack) · React 19 · TypeScript 5 · Tailwind CSS 4 · `mssql` (`tedious` for SQL login + `msnodesqlv8` for Windows Auth) · `mysql2` (optional copy) · `jose` JWT sessions · `bcryptjs` · Recharts · GSAP · Lucide icons.
 
-## 3. Run
+---
+
+## 2. Safely Updating an Existing Installation (Keep `.env.local` & Settings)
+
+If this system is **already installed and configured** with your **Cloudflare Tunnel token**, **DeepSeek API key**, **SQL Server connection**, and **`SESSION_SECRET`**, you do **not** need to reconfigure anything when upgrading to newer code.
+
+### Protected Files & Folders (Never Delete or Overwrite)
+
+| File / Folder | What It Stores | Why You Must Keep It |
+| --- | --- | --- |
+| **`.env.local`** | `CLOUDFLARE_TUNNEL_TOKEN`, `DEEPSEEK_API_KEY`, SQL Server config, `SESSION_SECRET`, URLs | Keeping the same `SESSION_SECRET` preserves all existing 2FA secrets, approved devices, and encrypted keys without re-setup. |
+| **`data\`** | `users.json`, `devices.json`, `settings.json`, `activity.jsonl`, `price-history.json`, `branding\`, `connection.json` | Holds all accounts, permissions, custom settings, uploaded logos, and tracked price history. |
+| **`%USERPROFILE%\.cloudflared\`** | Cloudflare Tunnel config/credentials (if using named tunnel config) | Keeps your public domain (`busy.mkctc.cc`) routing intact. |
+
+> **Recommended 2-second safety step before any update:** Copy `.env.local` and `data\` to a backup folder outside the project (for example `C:\MKC-Backup`).
+
+### Method A — Updating via Git (Recommended & Safest)
+
+Both `.env.local` and `data\` are listed in [`.gitignore`](.gitignore), so `git pull` **never touches or overwrites them**.
+
+Open **PowerShell** in the installed project folder:
 
 ```powershell
+# 1. Stop the running app (or close the start-busy-tunnel.bat window)
+.\stop-app.bat
+
+# 2. Pull the latest code from GitHub
+git pull origin main
+
+# 3. Install any updated dependencies and rebuild production bundle
 npm install
-npm run dev          # development, http://localhost:3002
+npm run build
+
+# 4. Restart the app and Cloudflare Tunnel
+.\start-busy-tunnel.bat
 ```
 
-For daily use on the shop network, always run the **production build**. It is several times faster than `npm run dev` (pages
-typically load in 0.1–0.5 s the first time and 15–80 ms after that):
+*(If Git warns about a local edit to a tracked file such as `AGENTS.md`, run `git checkout -- .` first, then `git pull origin main`. This still never touches `.env.local` or `data\`.)*
 
-```powershell
-.\start-app.ps1            # builds if the code changed, then serves on port 3002
-```
+### Method B — Manual Copy-Paste / USB / ZIP Overwrite (No Git on Target PC)
 
-(The same as `npm run build` then `npm run start -- -H 0.0.0.0 -p 3002`.) Stop `npm run dev` first; both can't use port 3002.
+1. **Stop the running app** (`.\stop-app.bat` or close `start-busy-tunnel.bat`).
+2. **Copy only the new source code** using PowerShell `robocopy`, which explicitly skips your existing `.env.local`, `data\`, `logs\`, `.next\`, and `node_modules\`:
+   ```powershell
+   robocopy "E:\new-mkc-code" "C:\MKC-POS" /E /XD data logs .next node_modules .git /XF .env .env.local
+   ```
+   *(Replace `E:\new-mkc-code` with your USB/extracted folder and `C:\MKC-POS` with your installed folder.)*
+3. **Do NOT re-run `setup-windows.bat`** unless you intentionally want to change SQL Server or tunnel credentials.
+4. **Install dependencies, rebuild, and start:**
+   ```powershell
+   npm install
+   npm run build
+   .\start-busy-tunnel.bat
+   ```
 
-### Auto-start
+> **Automatic Settings Upgrade:** New settings added in newer versions (such as Maintenance Mode, Risk Guardrails, or Security DLP options) are automatically merged with safe defaults on startup via `withDefaults()` in [`src/lib/store.ts`](src/lib/store.ts). Check the footer version badge on `/dashboard` to confirm the new version is live.
 
-For full portable deployment instructions on another Windows computer (including database verification, Cloudflare Tunnel setup, and startup automation), see [`PORTABLE_DEPLOYMENT.md`](PORTABLE_DEPLOYMENT.md).
+---
 
-An optional Windows scheduled task, **MKC Back Office**, can run `start-app.ps1 -Port 3002 -Log` hidden after your Windows account signs in, writing `logs\app-YYYY-MM-DD.log` (two weeks kept).
+## 3. First-Time Setup on a New Windows PC
 
-```powershell
-Start-ScheduledTask -TaskName "MKC Back Office"        # start it now (stop npm run dev first)
-Stop-ScheduledTask -TaskName "MKC Back Office"         # stop it
-Get-ScheduledTaskInfo -TaskName "MKC Back Office"      # last run and result
-Unregister-ScheduledTask -TaskName "MKC Back Office"   # remove auto-start
-```
+### Option A — Interactive Windows Setup Wizard (Recommended)
 
-To have it start at boot before anyone signs in, open Task Scheduler as an administrator, edit the task, choose
-"Run whether user is logged on or not" and enter the Windows password there.
+Double-click **`setup-windows.bat`** (or run `npm run setup` in PowerShell). The wizard guides you through:
+1. Checking Node.js and installing dependencies (`npm install`)
+2. Configuring SQL Server (supports **SQL Server 2008 R2** with Legacy TLS and newer SQL Server versions, SQL login or Windows auth)
+3. Generating a secure `SESSION_SECRET` and writing `.env.local`
+4. Running a live read-only database connectivity test
+5. Optional Cloudflare Tunnel setup (`cloudflared`)
+6. Building the production bundle (`npm run build`)
 
-### Speed
+### Option B — Manual SQL Server Preparation (One Time)
 
-- Results are cached until BUSY's data changes: a cheap "data version" (voucher counts, highest voucher, total of all
-  vouchers, latest master change) is checked at most every 20 seconds, and any change empties the cache. Entries also expire
-  after 5 minutes; restores and connection changes clear it.
-- The dashboard runs its queries as five parallel batches; two database connections stay open; long lists are paged.
-- A loading screen appears the moment a link is clicked.
+1. Open **SQL Server Configuration Manager** → *SQL Server Network Configuration* → enable **TCP/IP**.
+2. Open **TCP/IP → Properties → IP Addresses → IPAll**: clear *TCP Dynamic Ports* and set **TCP Port = `1433`**.
+3. Restart the **SQL Server** service (and keep **SQL Server Browser** running if connecting by named instance).
+4. Copy `.env.example` to `.env.local`, fill in your values (see [Section 4](#4-environment-variables-envlocal)), then run:
+   ```powershell
+   npm install
+   npm run verify
+   npm run build
+   .\start-busy-tunnel.bat
+   ```
+5. Open `http://localhost:3002` — on first launch the app prompts you to create the **Super Administrator** account.
 
-On first visit the app asks you to **create the administrator**. After signing in, people land on the Customers screen. That admin then adds the other
-people under _Users & access_ and ticks which screens each viewer can open.
+> For a least-privilege SQL Server login script, see [`sql/create-readonly-login.sql`](sql/create-readonly-login.sql).
 
-## Screens
+---
 
-| Screen              | What it shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Customers**       | Search customers by name/phone/town, sort by who owes most. The customer card shows the balance owed now (with unpaid bills and on-account payments), last payment, and for every product they bought: last bill, list price, discount %, discount per unit, discount amount, net rate, today's retail/wholesale price and whether the discount changed since the bill before. Latest bills with their discounts. Print and CSV export                                                                                                                                                                                         |
-| **Price list**      | Current retail and wholesale prices, filter by supplier/brand, in-stock only, print-ready (all rows) and CSV export. Purchase price can be shown by administrators only                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Dashboard           | Net sales, returns, purchases, receipts; daily sales/returns chart; sales by counter; payment split (cash/card/cheque/credit); stock health; top items and customers                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Sales invoices      | Every POS/wholesale bill with filters; bill detail with items, list price, discount, net rate, payment, accounting entries and BUSY audit trail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Purchases & returns | GRN purchases, sales returns, purchase returns, receipts, stock journals                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Items & stock       | Prices, units, supplier, current stock and value; per-item movement ledger with running balance and top buyers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Search → Products   | For people with Items & stock: what the matching products sold on sales bills in one day, month or financial year (‹ › to step, bars per day or month to open one): sales, bills, products sold and quantity per main unit for all matches together, and each product's quantity sold, sales and bills, A–Z or best selling first. Each product opens on the same period                                                                                                                                                                                                                                                       |
-| Accounts & ledgers  | Customers/suppliers/all accounts with balances; ledger statement with running balance; pending bills                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Customer discounts  | For each customer × product, the last invoice: list price, discount %, discount per unit, net price (CSV export). Discount % is colour-graded (under 10 %, 10–25 %, 25 %+, red over the customer's limit), the net price is a green chip and the last invoiced date shows how long ago; headings explain themselves on hover                                                                                                                                                                                                                                                                                                   |
-| Analysis            | Decision page (its own permission): key findings in plain words; ABC ranking and margin per product (best sellers with thin margin, good-margin products worth pushing); suppliers by sales, margin and stock held; discount trend, discount sizes and the customers getting most discount; customer groups (best, loyal, new, slipping away, gone quiet) with who to call; money owed by age, days to get paid and who to chase; dead, overstocked and low stock; this financial year against last, month by month. Opens on the financial year so far. Margins over 70 % are treated as missing purchase cost ("check cost") |
-| Admin               | Users & access (roles, per-screen permissions, reset/disable/delete), activity log, database status, settings                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+## 4. Environment Variables (`.env.local`)
 
-## How it works
+Start from [`.env.example`](.env.example). Never commit `.env.local` to Git.
 
-- **Read-only.** Every query is a `SELECT` run under `READ UNCOMMITTED`, so reports never block
-  the BUSY desktop app. Nothing is written to the BUSY database: `src/lib/sql-guard.ts` refuses any batch containing
-  UPDATE, DELETE, INSERT (except into a table variable), DROP, ALTER, EXEC, SELECT INTO and similar before it is sent.
-- **BusyPos AI insights** (dashboard): a daily strategic briefing from DeepSeek, made once a day and stored in
-  `data/ai-insights.json`; anyone with the dashboard can regenerate within a daily limit (Settings > AI insights). Only
-  totals for the last 30 days and product names are sent; customer names are replaced with codes unless an administrator
-  allows them. The key is `DEEPSEEK_API_KEY` in `.env.local`, or one saved in Settings (encrypted). It never reaches a browser.
-- **Device approval:** every browser gets a random device key at sign-in (only its SHA-256 is stored in `data/devices.json`).
-  By default a viewer's new device waits for an administrator (Devices screen); administrators can approve, block, sign out,
-  limit screens, turn off administration or set an end date per device. Sessions are tied to the device, so a copied session
-  cookie alone doesn't work.
-- **App data** (users, settings, activity log, devices, brand images) lives in `data/` — back this folder up.
-  It is isolated in `src/lib/store.ts`, so it can be moved into a SQL table later without touching
-  the screens.
-- **Sign-in security:** bcrypt password hashes; passwords of 10+ characters, common passwords and the user's own name refused; unknown usernames take as long to reject as wrong passwords; each failure slows the next try and 5 failures lock that username for 5 minutes; every attempt is in the activity log.
-- **Two-step sign-in (optional per user):** each person picks **Google Authenticator** or **Microsoft Authenticator** under
-  **My account** and gets that app's own setup steps and download links; sign-in then asks for "the code from Google
-  Authenticator" (or Microsoft). Both use standard TOTP codes; a code can't be reused, 8 one-time recovery codes, secrets
-  encrypted at rest. **Change app or phone** moves the account to another app or phone (the current app or a recovery code
-  must confirm). Administrators can reset it for someone who lost their phone (Users & access) and see who uses which app
-  (Settings > Security).
-- **Hide figures (Ctrl + Shift + H):** press the shortcut, or the eye button in the header (phone: top bar), and every
-  amount, balance, quantity, phone number, chart and the AI briefing is blurred so people nearby can't read them; names and
-  the layout stay usable and you can keep working. **Showing them again asks for your password.** The hidden state is kept
-  on the server (on this device's record in `data/devices.json`), so reloading or editing cookies doesn't reveal anything;
-  printing prints blurred figures, and CSV exports, the settings backup and the BusyPos briefing are refused by the server
-  (the briefing is removed from the page) until the password is entered. Five wrong passwords sign that browser out.
-  **By default figures are already hidden right after signing in**, so a screen never opens with amounts showing; the
-  person shows them with their password when nobody is looking (Settings > Security > Hiding figures and signing out:
-  everyone, viewers only, or off). (Figures on the screens themselves are blurred, not removed from the page, so it
-  guards against people looking over your shoulder, not against someone using the browser's developer tools.)
-- **Settings worth knowing** (Admin > Settings):
-  - _Security > Hiding figures and signing out:_ hide figures straight after signing in (everyone, viewers only, or
-    off; on for everyone by default), and hide figures and/or sign out after 2 minutes to 4 hours without a key press,
-    click, scroll or touch in any tab (a one-minute countdown comes before signing out).
-  - _Security > Sign-in hours for viewers:_ viewers can only sign in and use the app in the chosen hours and days (shop
-    time, overnight ranges allowed); outside them they are signed out. Administrators are never limited.
-  - _Screens & defaults:_ the screen administrators and viewers land on after signing in, and the date range that the
-    dashboard, sales, purchases and discounts screens open with (financial year, this month, last 30 or 7 days, latest day).
-  - _Branding > Printouts:_ the company heading (logo, name, address, phone) on every printout and a "Printed by … on …"
-    line.
-  - _Maintenance:_ "Refresh data now" (re-reads BUSY at once), automatic deletion of old activity, and **restore settings
-    from a backup file**: every value is checked first, the AI key, logo and icon are kept, compulsory two-step is never
-    switched on for an administrator who doesn't use it, and the previous settings are copied to `data/backups/`.
-- **Previous financial years:** BUSY keeps each financial year (1 April to 31 March) in its own database. The current
-  year is the database in the connection settings and is never changed. Earlier years are listed in `data/years.json`
-  and read from their own databases on the same SQL Server, each through its own read-only connection and cache.
-  - _Financial years_ (menu, "Previous financial years" permission): pick a year; every screen then shows that year,
-    with an orange banner and "Back to" the current year. The choice is per browser (a cookie, 12 hours) and only counts
-    while the person still has the permission. A year pill in the header switches on computers. BusyPos insights stay
-    with the current year; CSV exports of an earlier year are named `…-fy2025-26-….csv`.
-  - Administrators add years on the same page: **already on this SQL Server** (BUSY company databases are found and
-    their year worked out from their vouchers; adding one changes nothing on the server), or **from a backup file**
-    (Database & data → Restore from a backup file, restored as its own database, test-restored first, then listed
-    automatically). Restoring another year's backup over the current year's database is refused. Removing a year from
-    the list never touches its database.
-- **Periods** (dashboard, sales, purchases and other vouchers, discounts, analysis, each item's page): the period's name, dates and what
-  it is compared with; ‹ › to the previous or next day, week, month, quarter or same-length range (single days step to
-  the trading days either side); presets grouped by day, week, month, financial-year quarter and year; the financial
-  year as a strip of months with each month's net sales (or purchases, receipts, … on those tabs; that item's own net
-  sales on an item's page) to click; and custom dates. Choosing a period keeps the screen's other filters, and those
-  filters keep the period.
-- **Item stock movement** (each item's page): quick chips for voucher type and stock in / out, each with its line count;
-  filters for party or voucher number, unit (whole or loose), discount, quantity range and rate range; nine sort orders;
-  the filters in effect as removable chips with Clear all; totals for the filtered lines (in, out, sales value, average
-  sale price and cost per main unit, discount given); and Export CSV of exactly those lines in that order. A line's
-  discount is BUSY's per-main-unit discount × main units, so loose lines (kg of a bag) are counted correctly.
-- **Paging:** long lists use numbered pages (First, Prev, 1 … 4 5 6 7 8 … 19, Next, Last) with "Go to page"; phones get
-  Previous / Next around "Page 3 of 19". Filters and sorting are kept when moving between pages.
-- **Not found:** unknown addresses and records that no longer exist show a "not in the books" page with ways back.
-- **Columns:** the Customers list, each customer's product table, Discounts (all customers) and the Price list have a
-  **Columns** button to show, hide and reorder columns. The choice is saved on the person's own account (`prefs` in
-  `data/users.json`), so it follows them to any device. On the Price list it also decides the printout and the CSV
-  (purchase price can only be chosen by administrators).
-- **Branding** (Settings > Branding): system name (shown after the company name in the browser tab, menu, sign-in page and
-  authenticator apps), sign-in headline, footers for screens, the sign-in page and printouts, and an uploaded logo and
-  browser-tab icon. Images are checked by their content (PNG, JPG or WebP logo up to 1 MB; PNG or ICO icon up to 256 KB;
-  never SVG), kept in `data/branding/` and served at `/brand/logo` and `/brand/favicon`.
-- **Sessions:** signed HTTP-only cookie (`__Host-` prefixed over HTTPS), re-checked against the user store on every request; disabling a user, resetting their password or turning two-step on signs them out everywhere. Pages send anti-framing and other protective headers.
-- **MySQL copy (optional):** the screens can read a copy of BUSY's tables kept in MySQL or MariaDB instead of SQL Server;
-  see [MySQL copy](#mysql-copy-optional).
-- **Code map:** `src/lib/queries/*` holds all SQL; `src/lib/busy.ts` the BUSY codes;
-  `src/app/(app)/*` the screens; `src/proxy.ts` the sign-in gate.
+| Variable | Example / Default | Purpose |
+| --- | --- | --- |
+| `DB_AUTH` | `sql` or `windows` | Authentication mode (`sql` uses `DB_USER` / `DB_PASSWORD`; `windows` uses ODBC Driver 18) |
+| `DB_SERVER` | `localhost` or `192.168.1.10` | SQL Server hostname or IP |
+| `DB_PORT` | `1433` | Fixed SQL TCP port (overrides `DB_INSTANCE` when set) |
+| `DB_INSTANCE` | `SQLEXPRESS` / `SQLSERVER2025` | Named instance (leave `DB_PORT` empty to use instance name) |
+| `DB_NAME` | `BusyComp0021_db12026` | BUSY company database name |
+| `DB_USER`, `DB_PASSWORD` | `sa` / read-only login | SQL login credentials (only when `DB_AUTH=sql`) |
+| `DB_LEGACY_TLS` | `true` (SQL 2008 R2) / `false` | Enables legacy TLS / unencrypted local fallback required by SQL Server 2008 R2 |
+| `DB_ODBC_DRIVER` | `ODBC Driver 18 for SQL Server` | ODBC driver for `DB_AUTH=windows` |
+| `PORT` | `3002` | Local HTTP port |
+| `LOCAL_APP_URL` | `http://localhost:3002` | Local base URL |
+| `PUBLIC_APP_URL` | `https://busy.mkctc.cc` | Public Cloudflare Tunnel URL |
+| `SESSION_SECRET` | *(64+ random hex chars)* | Signs session cookies & encrypts 2FA/API secrets. **Never change after setup.** |
+| `COOKIE_SECURE` | `true` (HTTPS) / `false` (LAN HTTP) | Sets `Secure` / `__Host-` cookie flags |
+| `TRUST_PROXY` | `true` | Enables reading `X-Forwarded-*` & `CF-Connecting-IP` behind Cloudflare Tunnel |
+| `SESSION_HOURS` | `12` | Default session lifetime (hours) |
+| `DEEPSEEK_API_KEY` | `sk-...` *(optional)* | Powers daily BusyPos AI insights on the Dashboard (can also be saved encrypted in Settings) |
+| `CLOUDFLARE_TUNNEL_TOKEN` | *(optional)* | Token used by `start-busy-tunnel.bat` if running a token-managed Cloudflare Tunnel |
 
-## MySQL copy (optional)
+---
 
-BUSY only writes to SQL Server. The website can also keep a **copy of BUSY's tables in MySQL 8.0+ or MariaDB 10.6+** and
-let the screens read that copy instead (Admin > Database & data > **MySQL copy**).
+## 5. Daily Startup, Shutdown & Windows Boot Auto-Start
 
-1. **Set up MySQL.** Give the copy a database of its own and a MySQL user that may create tables in it, for example:
-   `CREATE USER 'mkc_copy'@'localhost' IDENTIFIED BY '…'; GRANT ALL ON busy_copy.* TO 'mkc_copy'@'localhost';`
-   (the database is created on the first copy if the user may do that). Give MySQL enough memory for the data:
-   `innodb_buffer_pool_size` of at least 512 MB (`my.ini` / `my.cnf`). XAMPP ships with 16 MB, which makes the big
-   screens several times slower.
-2. **Connect.** Click **Set up MySQL** on the page and enter the server, port, user, password, database (SSL optional; certificates are checked unless
-   "Trust the server's certificate" is ticked). Test, then Save. Saving doesn't change what the screens read.
-3. **Copy now.** Every BUSY table the screens use (Master1, Tran1–Tran4, Folio1, POSDet, VchOtherInfo, MasterAddressInfo,
-   MasterSupport, CheckList) is read from SQL Server under `READ UNCOMMITTED` through the read-only guard, loaded into
-   new tables with BUSY's indexes, and all of them are swapped in at once with one `RENAME`, so the screens never see half
-   a copy. A failed or stopped copy leaves the previous one in place. About 480,000 rows take two minutes on XAMPP.
-   Each copy is recorded in `_mkc_copy_info` in the MySQL database.
-4. **Compare with SQL Server** runs 26 screens' own queries (dashboard, analysis, customers, cards, items, ledgers, bills,
-   discounts, search, …) on both databases and lists any difference with timings. "Same rows" means only rows with equal
-   sort values came back in another order.
-5. **Screens read from: MySQL copy.** Everyone then sees the copy's figures, and the header says "MySQL copy, 02 Dec, 14:52".
-   Switch back to SQL Server (live) at any time on the same page.
+| Action | Command |
+| --- | --- |
+| **Start Production App + Cloudflare Tunnel** | Double-click **`start-busy-tunnel.bat`** (or `.\start-busy-tunnel.bat`) |
+| **Start Production App Only (LAN / Local)** | `.\start-app.ps1` (auto-builds if code changed, serves on port `3002`) |
+| **Stop All App Processes Cleanly** | `.\stop-app.bat` (or close the launcher window) |
+| **Development Mode (Coding Only)** | `npm run dev` (stop production app first; both use port `3002`) |
+| **Verify Config & Database Connection** | `npm run verify` |
 
-**Copy automatically** every 15 minutes up to once a day, and after a backup is restored into SQL Server (both optional).
-**Previous financial years, backup restores and cloud sync always use SQL Server**, as do the admin pages' own checks.
-
-How it works: the screens' queries stay written once, in T-SQL. On the MySQL copy, `src/lib/tsql-mysql.ts` translates
-each batch (ISNULL, DATEADD, CONVERT styles, TOP and OFFSET/FETCH to LIMIT, string + to CONCAT, recursive CTEs, DECLARE to
-user variables and temporary tables, reserved words as names) and writes parameters into the text as escaped literals (the
-session's `sql_mode` is fixed so the escaping always holds). The four OUTER APPLY joins have a MySQL version next to the SQL
-Server one (`alt()` in `src/lib/sql-dialect.ts`). SQL Server always receives exactly the original text. Anything the
-translator doesn't know is refused with an error instead of being guessed. Other files: `src/lib/mysql.ts` (connection,
-pool), `src/lib/mysql-copy.ts` (the copy and its schedule), `src/lib/mysql-compare.ts` (the comparison), settings in
-`data/mysql.json` (password encrypted like the SQL Server one).
-
-## Moving to a new database later
-
-All BUSY-specific SQL is in `src/lib/queries/`. Besides the MySQL copy above (same tables, translated SQL), a full move
-means creating the target schema suggested in `docs/DATABASE_ANALYSIS.md` §7 and rewriting those query files; the screens
-only depend on the returned row shapes.
-
-## Auto-Start on Windows Boot (Optional)
-
-Press `Win + R`, run `shell:startup`, and drop a shortcut pointing to your project folder's launcher:
-
+### Optional: Auto-Start When Windows Boots
+Press `Win + R`, type `shell:startup`, and create a shortcut pointing to:
 ```bat
 "<Path-To-Project>\start-busy-tunnel.bat" /no-browser
 ```
 
-See [`PORTABLE_DEPLOYMENT.md`](PORTABLE_DEPLOYMENT.md) for complete setup, verification (`npm run verify`), and recovery steps.
+---
+
+## 6. Maintenance Mode (Turn ON & Turn OFF)
+
+Use **Maintenance Mode** during BUSY restores, stock counts, or upgrades to pause viewer & non-admin API access without stopping the server. **Administrators can never lock themselves out.**
+
+### Turn ON
+1. Open **Admin → Settings → Maintenance** (`/admin/settings?tab=maintenance`).
+2. Customize the **Headline**, **Message**, and optional **Expected back** time.
+3. Click **`Preview screen`** (`/maintenance?preview=1`) if desired, then click **`Turn ON maintenance mode`**.
+
+### Turn OFF
+- **Already signed in as Admin:** Click **`Manage / Turn off`** on the red top banner (shown on every page) → click **`Turn OFF & resume live`**.
+- **Signed out / on another device:** Open **`/login`** (or click **`Administrator sign-in`** on the `/maintenance` screen), sign in with an **Administrator** account, then click **`Manage / Turn off` → `Turn OFF & resume live`**.
+- **Emergency offline recovery (no browser):** Open `data\settings.json` in Notepad, set `"maintenance" → "mode" → "enabled": false`, and save. The system goes live immediately on the next request.
+
+---
+
+## 7. Screens & Features Guide
+
+| Module | Route | Highlights |
+| --- | --- | --- |
+| **Dashboard** | `/dashboard` | Net sales, returns, purchases, receipts, daily charts, channel mix, payment split, stock health, top movers & customers, BusyPos AI daily briefing |
+| **Strategic Analysis** | `/analysis` | 5-pillar Executive Health Scorecard (`0–100`), Quantified What-If Financial Levers, filterable **Strategic Manager Playbook**, Profit Bridge waterfall, Working Capital & GMROI/DIO/Cash Cycle, Dealer vs. Counter channel economics, Mon–Sun Trading Rhythm, Sales Returns, ABC products, Supplier GMROI & roles, Customer RFM & churn rescue, Receivables aging, Stock cover, YoY seasons |
+| **Price & Cost Monitor** | `/price-monitor` | Automatic `Master1` price/cost edit tracking + live BUSY `Tran2` GRN purchase cost drift, interactive Recharts history charts, watchlist, margin impact & CSV export (cost data strictly admin-only) |
+| **Customers** | `/customers` | Search by name/phone/town, balances owed, ageing, per-item last invoice price/discount history, print & CSV |
+| **Price List & Quick Lookup** | `/price-list` (`Alt+P`) | Retail/wholesale/loose prices, supplier filters, hold-to-reveal cost code (`0–9` cipher), customer-specific discount lookup from any page |
+| **Sales & Payments** | `/sales`, `/payments` | Full invoice list & voucher detail, tender mix (Cash/Card/Cheque/Credit), receipts & cashflow ledger |
+| **Purchases & Returns** | `/vouchers` | GRN purchases, sales returns, purchase returns, stock journals |
+| **Items & Stock** | `/items` | Bag & kilo unit conversions, current stock & value, item movement ledger with running balance, price history chart & top buyers |
+| **Accounts & Ledgers** | `/accounts` | Customer/supplier/ledger balances, passbook statements & pending bills |
+| **Customer Discounts** | `/reports/customer-discounts` | Matrix of customer × product discounts with configurable per-customer red-flag limits and A4 print studio |
+| **Financial Years** | `/years` | Switch cleanly between previous BUSY financial-year databases (read-only) |
+| **Mobile App Shell** | `< 1024px` | Floating frosted-glass bottom dock with **Dashboard first** (`Dashboard · Customers · Prices · Sales · More`), 2-column tactile app launcher sheet, mobile FY switcher & live data freshness |
+| **Administration** | `/admin/*` | Users & RBAC permissions, Device approval fleet & nicknames, Activity audit log, Database connection / MySQL copy / Backup restore, Settings Studio |
+
+---
+
+## 8. Alerts, Limits & Security Controls
+
+Configured under **Admin → Settings**:
+
+### Alerts & Limits (`?tab=alerts`)
+- **Live Sales Notifications:** Real-time BUSY invoice popups with check interval, audience, **channel filter** (All / Dealers / Counter), **minimum bill amount filter (LKR)**, **VIP High-Value highlight badge (LKR)**, **quiet-hours chime mute** (`Asia/Colombo`), and live preview test button.
+- **Discount Limits:** Global default and per-customer max discount % ceilings flagged across Discounts reports & Quick Lookup.
+- **Business Risk & Stock Guardrails:** Configurable Restock warning days, Slow/dead stock idle days, **Minimum healthy margin %** (drives Analysis & Playbook alerts), **Price/cost drift alert %**, **Overdue receivables alert days**, and **Customer credit watch limit (LKR)**.
+
+### Security (`?tab=security`)
+- **1-Click Security Profiles:** Instantly apply **Balanced Shop**, **Strict Counter (Recommended)**, or **Maximum Lockdown** presets (with anti-lockout 2FA guard).
+- **Authentication & Sessions:** `bcryptjs` hashes, TOTP 2FA (Google/Microsoft Authenticator + 8 one-time recovery codes), device approval tied to SHA-256 device cookies, brute-force lockouts, single active session toggle, minimum password length (10–24 chars), **password rotation reminders** (90/180/365 days), and emergency global sign-out kill-switch.
+- **Data-Leak Protection (DLP):** Bulk CSV export policy (`everyone / admins / disabled`), **browser printing & PDF policy**, **anti-leak diagonal `@username` screen watermark** (traceable phone photos/screenshots), and **`Ctrl + Shift + H` Hide Figures** privacy blur (password required to unblur).
+- **Viewer Access Fences:** Shop **sign-in hours** (time + weekday schedule) and **Network IP Allowlist** (exact IP or LAN subnet prefix like `192.168.1.`) — administrators always bypass both.
+- **Live Posture Scorecard & Security Feed:** Real-time `0–100` posture score and recent security audit stream.
+
+---
+
+## 9. Versioning & Release Workflow
+
+This project follows **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH`). `package.json` is the single source of truth: `next.config.ts` automatically bakes the version, short Git commit SHA, and build date into the persistent footer ([`src/components/site-footer.tsx`](src/components/site-footer.tsx)) and `/api/health`.
+
+To cut a new release:
+
+```powershell
+# 1. Bump version (updates package.json, package-lock.json, and CHANGELOG.md)
+npm run version:patch   # Bug fixes (e.g. 1.2.0 -> 1.2.1)
+npm run version:minor   # New features (e.g. 1.2.0 -> 1.3.0)
+npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
+
+# 2. Add release highlights in CHANGELOG.md and src/lib/version.ts (RELEASE_HISTORY)
+# 3. Verify & build
+npx tsc --noEmit
+npm run lint
+npm test
+npm run build
+
+# 4. Commit, tag, and push
+git add -A
+git commit -m "Release vX.Y.Z: <summary>"
+git tag -a vX.Y.Z -m "vX.Y.Z: <summary>"
+git push origin main --follow-tags
+```
+
+---
+
+## 10. Optional MySQL / MariaDB Copy & Previous Financial Years
+
+- **MySQL / MariaDB Mirror (`Admin → Database & data → MySQL copy`):** Optionally copies BUSY's read-only tables into MySQL 8.0+ / MariaDB 10.6+ (atomic table swap via `RENAME`, zero half-copied reads, T-SQL auto-translated via [`src/lib/tsql-mysql.ts`](src/lib/tsql-mysql.ts), scheduled refresh supported). Switch back to live SQL Server anytime with 1 click.
+- **Previous Financial Years (`/years`):** Link earlier BUSY financial-year databases on the same SQL Server or restore from backup files into separate databases without touching the active financial year.
+
+---
+
+## 11. Scripts & Project Map
+
+### NPM & Windows Scripts
+
+| Command / File | Description |
+| --- | --- |
+| `setup-windows.bat` / `npm run setup` | Interactive first-time Windows 11 & SQL Server setup wizard |
+| `start-busy-tunnel.bat` | Production launcher for the web server + Cloudflare Tunnel |
+| `stop-app.bat` | Cleanly stops running web app / tunnel processes |
+| `start-app.ps1` | Builds (if changed) and starts Next.js production server on port `3002` |
+| `npm run verify` | Validates `.env.local`, SQL Server reachability, and read-only access |
+| `npm test` | Runs automated unit test suite (SQL guard, auth, crypto, CSV, Price Monitor, Analysis, IP fence, SemVer sync) |
+| `npm test -- --live http://127.0.0.1:3002` | Runs unit tests plus live HTTP, auth, API, health & Cloudflare header checks |
+| `npm run version:patch\|minor\|major` | Bumps SemVer version across `package.json`, `package-lock.json`, and `CHANGELOG.md` |
+
+### Key Project Directories
+
+| Path | Responsibility |
+| --- | --- |
+| `src/app/(app)/` | Authenticated back-office screens & shared shell (`layout.tsx`) |
+| `src/app/login/`, `src/app/setup/`, `src/app/maintenance/` | Public sign-in, first-run Super Admin setup & Maintenance Mode screens |
+| `src/app/api/` | Protected API endpoints (`/api/health`, `/api/sales/live`, `/api/price-monitor`, `/api/quick-lookup`, `/api/export/*`, `/api/admin/*`) |
+| `src/lib/queries/` | All read-only BUSY SQL queries (SQL Server 2008 R2+ & MySQL compatible) |
+| `src/lib/analysis.ts` | Strategic Business Analysis engine (Health Scorecard, GMROI, Playbook) |
+| `src/lib/auth/` | Session cookies, TOTP 2FA, device approvals, lockouts, hours & IP fence |
+| `src/lib/store.ts` | Isolated JSON/JSONL persistence layer inside `data/` |
+| `src/lib/version.ts` | Centralized SemVer metadata & release history |
+| `src/proxy.ts` | Next.js 16 request gate & redirect handling |
+| `public/images/` | Self-hosted storefront & UI imagery (`mkc-shopfront.jpg`) |
