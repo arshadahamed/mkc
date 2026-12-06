@@ -112,11 +112,17 @@ x AS (
     AND (@minPrice IS NULL OR i.D2 >= @minPrice)
     AND (@maxPrice IS NULL OR i.D2 <= @maxPrice)
     AND ${UNIT_FILTERS[opts.units ?? "any"]}
+),
+p AS (
+  SELECT x.*, COUNT(*) OVER () AS total,
+         ROW_NUMBER() OVER (ORDER BY ${opts.orderBy}) AS _rn
+  FROM x WHERE ${STOCK_FILTERS[opts.stock]} AND ${SOLD_FILTERS[opts.sold ?? "any"]}
 )
-SELECT x.*, COUNT(*) OVER () AS total
-FROM x WHERE ${STOCK_FILTERS[opts.stock]} AND ${SOLD_FILTERS[opts.sold ?? "any"]}
-ORDER BY ${opts.orderBy}
-OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;`;
+SELECT code, name, alias, unit, altUnit, conv, salePrice, wholesalePrice, purchasePrice, loosePrice,
+       supplier, supplierCode, stock, stockValue, lastSale, lastPurchase, total
+FROM p
+WHERE _rn > @offset AND _rn <= @offset + @pageSize
+ORDER BY _rn;`;
   const rows = await query<ItemRow>(sql, {
     q: likeText(opts.q),
     qExact: opts.q,

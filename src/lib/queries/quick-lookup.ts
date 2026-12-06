@@ -81,11 +81,10 @@ x AS (
     AND (@q = '' OR i.Name LIKE '%' + @q + '%' OR ISNULL(i.Alias, '') LIKE '%' + @q + '%' OR ISNULL(sup.Name, '') LIKE '%' + @q + '%')
     AND (@supplier = 0 OR i.CM9 = @supplier)
 )
-SELECT x.*, COUNT(*) OVER () AS total
+SELECT TOP (@limit) x.*, COUNT(*) OVER () AS total
 FROM x
 WHERE (@inStock = 0 OR x.stock > 0.0005)
-ORDER BY x.name ASC
-OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY;`;
+ORDER BY x.name ASC;`;
 
     const rows = await query<Record<string, unknown>>(sql, {
       q: likeText(opts.q),
@@ -194,12 +193,11 @@ x AS (
     AND (@q = '' OR i.Name LIKE '%' + @q + '%' OR ISNULL(i.Alias, '') LIKE '%' + @q + '%' OR ISNULL(sup.Name, '') LIKE '%' + @q + '%')
     AND (@supplier = 0 OR i.CM9 = @supplier)
 )
-SELECT x.*, COUNT(*) OVER () AS total
+SELECT TOP (@limit) x.*, COUNT(*) OVER () AS total
 FROM x
 WHERE (${scopeClause})
   AND (@inStock = 0 OR x.stock > 0.0005)
-ORDER BY x.boughtRank ASC, x.lastDate DESC, x.name ASC
-OFFSET 0 ROWS FETCH NEXT @limit ROWS ONLY;`;
+ORDER BY x.boughtRank ASC, x.lastDate DESC, x.name ASC;`;
 
   const rows = await query<Record<string, unknown>>(sql, {
     q: likeText(opts.q),

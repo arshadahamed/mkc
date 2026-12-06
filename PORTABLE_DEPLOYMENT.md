@@ -4,6 +4,30 @@ This guide explains how to copy **MKC Trade Center Back Office** to another Wind
 
 ---
 
+## Quickest Method — One-Click Windows 11 Setup Wizard (`setup-windows.bat`)
+
+After installing **Node.js 20 LTS+** and copying the `web` folder onto the new Windows 11 PC (including PCs running **Microsoft SQL Server 2008 R2** through **2025**), simply double-click:
+
+```bat
+setup-windows.bat
+```
+
+The interactive wizard handles everything safely in one guided flow:
+1. **System check:** Verifies Node.js 20+, auto-detects local SQL Server services/instances, and checks `cloudflared` (can auto-install via `winget`).
+2. **Dependencies:** Runs `npm ci` / `npm install`.
+3. **Configuration:** Writes local `.env.local` (SQL Auth or Windows Auth, database name, `DB_LEGACY_TLS` for SQL Server 2008 R2, auto-generated `SESSION_SECRET`). Passwords and tokens are hidden on screen and **never** written to git-tracked files.
+4. **Live Read-Only SQL Test:** Connects read-only to your BUSY database, automatically retries with Legacy TLS 1.0 if SQL Server 2008 R2 requires it, verifies voucher/item counts, and checks SQL 2008 R2 query compatibility.
+5. **Cloudflare Tunnel:** Saves your tunnel token securely into `%USERPROFILE%\.cloudflared\busy.token`.
+6. **Build & Launch:** Runs `npm run build`, `npm run verify`, and launches `start-busy-tunnel.bat`.
+
+Helpful re-run shortcuts:
+- `setup-windows.bat /config-only` — Change SQL Server or Cloudflare token without reinstalling packages.
+- `setup-windows.bat /test-only` — Read-only test of the saved `.env.local` SQL Server and Cloudflare setup.
+
+> **SQL Server 2008 R2 Checklist:** All SQL queries in this app are natively compatible with **SQL Server 2008 R2** (no SQL Server 2012+ `OFFSET/FETCH`, `CONCAT`, `DATEFROMPARTS`, or ordered `SUM() OVER` clauses). On the SQL Server 2008 R2 PC, verify in **SQL Server Configuration Manager** that **TCP/IP** is enabled (default port `1433` or SQL Server Browser running for a named instance), and in **SSMS → Server Properties → Security** that **SQL Server and Windows Authentication mode** is enabled. In `.env.local`, keep `DB_ENCRYPT=false` and `DB_LEGACY_TLS=true`.
+
+---
+
 ## 1. Required Windows Software
 
 Install these lightweight native Windows prerequisites on the destination computer:
@@ -40,12 +64,12 @@ You can copy the `web` folder to **any drive or directory** on the destination P
 Copy the entire `web` folder **including**:
 - `src/` (application source)
 - `public/` (icons, login artwork, service worker)
-- `scripts/` (`verify-setup.mjs`, `test-app.mjs`, `generate-lottie-icons.mjs`)
+- `scripts/` (`setup-windows.mjs`, `verify-setup.mjs`, `test-app.mjs`, `generate-lottie-icons.mjs`)
 - `sql/` (`create-readonly-login.sql`)
 - `package.json` and `package-lock.json`
 - `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`
 - `.env.example`
-- `start-busy-tunnel.bat`, `stop-busy-tunnel.bat`, `start-app.ps1`
+- `setup-windows.bat`, `start-busy-tunnel.bat`, `stop-busy-tunnel.bat`, `start-app.ps1`
 - `README.md`, `PORTABLE_DEPLOYMENT.md`
 - **Optional — existing users, devices, branding, and settings**: Copy `data/` **only if** you want to migrate existing logins, approved devices, company logo, and app settings. If you copy `data/`, you **must** keep the **exact same `SESSION_SECRET`** in `.env.local` so encrypted TOTP/AI/DB secrets decrypt properly. If you want a fresh user setup on the new PC, leave `data/` out and the app will guide you through `/setup` on first visit.
 - **Optional — backup restore scripts**: Only if you use the Admin → *Backups & restore* feature, also copy the sibling `sync/` folder next to `web/` and update `WorkDir` and `StatusFile` inside `sync\viewer.config.json` to match the new PC's paths.

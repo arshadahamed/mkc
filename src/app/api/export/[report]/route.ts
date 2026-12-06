@@ -1,7 +1,9 @@
 import type { NextRequest } from "next/server";
-import { clientIp, figuresHidden, requireApiUser, type SessionUser } from "@/lib/auth/session";
+import { adminAllowedHere, canAccess, clientIp, figuresHidden, requireApiUser, type SessionUser } from "@/lib/auth/session";
 import { viewingYear } from "@/lib/fy";
 import { csvCell } from "@/lib/csv";
+import { listMasterPriceEvents } from "@/lib/price-monitor";
+import { getCostDriftAlerts, type DriftSeverity } from "@/lib/queries/price-monitor";
 import { PRODUCT_SORTS, customerProducts, getCustomerCard } from "@/lib/queries/customers";
 import { numFilter, oneOf, readSort } from "@/lib/sort";
 import { getSettings, logActivity, type ModuleKey } from "@/lib/store";
@@ -36,7 +38,150 @@ function csv(header: string[], rows: Cell[][]): string {
   return "﻿" + [header, ...rows].map((r) => r.map(esc).join(",")).join("\r\n");
 }
 
-const REPORTS: Record<string, { module: ModuleKey; build: (sp: SearchParams, user: SessionUser) => Promise<string> }> = {
+const REPORTS: Record<string, { module: ModuleKey | ModuleKey[] | "admin"; build: (sp: SearchParams, user: SessionUser) => Promise<string> }> = {
+  "price-changes": {
+    module: ["pricelist", "items"],
+    build: async (sp, user) => {
+      const levels = await getPriceLevels();
+      const isAdmin = user.role === "admin";
+      const daysRaw = num(sp, "days");
+      const fieldRaw = str(sp, "field");
+      const dirRaw = str(sp, "dir");
+      const { events } = await listMasterPriceEvents({
+        includeCost: isAdmin,
+        q: str(sp, "q"),
+        supplier: num(sp, "supplier") || undefined,
+        field: fieldRaw === "list" || fieldRaw === "counter" || fieldRaw === "purchase" || fieldRaw === "loose" ? fieldRaw : "all",
+        direction: dirRaw === "up" || dirRaw === "down" ? dirRaw : "all",
+        days: daysRaw > 0 ? daysRaw : null,
+        offset: 0,
+        pageSize: MAX_ROWS,
+      });
+      const labelFor = (f: string) =>
+        f === "list" ? levels.list.label : f === "counter" ? levels.counter.label : f === "purchase" ? levels.purchase.label : levels.loose.label;
+      if (isAdmin) {
+        return csv(
+          [
+            "Detected at",
+            "BUSY edited at",
+            "BUSY user",
+            "Item code",
+            "Product",
+            "Supplier",
+            "Unit",
+            "Stock at change",
+            "Price level",
+            "Old price",
+            "New price",
+            "Change (LKR)",
+            "Change %",
+            "Counter margin before %",
+            "Counter margin after %",
+            "Stock cost impact",
+            "Flags",
+            "Note",
+          ],
+          events.flatMap((e) =>
+            e.changes.map((c) => [
+              e.detectedAt,
+              e.busyModifiedAt ?? "",
+              e.busyModifiedBy ?? "",
+              e.alias,
+              e.name,
+              e.supplier ?? "",
+              e.unit ?? "",
+              e.stockAtChange,
+              labelFor(c.field),
+              c.oldValue,
+              c.newValue,
+              c.delta,
+              c.pctChange ?? "",
+              e.marginBefore.counter ?? "",
+              e.marginAfter.counter ?? "",
+              c.field === "purchase" ? e.stockCostImpact ?? "" : "",
+              e.flags.join("; "),
+              e.note ?? "",
+            ]),
+          ),
+        );
+      }
+      return csv(
+        ["Detected at", "BUSY edited at", "Item code", "Product", "Supplier", "Unit", "Price level", "Old price", "New price", "Change (LKR)", "Change %"],
+        events.flatMap((e) =>
+          e.changes.map((c) => [
+            e.detectedAt,
+            e.busyModifiedAt ?? "",
+            e.alias,
+            e.name,
+            e.supplier ?? "",
+            e.unit ?? "",
+            labelFor(c.field),
+            c.oldValue,
+            c.newValue,
+            c.delta,
+            c.pctChange ?? "",
+          ]),
+        ),
+      );
+    },
+  },
+  "cost-drift": {
+    module: "admin",
+    build: async (sp) => {
+      const levels = await getPriceLevels();
+      const sevRaw = str(sp, "sev");
+      const severity: "all" | DriftSeverity =
+        sevRaw === "loss" || sevRaw === "thin" || sevRaw === "cost_up" || sevRaw === "cost_down" ? sevRaw : "all";
+      const data = await getCostDriftAlerts({
+        q: str(sp, "q"),
+        supplier: num(sp, "supplier") || undefined,
+        severity,
+        inStockOnly: str(sp, "stock") === "1",
+        offset: 0,
+        pageSize: MAX_ROWS,
+      });
+      return csv(
+        [
+          "Alert level",
+          "Item code",
+          "Product",
+          "Supplier",
+          "Unit",
+          "Stock now",
+          `BUSY ${levels.purchase.label}`,
+          "Latest GRN cost",
+          "Latest GRN date",
+          "Latest GRN voucher",
+          "Previous GRN cost",
+          "Cost drift (LKR)",
+          "Cost drift %",
+          levels.list.label,
+          levels.counter.label,
+          "Counter margin on latest cost %",
+          "Stock cost gap (LKR)",
+        ],
+        data.rows.map((r) => [
+          r.severity === "loss" ? "Below cost" : r.severity === "thin" ? "Thin margin (<5%)" : r.severity === "cost_up" ? "GRN cost rose" : "GRN cost dropped",
+          r.alias,
+          r.name,
+          r.supplier ?? "",
+          r.unit ?? "",
+          r.stock,
+          r.masterCost,
+          r.latestGrnCost ?? "",
+          r.latestGrnDate,
+          r.latestGrnVchNo ?? "",
+          r.prevGrnCost ?? "",
+          r.costDrift,
+          r.costDriftPct ?? "",
+          r.masterList,
+          r.masterCounter,
+          r.effectiveMarginPct ?? "",
+          r.stockGap || "",
+        ]),
+      );
+    },
+  },
   "customer-products": {
     module: "customers",
     build: async (sp) => {
@@ -272,9 +417,15 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ report:
   const { report } = await ctx.params;
   const def = REPORTS[report];
   if (!def) return new Response("Unknown report", { status: 404 });
-  const auth = await requireApiUser(def.module);
+  const auth = await requireApiUser(Array.isArray(def.module) ? undefined : def.module);
   if ("error" in auth) return auth.error;
   const user = auth.user;
+  if (Array.isArray(def.module) && !def.module.some((m) => canAccess(user, m))) {
+    return new Response("You don't have access to this.", { status: 403 });
+  }
+  if (def.module === "admin" && !adminAllowedHere(user)) {
+    return new Response("You don't have access to this.", { status: 403 });
+  }
   // Figures hidden on this device (Ctrl+Shift+H): no exports until the password has been entered.
   if (figuresHidden(user)) return new Response("Figures are hidden on this device. Show them with your password first, then export again.", { status: 423 });
   // Settings > Security > CSV export protection: optionally restrict bulk downloads to administrators or disable completely.

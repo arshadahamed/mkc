@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import type { Metadata } from "next";
-import { Download } from "lucide-react";
+import { Download, TrendingUp } from "lucide-react";
 import { canAccess, requireUser } from "@/lib/auth/session";
 import { num, str, type SearchParams } from "@/lib/queries/common";
 import { ITEM_SORTS, UNIT_FILTERS, listItemSuppliers, listItems, type UnitFilter } from "@/lib/queries/items";
@@ -155,6 +155,9 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
         actions={
           <>
             <QuickLookupTrigger variant="page" label="Quick lookup & discounts" />
+            <ButtonLink href="/price-monitor" icon={<TrendingUp size={16} />}>
+              Price monitor
+            </ButtonLink>
             <ButtonLink href={hrefWith("/api/export/price-list", sp, { page: null })} prefetch={false} icon={<Download size={16} />}>
               Export CSV
             </ButtonLink>

@@ -172,7 +172,7 @@ WITH b AS (
   SELECT CASE @grain
            WHEN 0 THEN t.Date
            WHEN 1 THEN DATEADD(day, -((DATEPART(weekday, t.Date) + @@DATEFIRST - 2) % 7), t.Date)
-           ELSE DATEFROMPARTS(YEAR(t.Date), MONTH(t.Date), 1) END AS bucket,
+           ELSE CAST(CONVERT(char(7), t.Date, 23) + '-01' AS datetime) END AS bucket,
          t.VchType, t.VchAmtBaseCur AS amt, CASE WHEN ${dealer} THEN 1 ELSE 0 END AS dealer
   FROM Tran1 t LEFT JOIN Master1 s ON s.Code = t.VchSeriesCode
   WHERE t.VchType IN (3, 9) AND t.Date BETWEEN @f AND @t
@@ -253,26 +253,13 @@ bal AS (
 ),
 owing AS (
   SELECT c, owed, totalDr FROM bal WHERE owed > 0.005
-),
-dr AS (
-  SELECT l.MasterCode1 AS c, l.Date AS d, -l.Value1 AS amt,
-         SUM(-l.Value1) OVER (PARTITION BY l.MasterCode1 ORDER BY l.Date DESC, l.VchCode DESC, l.SrNo DESC ROWS UNBOUNDED PRECEDING) + l.Value1 AS before
-  FROM Tran2 l JOIN owing o ON o.c = l.MasterCode1
-  WHERE l.RecType = 1 AND l.Value1 < 0
-),
-alloc AS (
-  SELECT dr.c, DATEDIFF(day, dr.d, @asof) AS age,
-         CASE WHEN b.owed - dr.before <= 0 THEN 0 WHEN b.owed - dr.before >= dr.amt THEN dr.amt ELSE b.owed - dr.before END AS unpaid
-  FROM dr JOIN owing b ON b.c = dr.c
-  UNION ALL
-  SELECT b.c, 9999, b.owed - b.totalDr
-  FROM owing b WHERE b.owed - b.totalDr > 0.005
 )
-SELECT CASE WHEN age <= 30 THEN 0 WHEN age <= 60 THEN 1 WHEN age <= 90 THEN 2 ELSE 3 END AS band,
-       SUM(unpaid) AS amount, COUNT(DISTINCT c) AS customers
-FROM alloc WHERE unpaid > 0.005
-GROUP BY CASE WHEN age <= 30 THEN 0 WHEN age <= 60 THEN 1 WHEN age <= 90 THEN 2 ELSE 3 END
-ORDER BY band;
+SELECT o.c, o.owed, o.totalDr,
+       DATEDIFF(day, l.Date, @asof) AS age,
+       -l.Value1 AS amt
+FROM owing o
+LEFT JOIN Tran2 l ON l.RecType = 1 AND l.Value1 < 0 AND l.MasterCode1 = o.c
+ORDER BY o.c, l.Date DESC, l.VchCode DESC, l.SrNo DESC;
 
 -- 12. Items whose sales moved most against the previous period.
 WITH m AS (
@@ -337,11 +324,11 @@ y AS (
   SELECT x.code, SUM(mq) AS qty, SUM(net) AS sales, SUM(mq * rate) AS cost
   FROM x WHERE mq IS NOT NULL AND rate IS NOT NULL GROUP BY x.code
 )
-SELECT y.code, i.Name AS name, u.Name AS unit, y.qty, y.sales, y.cost, y.cost - y.sales AS loss,
+SELECT TOP 5 y.code, i.Name AS name, u.Name AS unit, y.qty, y.sales, y.cost, y.cost - y.sales AS loss,
        COUNT(*) OVER () AS items, SUM(y.cost - y.sales) OVER () AS totalLoss
 FROM y JOIN Master1 i ON i.Code = y.code LEFT JOIN Master1 u ON u.Code = i.CM1
 WHERE y.cost - y.sales > 1
-ORDER BY loss DESC OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY;
+ORDER BY loss DESC;
 
 -- 17. Stock records to fix in BUSY: loose sales converted to the main unit wrongly, or an upside-down conversion.
 WITH x AS (
@@ -377,7 +364,44 @@ ORDER BY CASE WHEN i.D1 > 1 THEN 0 ELSE 1 END, errorValue DESC, ABS(x.recorded) 
   const byId = new Map<number, Record<string, unknown>[]>();
   GROUPS.forEach((g, gi) => g.ids.forEach((id, i) => byId.set(id, results[gi][i] ?? [])));
   const sets = Array.from({ length: 18 }, (_, id) => byId.get(id) ?? []);
-  const [asOf, header, lines, trend, daily, weekdays, bySeries, topItems, topCustomers, payments, stock, ageing, movers, restock, quiet, fresh, belowCost, stockChecks] = sets;
+  const [asOf, header, lines, trend, daily, weekdays, bySeries, topItems, topCustomers, payments, stock, ageingRaw, movers, restock, quiet, fresh, belowCost, stockChecks] = sets;
+
+  // FIFO debt ageing bands computed in JS so the SQL stays 100% SQL Server 2008 R2 compatible.
+  const bandTotals = [0, 0, 0, 0];
+  const bandCusts = [new Set<number>(), new Set<number>(), new Set<number>(), new Set<number>()];
+  const byCust = new Map<number, { owed: number; totalDr: number; debits: { age: number; amt: number }[] }>();
+  for (const row of ageingRaw as { c: number; owed: number; totalDr: number; age: number | null; amt: number | null }[]) {
+    const code = Number(row.c);
+    let rec = byCust.get(code);
+    if (!rec) {
+      rec = { owed: Number(row.owed ?? 0), totalDr: Number(row.totalDr ?? 0), debits: [] };
+      byCust.set(code, rec);
+    }
+    if (row.amt !== null && row.amt !== undefined && row.age !== null && row.age !== undefined) {
+      rec.debits.push({ age: Number(row.age), amt: Number(row.amt) });
+    }
+  }
+  const addBand = (code: number, age: number, unpaid: number) => {
+    if (unpaid <= 0.005) return;
+    const b = age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : 3;
+    bandTotals[b] += unpaid;
+    bandCusts[b].add(code);
+  };
+  for (const [code, rec] of byCust.entries()) {
+    let rem = rec.owed;
+    for (const d of rec.debits) {
+      if (rem <= 0.005) break;
+      const take = Math.min(rem, d.amt);
+      addBand(code, d.age, take);
+      rem -= take;
+    }
+    if (rec.owed - rec.totalDr > 0.005) {
+      addBand(code, 9999, rec.owed - rec.totalDr);
+    }
+  }
+  const ageing: DashboardData["ageing"] = [0, 1, 2, 3]
+    .filter((b) => bandTotals[b] > 0.005)
+    .map((band) => ({ band, amount: bandTotals[band], customers: bandCusts[band].size }));
 
   const zeroHeader: PeriodHeader = { sales: 0, bills: 0, salesReturns: 0, purchases: 0, purchaseReturns: 0, receipts: 0, customers: 0, tradingDays: 0 };
   const zeroLines: PeriodLines = {

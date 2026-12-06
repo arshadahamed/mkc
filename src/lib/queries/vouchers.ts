@@ -133,12 +133,13 @@ export async function listVouchers(f: VoucherFilter) {
       `
 DECLARE @pg TABLE (rn int PRIMARY KEY, vchCode int);
 INSERT @pg
-SELECT ROW_NUMBER() OVER (ORDER BY ${orderBy}), t.VchCode
-FROM Tran1 t
-${pageJoins}
-WHERE ${where}
-ORDER BY ${orderBy}
-OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;
+SELECT rn, vchCode FROM (
+  SELECT ROW_NUMBER() OVER (ORDER BY ${orderBy}) AS rn, t.VchCode AS vchCode
+  FROM Tran1 t
+  ${pageJoins}
+  WHERE ${where}
+) p
+WHERE p.rn > @offset AND p.rn <= @offset + @pageSize;
 
 SELECT t.VchCode AS vchCode, t.VchType AS vchType, t.Date AS date, LTRIM(RTRIM(t.VchNo)) AS vchNo,
        s.Name AS series, a.Code AS partyCode, a.Name AS party, t.VchAmtBaseCur AS amount,
@@ -167,24 +168,30 @@ WHERE ${where};
   }
 
   // Sorting explicitly by line count: pre-aggregate Tran2 line counts once instead of a correlated subquery per row.
+  const lineOrderBy = orderBy.replace(/\blines\b/g, "ISNULL(ln.lines, 0)");
   const [rows, summary] = await queryMany(
     `
 WITH ln AS (
   SELECT VchCode, COUNT(*) AS lines FROM Tran2 WHERE RecType = 2 GROUP BY VchCode
+),
+p AS (
+  SELECT t.VchCode AS vchCode, t.VchType AS vchType, t.Date AS date, LTRIM(RTRIM(t.VchNo)) AS vchNo,
+         s.Name AS series, a.Code AS partyCode, a.Name AS party, t.VchAmtBaseCur AS amount,
+         p.CashAmt AS cash, p.CCAmt1 + p.CCAmt2 + p.CCAmt3 AS card, p.ChequeAmt AS cheque,
+         ISNULL(ln.lines, 0) AS lines,
+         COUNT(*) OVER () AS total,
+         ROW_NUMBER() OVER (ORDER BY ${lineOrderBy}) AS _rn
+  FROM Tran1 t
+  LEFT JOIN Master1 s ON s.Code = t.VchSeriesCode
+  LEFT JOIN Master1 a ON a.Code = t.MasterCode1
+  LEFT JOIN POSDet p ON p.VchCode = t.VchCode
+  LEFT JOIN ln ON ln.VchCode = t.VchCode
+  WHERE ${where}
 )
-SELECT t.VchCode AS vchCode, t.VchType AS vchType, t.Date AS date, LTRIM(RTRIM(t.VchNo)) AS vchNo,
-       s.Name AS series, a.Code AS partyCode, a.Name AS party, t.VchAmtBaseCur AS amount,
-       p.CashAmt AS cash, p.CCAmt1 + p.CCAmt2 + p.CCAmt3 AS card, p.ChequeAmt AS cheque,
-       ISNULL(ln.lines, 0) AS lines,
-       COUNT(*) OVER () AS total
-FROM Tran1 t
-LEFT JOIN Master1 s ON s.Code = t.VchSeriesCode
-LEFT JOIN Master1 a ON a.Code = t.MasterCode1
-LEFT JOIN POSDet p ON p.VchCode = t.VchCode
-LEFT JOIN ln ON ln.VchCode = t.VchCode
-WHERE ${where}
-ORDER BY ${orderBy}
-OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;
+SELECT vchCode, vchType, date, vchNo, series, partyCode, party, amount, cash, card, cheque, lines, total
+FROM p
+WHERE _rn > @offset AND _rn <= @offset + @pageSize
+ORDER BY _rn;
 
 SELECT COUNT(*) AS count, ISNULL(SUM(t.VchAmtBaseCur), 0) AS amount
 FROM Tran1 t

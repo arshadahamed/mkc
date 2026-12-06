@@ -8,6 +8,7 @@
     "start": "next start -p 3002",
     "lint": "eslint",
     "icons": "node scripts/generate-lottie-icons.mjs",
+    "setup": "node scripts/setup-windows.mjs",
     "verify": "node scripts/verify-setup.mjs",
     "test": "node scripts/test-app.mjs"
   },

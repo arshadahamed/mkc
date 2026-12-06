@@ -187,12 +187,18 @@ export async function listPaymentsAndReceipts(f: PaymentFilter): Promise<{ rows:
   const orderBy = f.orderBy || "base.date DESC, base.vchCode DESC";
   const { where, params } = buildPredicates(f, true);
   const rows = await query<PaymentRow>(
-    `${BASE_CTE}
-SELECT base.*, COUNT(*) OVER () AS total
-FROM base
-WHERE ${where}
-ORDER BY ${orderBy}
-OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;`,
+    `${BASE_CTE},
+p AS (
+  SELECT base.*, COUNT(*) OVER () AS total,
+         ROW_NUMBER() OVER (ORDER BY ${orderBy}) AS _rn
+  FROM base
+  WHERE ${where}
+)
+SELECT vchCode, vchType, date, vchNo, series, amount, accountCode, accountName, accountGroupCode, accountGroup,
+       partyCode, partyName, partyGroup, partyLines, narration, billRef, refCount, total
+FROM p
+WHERE _rn > @offset AND _rn <= @offset + @pageSize
+ORDER BY _rn;`,
     { ...params, offset: f.offset, pageSize: f.pageSize },
   );
   return {

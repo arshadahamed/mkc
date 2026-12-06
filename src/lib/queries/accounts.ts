@@ -85,13 +85,19 @@ x AS (
   WHERE a.MasterType = 2
     AND (@grp = 0 OR a.ParentGrp IN (SELECT Code FROM grp))
     AND (@q = '' OR a.Name LIKE '%' + @q + '%' OR ad.Mobile LIKE '%' + @q + '%' OR ad.Address1 LIKE '%' + @q + '%')
+),
+p AS (
+  SELECT x.*, COUNT(*) OVER () AS total,
+         ROW_NUMBER() OVER (ORDER BY ${opts.orderBy}) AS _rn
+  FROM x
+  WHERE ${SIDE_SQL[opts.side]}
+    AND (@minBal IS NULL OR ABS(x.balance) >= @minBal)
+    AND (@maxBal IS NULL OR ABS(x.balance) <= @maxBal)
 )
-SELECT x.*, COUNT(*) OVER () AS total FROM x
-WHERE ${SIDE_SQL[opts.side]}
-  AND (@minBal IS NULL OR ABS(x.balance) >= @minBal)
-  AND (@maxBal IS NULL OR ABS(x.balance) <= @maxBal)
-ORDER BY ${opts.orderBy}
-OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;`,
+SELECT code, name, groupName, mobile, telNo, address, opening, debit, credit, balance, lastDate, total
+FROM p
+WHERE _rn > @offset AND _rn <= @offset + @pageSize
+ORDER BY _rn;`,
     { grp: opts.grp, q: likeText(opts.q), minBal: opts.minBalance ?? null, maxBal: opts.maxBalance ?? null, offset: opts.offset, pageSize: opts.pageSize },
   );
   return { rows, total: rows[0]?.total ?? 0 };
@@ -281,45 +287,30 @@ WHERE a.Code = @code AND a.MasterType = 2;
 
 SELECT @open AS q;
 
-WITH e0 AS (
-  SELECT l.Date AS date, l.VchCode AS vchCode, l.VchType AS vchType, LTRIM(RTRIM(h.VchNo)) AS vchNo,
-         oth.Name AS other, NULLIF(LTRIM(ISNULL(NULLIF(l.ShortNar, ''), o.Narration1)), '') AS narration,
-         l.Value1 AS amount,
-         @open + SUM(l.Value1) OVER (ORDER BY l.Date, l.VchCode, l.SrNo ROWS UNBOUNDED PRECEDING) AS running,
-         ROW_NUMBER() OVER (ORDER BY l.Date, l.VchCode, l.SrNo) AS seq
-  FROM Tran2 l
-  JOIN Tran1 h ON h.VchCode = l.VchCode
-  LEFT JOIN VchOtherInfo o ON o.VchCode = l.VchCode
-  ${alt(
-    `OUTER APPLY (
-    SELECT TOP 1 m.Name FROM Tran2 x JOIN Master1 m ON m.Code = x.MasterCode1
-    WHERE x.VchCode = l.VchCode AND x.RecType = 1 AND x.MasterCode1 <> l.MasterCode1
-    ORDER BY ABS(x.Value1) DESC
-  ) oth`,
-    // MySQL: the biggest other account on each of this account's vouchers in the period, picked with ROW_NUMBER.
-    `LEFT JOIN (
-    SELECT y.VchCode, y.Name FROM (
-      SELECT x.VchCode, m.Name, ROW_NUMBER() OVER (PARTITION BY x.VchCode ORDER BY ABS(x.Value1) DESC) AS rn
-      FROM Tran2 x JOIN Master1 m ON m.Code = x.MasterCode1
-      WHERE x.RecType = 1 AND x.MasterCode1 <> @code
-        AND x.VchCode IN (SELECT VchCode FROM Tran2 WHERE RecType = 1 AND MasterCode1 = @code AND Date BETWEEN @f AND @t)
-    ) y WHERE y.rn = 1
-  ) oth ON oth.VchCode = l.VchCode`,
-  )}
-  WHERE l.RecType = 1 AND l.MasterCode1 = @code AND l.Date BETWEEN @f AND @t
-),
-e AS (
-  SELECT e0.*, COUNT(*) OVER () AS total,
-         ROW_NUMBER() OVER (ORDER BY CASE WHEN @newest = 1 THEN -e0.seq ELSE e0.seq END) AS rn
-  FROM e0
-  WHERE (@vchType = 0 OR e0.vchType = @vchType)
-    AND (@side = 0 OR (@side = 1 AND e0.amount < 0) OR (@side = 2 AND e0.amount > 0))
-    AND (@q = '' OR e0.narration LIKE '%' + @q + '%' OR e0.other LIKE '%' + @q + '%' OR e0.vchNo LIKE '%' + @q + '%')
-)
-SELECT e.date, e.vchCode, e.vchType, e.vchNo, e.other, e.narration, e.amount, e.running, e.total
-FROM e
-WHERE e.rn > @offset AND e.rn <= @offset + @pageSize
-ORDER BY e.rn;
+SELECT l.Date AS date, l.VchCode AS vchCode, l.VchType AS vchType, LTRIM(RTRIM(h.VchNo)) AS vchNo,
+       oth.Name AS other, NULLIF(LTRIM(ISNULL(NULLIF(l.ShortNar, ''), o.Narration1)), '') AS narration,
+       l.Value1 AS amount
+FROM Tran2 l
+JOIN Tran1 h ON h.VchCode = l.VchCode
+LEFT JOIN VchOtherInfo o ON o.VchCode = l.VchCode
+${alt(
+  `OUTER APPLY (
+  SELECT TOP 1 m.Name FROM Tran2 x JOIN Master1 m ON m.Code = x.MasterCode1
+  WHERE x.VchCode = l.VchCode AND x.RecType = 1 AND x.MasterCode1 <> l.MasterCode1
+  ORDER BY ABS(x.Value1) DESC
+) oth`,
+  // MySQL: the biggest other account on each of this account's vouchers in the period, picked with ROW_NUMBER.
+  `LEFT JOIN (
+  SELECT y.VchCode, y.Name FROM (
+    SELECT x.VchCode, m.Name, ROW_NUMBER() OVER (PARTITION BY x.VchCode ORDER BY ABS(x.Value1) DESC) AS rn
+    FROM Tran2 x JOIN Master1 m ON m.Code = x.MasterCode1
+    WHERE x.RecType = 1 AND x.MasterCode1 <> @code
+      AND x.VchCode IN (SELECT VchCode FROM Tran2 WHERE RecType = 1 AND MasterCode1 = @code AND Date BETWEEN @f AND @t)
+  ) y WHERE y.rn = 1
+) oth ON oth.VchCode = l.VchCode`,
+)}
+WHERE l.RecType = 1 AND l.MasterCode1 = @code AND l.Date BETWEEN @f AND @t
+ORDER BY l.Date, l.VchCode, l.SrNo;
 
 SELECT ISNULL(SUM(CASE WHEN Value1 < 0 THEN -Value1 END), 0) AS debit,
        ISNULL(SUM(CASE WHEN Value1 > 0 THEN Value1 END), 0) AS credit, COUNT(*) AS count
@@ -344,22 +335,40 @@ SELECT DISTINCT VchType AS vchType FROM Tran2 WHERE RecType = 1 AND MasterCode1 
       code,
       from,
       to,
-      offset,
-      pageSize,
-      vchType: filter.vchType ?? 0,
-      side: filter.side === "debit" ? 1 : filter.side === "credit" ? 2 : 0,
-      q: likeText(filter.q ?? ""),
-      newest: filter.newestFirst ? 1 : 0,
     },
   );
   if (!account.length) return null;
+  const openingAtFrom = Number(opening[0]?.q ?? 0);
+  // Compute running balance in chronological order first (SQL Server 2008 R2 compatible), then filter and paginate.
+  let running = openingAtFrom;
+  const withRun = (entries as unknown as Omit<LedgerDetail["entries"][number], "running" | "total">[]).map((e) => {
+    const amount = Number(e.amount ?? 0);
+    running += amount;
+    return { ...e, amount, running };
+  });
+  const qLower = (filter.q ?? "").trim().toLowerCase();
+  const filtered = withRun.filter((e) => {
+    if (filter.vchType && Number(e.vchType) !== filter.vchType) return false;
+    if (filter.side === "debit" && e.amount >= 0) return false;
+    if (filter.side === "credit" && e.amount <= 0) return false;
+    if (qLower) {
+      const hitNar = (e.narration ?? "").toLowerCase().includes(qLower);
+      const hitOth = (e.other ?? "").toLowerCase().includes(qLower);
+      const hitNo = (e.vchNo ?? "").toLowerCase().includes(qLower);
+      if (!hitNar && !hitOth && !hitNo) return false;
+    }
+    return true;
+  });
+  if (filter.newestFirst) filtered.reverse();
+  const entriesTotal = filtered.length;
+  const paged = filtered.slice(offset, offset + pageSize).map((e) => ({ ...e, total: entriesTotal }));
   return {
     account: account[0] as LedgerDetail["account"],
-    openingAtFrom: Number(opening[0]?.q ?? 0),
-    entries: entries as LedgerDetail["entries"],
+    openingAtFrom,
+    entries: paged,
     periodTotals: totals[0] as LedgerDetail["periodTotals"],
     outstanding: outstanding as LedgerDetail["outstanding"],
-    entriesTotal: Number((entries[0] as { total?: number } | undefined)?.total ?? 0),
+    entriesTotal,
     vchTypes: types.map((t) => Number(t.vchType)),
   };
 }

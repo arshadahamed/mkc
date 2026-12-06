@@ -26,6 +26,7 @@ import {
   Settings,
   ShieldCheck,
   Tags,
+  TrendingUp,
   UserRound,
   Users,
   Wallet,
@@ -48,6 +49,7 @@ export const NO_SCROLLBAR = "overflow-x-hidden [scrollbar-width:none] [-ms-overf
 const ICONS = {
   customers: UserRound,
   pricelist: Tags,
+  trend: TrendingUp,
   dashboard: LayoutDashboard,
   sales: Receipt,
   wallet: Wallet,

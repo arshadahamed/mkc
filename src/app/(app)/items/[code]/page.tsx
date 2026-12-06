@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { Download, X } from "lucide-react";
+import { Download, TrendingUp, X } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
+import { getUnifiedProductPriceTimeline } from "@/lib/price-monitor";
+import { PriceEvolutionChart } from "@/components/price-history-chart";
+import { WatchToggleButton } from "@/components/price-monitor-controls";
 import { dateRange, page, str, type SearchParams } from "@/lib/queries/common";
 import { MOVEMENT_LIMIT, getItem, itemMonthlySales } from "@/lib/queries/items";
 import { vchName } from "@/lib/busy";
@@ -143,13 +146,18 @@ function PricePanel({ i, alt, levels }: { i: ItemRecord; alt: boolean; levels: P
 }
 
 export default async function ItemPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<SearchParams> }) {
-  await requireUser("items");
+  const user = await requireUser("items");
+  const isAdmin = user.role === "admin";
   const levels = await getPriceLevels();
   const code = Number((await params).code);
   if (!Number.isInteger(code)) notFound();
   const sp = await searchParams;
   const { from, to, data } = await dateRange(sp);
-  const [d, monthly] = await Promise.all([getItem(code, from, to), itemMonthlySales(code).catch(() => ({}) as Record<string, number>)]);
+  const [d, monthly, priceTimeline] = await Promise.all([
+    getItem(code, from, to),
+    itemMonthlySales(code).catch(() => ({}) as Record<string, number>),
+    getUnifiedProductPriceTimeline(code, isAdmin).catch(() => null),
+  ]);
   if (!d) notFound();
   const i = d.item;
   const base = `/items/${code}`;
@@ -253,6 +261,14 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
       <PageHeader
         back={{ href: "/items", label: "Items & stock" }}
         title={i.name}
+        actions={
+          <>
+            <WatchToggleButton code={code} initialWatched={Boolean(priceTimeline?.watched)} />
+            <ButtonLink href="/price-monitor" icon={<TrendingUp size={16} />}>
+              Price monitor
+            </ButtonLink>
+          </>
+        }
         description={
           <>
             Item code {i.alias || "none"}, {i.group ?? "no group"}
@@ -308,6 +324,91 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
       </Figures>
 
       <PricePanel i={i} alt={alt} levels={levels} />
+
+      {priceTimeline && (priceTimeline.chartPoints.length >= 2 || priceTimeline.masterEvents.length > 0 || (isAdmin && priceTimeline.latestGrnCost !== null && Math.abs(priceTimeline.latestGrnCost - i.purchasePrice) >= 0.5)) && (
+        <Panel
+          title="Price & cost history"
+          aside={
+            <Link href="/price-monitor" className="font-medium text-brand-strong hover:underline">
+              Open Price monitor →
+            </Link>
+          }
+          className="mb-5"
+        >
+          {isAdmin && priceTimeline.latestGrnCost !== null && Math.abs(priceTimeline.latestGrnCost - i.purchasePrice) >= 0.5 && (
+            <div className="border-b border-rule px-4 py-3">
+              <Notice tone={priceTimeline.latestGrnCost > i.purchasePrice ? "amber" : "green"}>
+                <span data-sensitive>
+                  Latest GRN purchase cost is <strong>{money(priceTimeline.latestGrnCost)}</strong>
+                  {priceTimeline.latestGrnDate ? ` (${date(priceTimeline.latestGrnDate)})` : ""}, which is{" "}
+                  <strong>
+                    {money(Math.abs(priceTimeline.latestGrnCost - i.purchasePrice))}{" "}
+                    {priceTimeline.latestGrnCost > i.purchasePrice ? "higher" : "lower"}
+                  </strong>{" "}
+                  than BUSY&rsquo;s Item Master purchase price ({money(i.purchasePrice)}).
+                </span>
+              </Notice>
+            </div>
+          )}
+
+          {priceTimeline.chartPoints.length >= 2 && (
+            <div className="pb-2">
+              <PriceEvolutionChart
+                points={priceTimeline.chartPoints}
+                labels={{
+                  list: levels.list.label,
+                  counter: levels.counter.label,
+                  loose: levels.loose.label,
+                  purchase: levels.purchase.label,
+                }}
+                showCost={isAdmin}
+                unit={i.unit}
+                height={220}
+              />
+            </div>
+          )}
+
+          {priceTimeline.masterEvents.length > 0 && (
+            <div className="border-t border-rule px-4 py-3">
+              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-3">
+                Recorded BUSY Item Master edits ({int(priceTimeline.masterEvents.length)})
+              </div>
+              <ul className="space-y-2">
+                {priceTimeline.masterEvents.slice(0, 6).map((ev) => (
+                  <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rule bg-canvas/40 px-3 py-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-ink-2">
+                        {dateTime(ev.busyModifiedAt || ev.detectedAt)}
+                        {ev.busyModifiedBy ? ` (${ev.busyModifiedBy})` : ""}
+                      </span>
+                      {ev.changes.map((c) => {
+                        const lbl =
+                          c.field === "list"
+                            ? levels.list.short
+                            : c.field === "counter"
+                              ? levels.counter.short
+                              : c.field === "purchase"
+                                ? levels.purchase.short
+                                : levels.loose.short;
+                        const up = c.delta > 0;
+                        return (
+                          <Tag key={c.field} tone={c.field === "purchase" ? (up ? "red" : "green") : up ? "green" : "amber"}>
+                            <span data-sensitive>
+                              {lbl}: {money(c.oldValue)} → {money(c.newValue)} ({up ? "+" : "−"}
+                              {money(Math.abs(c.delta))})
+                            </span>
+                          </Tag>
+                        );
+                      })}
+                    </div>
+                    {ev.note && <span className="italic text-ink-3">“{ev.note}”</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Panel>
+      )}
 
       <PeriodSection basePath={base} sp={sp} range={{ from, to }} span={data} monthly={monthly} monthlyLabel="net sales of this item" />
 

@@ -141,21 +141,28 @@ x AS (
     maxPct: f.maxDiscPct ?? null,
   };
   const rows = await query<LastDiscountQueryRow>(
-    `${cte}
-SELECT x.*,
-       COUNT(*) OVER () AS total,
-       ISNULL(SUM(CASE WHEN ABS(x.discPerUnit) >= 0.005 THEN x.discAmount ELSE 0 END) OVER (), 0) AS totalDiscAmount,
-       ISNULL(SUM(x.listPrice * x.qty) OVER (), 0) AS totalListValue,
-       ISNULL(MAX(CASE WHEN ABS(x.discPerUnit) >= 0.005 THEN x.discPct ELSE 0 END) OVER (), 0) AS maxDiscPct,
-       ISNULL(SUM(CASE WHEN x.discLimit IS NOT NULL AND ABS(x.discPerUnit) >= 0.005 AND x.discPct > x.discLimit + 0.005 THEN 1 ELSE 0 END) OVER (), 0) AS overLimitCount,
-       ISNULL(SUM(CASE WHEN ABS(x.discPerUnit) >= 0.005 AND x.discPct >= 25 THEN 1 ELSE 0 END) OVER (), 0) AS strongCount,
-       ISNULL(SUM(CASE WHEN ABS(x.discPerUnit) >= 0.005 AND x.discPct >= 10 AND x.discPct < 25 THEN 1 ELSE 0 END) OVER (), 0) AS mediumCount,
-       ISNULL(SUM(CASE WHEN ABS(x.discPerUnit) >= 0.005 AND x.discPct < 10 THEN 1 ELSE 0 END) OVER (), 0) AS lightCount
-FROM x
-WHERE (@minPct IS NULL OR x.discPct >= @minPct) AND (@maxPct IS NULL OR x.discPct <= @maxPct)
-  AND ${overWhere}
-ORDER BY ${f.orderBy || "x.party ASC, x.item ASC"}
-OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;`,
+    `${cte},
+p AS (
+  SELECT x.*,
+         COUNT(*) OVER () AS total,
+         ISNULL(SUM(CASE WHEN ABS(x.discPerUnit) >= 0.005 THEN x.discAmount ELSE 0 END) OVER (), 0) AS totalDiscAmount,
+         ISNULL(SUM(x.listPrice * x.qty) OVER (), 0) AS totalListValue,
+         ISNULL(MAX(CASE WHEN ABS(x.discPerUnit) >= 0.005 THEN x.discPct ELSE 0 END) OVER (), 0) AS maxDiscPct,
+         ISNULL(SUM(CASE WHEN x.discLimit IS NOT NULL AND ABS(x.discPerUnit) >= 0.005 AND x.discPct > x.discLimit + 0.005 THEN 1 ELSE 0 END) OVER (), 0) AS overLimitCount,
+         ISNULL(SUM(CASE WHEN ABS(x.discPerUnit) >= 0.005 AND x.discPct >= 25 THEN 1 ELSE 0 END) OVER (), 0) AS strongCount,
+         ISNULL(SUM(CASE WHEN ABS(x.discPerUnit) >= 0.005 AND x.discPct >= 10 AND x.discPct < 25 THEN 1 ELSE 0 END) OVER (), 0) AS mediumCount,
+         ISNULL(SUM(CASE WHEN ABS(x.discPerUnit) >= 0.005 AND x.discPct < 10 THEN 1 ELSE 0 END) OVER (), 0) AS lightCount,
+         ROW_NUMBER() OVER (ORDER BY ${f.orderBy || "x.party ASC, x.item ASC"}) AS _rn
+  FROM x
+  WHERE (@minPct IS NULL OR x.discPct >= @minPct) AND (@maxPct IS NULL OR x.discPct <= @maxPct)
+    AND ${overWhere}
+)
+SELECT partyCode, party, itemCode, item, alias, date, vchCode, vchNo, qty, unit, listPrice, discEntered, discPerUnit,
+       discPct, discAmount, rate, amount, times, totalQty, totalAmount, discLimit,
+       total, totalDiscAmount, totalListValue, maxDiscPct, overLimitCount, strongCount, mediumCount, lightCount
+FROM p
+WHERE _rn > @offset AND _rn <= @offset + @pageSize
+ORDER BY _rn;`,
     {
       ...baseParams,
       offset: f.offset,

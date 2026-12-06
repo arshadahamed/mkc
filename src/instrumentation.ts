@@ -8,13 +8,17 @@ export async function register() {
     // Scheduled copies to MySQL (Database & data > MySQL copy), when an administrator turned them on.
     const { ensureCopySchedule } = await import("@/lib/mysql-copy");
     ensureCopySchedule();
+    // Automatic Item Master price & cost change monitor (read-only snapshot diff on BUSY changes).
+    const { ensurePriceMonitorAutoSync, scanIfMasterChanged } = await import("@/lib/price-monitor");
+    ensurePriceMonitorAutoSync();
     const { getPool, screenEngine, withEngine } = await import("@/lib/db");
     const engine = await screenEngine();
     if (engine === "mssql") await getPool();
 
-    // Fire-and-forget cache warm-up so server boot isn't delayed, while the default landing screen is hot.
+    // Fire-and-forget cache warm-up + baseline/diff price scan so server boot isn't delayed.
     void (async () => {
       try {
+        void scanIfMasterChanged("startup").catch(() => undefined);
         const [{ getDataRange, periodStart }, { getSettings }, { getDashboard }] = await Promise.all([
           import("@/lib/queries/common"),
           import("@/lib/store"),

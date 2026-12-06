@@ -16,6 +16,7 @@ import { BackButton, RequestedPath } from "@/components/not-found-bits";
 const SCREENS: { module: ModuleKey; href: string; label: string }[] = [
   { module: "customers", href: "/customers", label: "Customers" },
   { module: "pricelist", href: "/price-list", label: "Price list" },
+  { module: "pricelist", href: "/price-monitor", label: "Price monitor" },
   { module: "dashboard", href: "/dashboard", label: "Dashboard" },
   { module: "sales", href: "/sales", label: "Sales invoices" },
   { module: "items", href: "/items", label: "Items & stock" },

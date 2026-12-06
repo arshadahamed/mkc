@@ -53,6 +53,7 @@ export function screenNameForPath(pathname?: string): string | undefined {
   if (p.startsWith("/payments")) return "Payments & receipts";
   if (/^\/customers\/[^/]+/.test(p)) return "Customer profile";
   if (p.startsWith("/customers")) return "Customers";
+  if (p.startsWith("/price-monitor")) return "Price monitor";
   if (p.startsWith("/price-list")) return "Price list";
   if (/^\/items\/[^/]+/.test(p)) return "Item profile";
   if (p.startsWith("/items")) return "Items & stock";

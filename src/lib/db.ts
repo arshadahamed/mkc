@@ -420,9 +420,13 @@ function refreshVersion(database: string | null, engine: Engine): Promise<string
     if (engine === "mysql") return mysqlCopyVersion();
     const pool = await getPool(database);
     const r = await pool.request().query(`${PREFIX}
-      SELECT CONCAT((SELECT COUNT_BIG(*) FROM Tran1), ':', (SELECT MAX(VchCode) FROM Tran1), ':', (SELECT CAST(SUM(VchAmtBaseCur) AS decimal(20, 2)) FROM Tran1), ':',
-                    (SELECT COUNT_BIG(*) FROM Tran2), ':', (SELECT COUNT_BIG(*) FROM Master1), ':', (SELECT CONVERT(varchar(23), MAX(ModificationTime), 121) FROM Master1), ':',
-                    (SELECT CAST(SUM(D1) AS decimal(20, 2)) FROM Folio1)) AS v`);
+      SELECT ISNULL(CAST((SELECT COUNT_BIG(*) FROM Tran1) AS varchar(30)), '') + ':' +
+             ISNULL(CAST((SELECT MAX(VchCode) FROM Tran1) AS varchar(30)), '') + ':' +
+             ISNULL(CAST((SELECT CAST(SUM(VchAmtBaseCur) AS decimal(20, 2)) FROM Tran1) AS varchar(40)), '') + ':' +
+             ISNULL(CAST((SELECT COUNT_BIG(*) FROM Tran2) AS varchar(30)), '') + ':' +
+             ISNULL(CAST((SELECT COUNT_BIG(*) FROM Master1) AS varchar(30)), '') + ':' +
+             ISNULL((SELECT CONVERT(varchar(23), MAX(ModificationTime), 121) FROM Master1), '') + ':' +
+             ISNULL(CAST((SELECT CAST(SUM(D1) AS decimal(20, 2)) FROM Folio1) AS varchar(40)), '') AS v`);
     return String(r.recordset[0]?.v ?? "");
   })();
   version.pending = pending;

@@ -369,6 +369,166 @@ try {
     }
   });
 
+  // ---- 6b. Price Monitor Diff Engine, Viewer Redaction, Persistence & SQL Compatibility ----
+  const pmCore = loadTs("lib/price-monitor-core.ts");
+
+  await runTest("Price Monitor diffPriceSnapshots detects edits, margins, stock impact, and risk flags", () => {
+    const prev = {
+      "1264": {
+        code: 1264,
+        name: "UREA BAUR - 50KG",
+        alias: "1264",
+        unit: "BAG",
+        altUnit: "KG",
+        conv: 50,
+        supplier: "BAUR",
+        supplierCode: 10,
+        salePrice: 13500,
+        wholesalePrice: 10800,
+        purchasePrice: 10500,
+        loosePrice: 220,
+        stock: 40,
+        modifiedBy: "MKC",
+        modifiedAt: "2026-12-01T10:00:00",
+      },
+      "2000": {
+        code: 2000,
+        name: "COST ONLY ITEM",
+        alias: "2000",
+        unit: "BTL",
+        altUnit: null,
+        conv: 0,
+        supplier: "LANKEM",
+        supplierCode: 20,
+        salePrice: 1000,
+        wholesalePrice: 900,
+        purchasePrice: 700,
+        loosePrice: 0,
+        stock: 10,
+        modifiedBy: "MKC",
+        modifiedAt: "2026-12-01T10:00:00",
+      },
+      "3000": {
+        code: 3000,
+        name: "UNCHANGED ITEM",
+        alias: "3000",
+        unit: "PKT",
+        altUnit: null,
+        conv: 0,
+        supplier: null,
+        supplierCode: null,
+        salePrice: 500,
+        wholesalePrice: 450,
+        purchasePrice: 400,
+        loosePrice: 0,
+        stock: 5,
+        modifiedBy: null,
+        modifiedAt: null,
+      },
+    };
+
+    const next = [
+      // Purchase cost jumped above counter price -> below_cost + cost_spike + price_increase
+      {
+        ...prev["1264"],
+        salePrice: 14000,
+        purchasePrice: 11200,
+        loosePrice: 230,
+        modifiedAt: "2026-12-06T09:00:00",
+      },
+      // Purchase cost only change
+      {
+        ...prev["2000"],
+        purchasePrice: 750,
+        modifiedAt: "2026-12-06T08:00:00",
+      },
+      // Tiny noise < 0.005 must be ignored
+      {
+        ...prev["3000"],
+        salePrice: 500.001,
+      },
+      // Brand new item (not a price change event)
+      {
+        code: 4000,
+        name: "NEW PRODUCT",
+        alias: "4000",
+        unit: "BTL",
+        altUnit: null,
+        conv: 0,
+        supplier: null,
+        supplierCode: null,
+        salePrice: 250,
+        wholesalePrice: 220,
+        purchasePrice: 180,
+        loosePrice: 0,
+        stock: 0,
+        modifiedBy: "MKC",
+        modifiedAt: "2026-12-06T09:30:00",
+      },
+    ];
+
+    let seq = 0;
+    const diff = pmCore.diffPriceSnapshots(prev, next, {
+      detectedAt: "2026-12-06T10:00:00.000Z",
+      trigger: "manual",
+      makeId: () => `ev-${++seq}`,
+    });
+
+    assert.equal(diff.newEvents.length, 2);
+    assert.equal(diff.newItemsCount, 1);
+    assert.equal(diff.removedItemsCount, 0);
+
+    const urea = diff.newEvents.find((e) => e.code === 1264);
+    assert.ok(urea);
+    assert.equal(urea.changes.length, 3); // list, purchase, loose
+    assert.equal(urea.stockCostImpact, 28000); // 40 * +700
+    assert.ok(urea.flags.includes("below_cost"));
+    assert.ok(urea.flags.includes("cost_spike"));
+    assert.ok(urea.flags.includes("price_increase"));
+
+    // Viewer redaction must hide purchase change & margins on UREA and return null for cost-only edit
+    const ureaViewer = pmCore.redactEventForViewer(urea);
+    assert.ok(ureaViewer);
+    assert.equal(ureaViewer.changes.some((c) => c.field === "purchase"), false);
+    assert.equal(ureaViewer.before.purchase, 0);
+    assert.equal(ureaViewer.after.purchase, 0);
+    assert.equal(ureaViewer.marginAfter.counter, null);
+    assert.equal(ureaViewer.stockCostImpact, null);
+    assert.equal(ureaViewer.flags.includes("below_cost"), false);
+    assert.equal(ureaViewer.flags.includes("cost_spike"), false);
+
+    const costOnly = diff.newEvents.find((e) => e.code === 2000);
+    assert.ok(costOnly);
+    assert.equal(pmCore.redactEventForViewer(costOnly), null, "Cost-only edit must be completely hidden from viewers");
+
+    const sanitizedWatch = pmCore.sanitizeWatchlistForViewer({
+      code: 1264,
+      addedAt: "2026-12-06T10:00:00.000Z",
+      addedBy: "boss",
+      minMarginPct: 8,
+      maxCost: 11000,
+      note: "Core fertilizer",
+    });
+    assert.equal(sanitizedWatch.minMarginPct, null);
+    assert.equal(sanitizedWatch.maxCost, null);
+    assert.equal(sanitizedWatch.note, "Core fertilizer");
+  });
+
+  await runTest("Price Monitor SQL queries pass read-only guard and T-SQL -> MySQL translation", () => {
+    const sampleQueries = [
+      `SELECT DB_NAME() AS dbName, COUNT(*) AS cnt, CONVERT(varchar(23), MAX(ModificationTime), 121) AS maxMod FROM Master1 WHERE MasterType = 6`,
+      `WITH op AS (SELECT MasterCode1 AS code, SUM(D1) AS q FROM Tran4 GROUP BY MasterCode1),
+       grn AS (SELECT t.MasterCode1 AS code, t.D2 AS rate, t.Date AS dt, ROW_NUMBER() OVER (PARTITION BY t.MasterCode1 ORDER BY t.Date DESC, t.VchCode DESC, t.SrNo DESC) AS rn FROM Tran2 t WHERE t.RecType = 2 AND t.VchType = 2 AND t.D2 > 0.005 AND (t.CM3 = 0 OR t.CM2 = 0 OR t.CM3 = t.CM2))
+       SELECT i.Code AS code, NULLIF(LTRIM(RTRIM(ISNULL(i.ModifiedBy, ''))), '') AS modifiedBy, CASE WHEN i.ModificationTime IS NOT NULL AND i.ModificationTime >= '1901-01-01' THEN CONVERT(varchar(23), i.ModificationTime, 126) ELSE NULL END AS modifiedAt FROM Master1 i LEFT JOIN op ON op.code = i.Code LEFT JOIN grn ON grn.code = i.Code AND grn.rn = 1 WHERE i.MasterType = 6`,
+      `SELECT TOP 15 i.Code AS code, i.Name AS name FROM Master1 i WHERE i.MasterType = 6 AND (i.Name LIKE '%' + @q + '%' OR i.Alias LIKE '%' + @q + '%') ORDER BY CASE WHEN i.Alias = @qExact THEN 0 WHEN i.Name LIKE @q + '%' THEN 1 ELSE 2 END, i.Name ASC`,
+    ];
+    for (const q of sampleQueries) {
+      assertReadOnly(q);
+      const translated = toMySql(q, { q: "UREA", qExact: "UREA" });
+      assert.ok(translated.sql.length > 20);
+    }
+  });
+
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----
   const liveIdx = process.argv.indexOf("--live");
   if (liveIdx >= 0) {
@@ -427,6 +587,32 @@ try {
       assert.equal(res.status, 401);
       const body = await res.json();
       assert.ok(typeof body.error === "string");
+    });
+
+    await runTest(`LIVE GET ${baseUrl}/price-monitor unauthenticated redirects to /login?next=%2Fprice-monitor`, async () => {
+      const res = await fetch(`${baseUrl}/price-monitor`, { redirect: "manual" });
+      assert.equal(res.status, 307);
+      const loc = res.headers.get("location") || "";
+      assert.ok(loc.endsWith("/login?next=%2Fprice-monitor"), `Unexpected Location: ${loc}`);
+    });
+
+    await runTest(`LIVE GET ${baseUrl}/api/price-monitor unauthenticated returns 401`, async () => {
+      const res = await fetch(`${baseUrl}/api/price-monitor`, { redirect: "manual" });
+      assert.equal(res.status, 401);
+    });
+
+    await runTest(`LIVE POST ${baseUrl}/api/price-monitor blocks unauthenticated/cross-origin calls (401/403)`, async () => {
+      const res = await fetch(`${baseUrl}/api/price-monitor`, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          "content-type": "application/json",
+          origin: "https://evil.example",
+          "sec-fetch-site": "cross-site",
+        },
+        body: JSON.stringify({ action: "scan" }),
+      });
+      assert.ok(res.status === 401 || res.status === 403, `Expected 401 or 403, got ${res.status}`);
     });
 
     await runTest(`LIVE Cloudflare Tunnel header simulation preserves https://busy.mkctc.cc on redirect`, async () => {

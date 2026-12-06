@@ -49,7 +49,7 @@ function fromEnv(): ConnectionSettings {
     odbcDriver: process.env.DB_ODBC_DRIVER || "ODBC Driver 18 for SQL Server",
     encrypt: process.env.DB_ENCRYPT === "true",
     trustServerCertificate: process.env.DB_TRUST_SERVER_CERTIFICATE !== "false",
-    legacyTls: false,
+    legacyTls: process.env.DB_LEGACY_TLS === "true",
     connectionString: "",
   };
 }

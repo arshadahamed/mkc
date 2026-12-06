@@ -84,11 +84,17 @@ x AS (
   LEFT JOIN sal ON sal.code = a.Code
   WHERE a.MasterType = 2 AND a.ParentGrp IN (SELECT Code FROM grp)
     AND (@q = '' OR a.Name LIKE '%' + @q + '%' OR ad.Mobile LIKE '%' + @q + '%' OR ad.Address1 LIKE '%' + @q + '%')
+),
+p AS (
+  SELECT x.*, COUNT(*) OVER () AS total,
+         ROW_NUMBER() OVER (ORDER BY ${opts.orderBy}) AS _rn
+  FROM x
+  WHERE ${BALANCE_SQL[opts.balance]} AND ${ACTIVITY_SQL[opts.activity]}
 )
-SELECT x.*, COUNT(*) OVER () AS total FROM x
-WHERE ${BALANCE_SQL[opts.balance]} AND ${ACTIVITY_SQL[opts.activity]}
-ORDER BY ${opts.orderBy}
-OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;`,
+SELECT code, name, town, mobile, balance, bills, sales, lastBill, total
+FROM p
+WHERE _rn > @offset AND _rn <= @offset + @pageSize
+ORDER BY _rn;`,
     { q: likeText(opts.q), offset: opts.offset, pageSize: opts.pageSize },
   );
   return { rows, total: rows[0]?.total ?? 0 };

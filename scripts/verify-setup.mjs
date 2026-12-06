@@ -165,6 +165,7 @@ if (skipDb) {
   const driver = env.DB_ODBC_DRIVER || "ODBC Driver 18 for SQL Server";
   const encrypt = env.DB_ENCRYPT === "true";
   const trustCert = env.DB_TRUST_SERVER_CERTIFICATE !== "false";
+  const legacyTls = env.DB_LEGACY_TLS === "true";
 
   const customConnFile = path.join(env.APP_DATA_DIR || path.join(root, "data"), "connection.json");
   if (fs.existsSync(customConnFile)) {
@@ -201,6 +202,7 @@ if (skipDb) {
           encrypt,
           trustServerCertificate: trustCert,
           useUTC: true,
+          ...(legacyTls ? { cryptoCredentialsDetails: { minVersion: "TLSv1", ciphers: "DEFAULT@SECLEVEL=0" } } : {}),
         },
       }).connect();
     }

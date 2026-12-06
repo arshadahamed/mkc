@@ -105,11 +105,11 @@ HAVING SUM(x.net) <> 0
 ORDER BY SUM(x.net) DESC;
 
 -- 4. Discount per month for the 12 months to the end date, dealer and counter.
-SELECT CONVERT(char(7), DATEFROMPARTS(YEAR(l.Date), MONTH(l.Date), 1), 23) AS month, CASE WHEN ${dealer} THEN 1 ELSE 0 END AS dealer,
+SELECT CONVERT(char(7), l.Date, 23) AS month, CASE WHEN ${dealer} THEN 1 ELSE 0 END AS dealer,
   SUM(l.D4 * ABS(l.D1)) AS list, SUM(l.D10 * ABS(l.D1)) AS disc, SUM(-l.Value3) AS net
 FROM Tran2 l JOIN Tran1 h ON h.VchCode = l.VchCode LEFT JOIN Master1 s ON s.Code = h.VchSeriesCode
-WHERE l.RecType = 2 AND l.VchType = 9 AND l.Date >= DATEADD(month, -11, DATEFROMPARTS(YEAR(@t), MONTH(@t), 1)) AND l.Date <= @t
-GROUP BY DATEFROMPARTS(YEAR(l.Date), MONTH(l.Date), 1), CASE WHEN ${dealer} THEN 1 ELSE 0 END
+WHERE l.RecType = 2 AND l.VchType = 9 AND l.Date >= DATEADD(month, -11, CAST(CONVERT(char(7), @t, 23) + '-01' AS datetime)) AND l.Date <= @t
+GROUP BY CONVERT(char(7), l.Date, 23), CASE WHEN ${dealer} THEN 1 ELSE 0 END
 ORDER BY month;
 
 -- 5. How big discounts are: sales lines in the period by discount band (0 = none … 7 = over 30 %).
@@ -168,33 +168,14 @@ bal AS (
 ),
 owing AS (
   SELECT c, owed, totalDr, lastPayment FROM bal WHERE owed > 0.005
-),
-dr AS (
-  SELECT l.MasterCode1 AS c, l.Date AS d, -l.Value1 AS amt,
-         SUM(-l.Value1) OVER (PARTITION BY l.MasterCode1 ORDER BY l.Date DESC, l.VchCode DESC, l.SrNo DESC ROWS UNBOUNDED PRECEDING) + l.Value1 AS before
-  FROM Tran2 l JOIN owing o ON o.c = l.MasterCode1
-  WHERE l.RecType = 1 AND l.Value1 < 0
-),
-alloc AS (
-  SELECT dr.c, DATEDIFF(day, dr.d, @asof) AS age,
-         CASE WHEN b.owed - dr.before <= 0 THEN 0 WHEN b.owed - dr.before >= dr.amt THEN dr.amt ELSE b.owed - dr.before END AS unpaid
-  FROM dr JOIN owing b ON b.c = dr.c
-  UNION ALL
-  SELECT b.c, 9999, b.owed - b.totalDr
-  FROM owing b WHERE b.owed - b.totalDr > 0.005
-),
-per AS (
-  SELECT c, SUM(unpaid) AS owed,
-    SUM(CASE WHEN age <= 30 THEN unpaid ELSE 0 END) AS b0, SUM(CASE WHEN age > 30 AND age <= 60 THEN unpaid ELSE 0 END) AS b1,
-    SUM(CASE WHEN age > 60 AND age <= 90 THEN unpaid ELSE 0 END) AS b2, SUM(CASE WHEN age > 90 THEN unpaid ELSE 0 END) AS b3,
-    MAX(age) AS oldest
-  FROM alloc WHERE unpaid > 0.005 GROUP BY c
 )
-SELECT per.c AS code, a.Name AS name, per.owed, per.b0, per.b1, per.b2, per.b3,
-  CASE WHEN per.oldest >= 9999 THEN NULL ELSE per.oldest END AS oldestDays,
-  o.lastPayment
-FROM per JOIN Master1 a ON a.Code = per.c LEFT JOIN owing o ON o.c = per.c
-ORDER BY per.b3 DESC, per.owed DESC;
+SELECT o.c AS code, a.Name AS name, o.owed, o.totalDr, o.lastPayment,
+       DATEDIFF(day, l.Date, @asof) AS age,
+       -l.Value1 AS amt
+FROM owing o
+JOIN Master1 a ON a.Code = o.c
+LEFT JOIN Tran2 l ON l.RecType = 1 AND l.Value1 < 0 AND l.MasterCode1 = o.c
+ORDER BY o.c, l.Date DESC, l.VchCode DESC, l.SrNo DESC;
 
 -- 10. Credit sales (to customer accounts) in the last 90 days, to work out days to get paid.
 WITH ${DEBTOR_GROUPS}
@@ -214,13 +195,13 @@ FROM st LEFT JOIN v ON v.code = st.Code LEFT JOIN Master1 u ON u.Code = st.CM1 L
 WHERE st.q > 0.0005 OR v.qty90 > 0;
 
 -- 12. Sales and returns per month: this financial year (from April) and the one before.
-SELECT CONVERT(char(7), DATEFROMPARTS(YEAR(t.Date), MONTH(t.Date), 1), 23) AS month,
+SELECT CONVERT(char(7), t.Date, 23) AS month,
   ISNULL(SUM(CASE WHEN t.VchType = 9 THEN t.VchAmtBaseCur END), 0) AS sales,
   ISNULL(SUM(CASE WHEN t.VchType = 3 THEN t.VchAmtBaseCur END), 0) AS returns
 FROM Tran1 t
 WHERE t.VchType IN (3, 9) AND t.Date <= @t
-  AND t.Date >= DATEADD(year, -1, DATEFROMPARTS(CASE WHEN MONTH(@t) >= 4 THEN YEAR(@t) ELSE YEAR(@t) - 1 END, 4, 1))
-GROUP BY DATEFROMPARTS(YEAR(t.Date), MONTH(t.Date), 1)
+  AND t.Date >= DATEADD(year, -1, CAST(CAST(CASE WHEN MONTH(@t) >= 4 THEN YEAR(@t) ELSE YEAR(@t) - 1 END AS char(4)) + '-04-01' AS datetime))
+GROUP BY CONVERT(char(7), t.Date, 23)
 ORDER BY month;
 `;
   const params = { from, to, prevFrom, prevTo };
@@ -242,6 +223,71 @@ ORDER BY month;
   GROUPS.forEach((g, gi) => g.ids.forEach((id, i) => byId.set(id, results[gi][i] ?? [])));
   const set = <T>(id: number) => (byId.get(id) ?? []) as unknown as T[];
 
+  // FIFO debtor ageing computed in JS so the query works natively on SQL Server 2008 R2+.
+  const rawDebtors = set<{
+    code: number;
+    name: string;
+    owed: number;
+    totalDr: number;
+    lastPayment: Date | null;
+    age: number | null;
+    amt: number | null;
+  }>(9);
+  const debtorGroups = new Map<
+    number,
+    { code: number; name: string; owed: number; totalDr: number; lastPayment: Date | null; debits: { age: number; amt: number }[] }
+  >();
+  for (const r of rawDebtors) {
+    const code = Number(r.code);
+    let g = debtorGroups.get(code);
+    if (!g) {
+      g = { code, name: String(r.name ?? ""), owed: Number(r.owed ?? 0), totalDr: Number(r.totalDr ?? 0), lastPayment: r.lastPayment ?? null, debits: [] };
+      debtorGroups.set(code, g);
+    }
+    if (r.amt !== null && r.amt !== undefined && r.age !== null && r.age !== undefined) {
+      g.debits.push({ age: Number(r.age), amt: Number(r.amt) });
+    }
+  }
+  const debtors: RawAnalysis["debtors"] = [];
+  for (const g of debtorGroups.values()) {
+    let rem = g.owed;
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let oldest = -1;
+    const alloc = (age: number, unpaid: number) => {
+      if (unpaid <= 0.005) return;
+      if (age <= 30) b0 += unpaid;
+      else if (age <= 60) b1 += unpaid;
+      else if (age <= 90) b2 += unpaid;
+      else b3 += unpaid;
+      if (age > oldest) oldest = age;
+    };
+    for (const d of g.debits) {
+      if (rem <= 0.005) break;
+      const take = Math.min(rem, d.amt);
+      alloc(d.age, take);
+      rem -= take;
+    }
+    if (g.owed - g.totalDr > 0.005) alloc(9999, g.owed - g.totalDr);
+    const totalUnpaid = b0 + b1 + b2 + b3;
+    if (totalUnpaid > 0.005) {
+      debtors.push({
+        code: g.code,
+        name: g.name,
+        owed: totalUnpaid,
+        b0,
+        b1,
+        b2,
+        b3,
+        oldestDays: oldest >= 9999 || oldest < 0 ? null : oldest,
+        lastPayment: g.lastPayment,
+      });
+    }
+  }
+  debtors.sort((a, b) => (b.b3 !== a.b3 ? b.b3 - a.b3 : b.owed - a.owed));
+
   return {
     prevFrom,
     prevTo,
@@ -254,7 +300,7 @@ ORDER BY month;
     discCustomers: set(6),
     rfm: set(7),
     periodCustomers: set(8),
-    debtors: set(9),
+    debtors,
     credit90: Number((set<{ credit90: number }>(10)[0] ?? { credit90: 0 }).credit90) || 0,
     stock: set(11),
     months: set(12),

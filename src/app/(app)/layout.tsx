@@ -26,11 +26,12 @@ import { latestCopy } from "@/lib/mysql";
 
 export const dynamic = "force-dynamic";
 
-type Entry = NavItem & { module: ModuleKey };
+type Entry = NavItem & { module: ModuleKey | ModuleKey[] };
 
 const LOOKUP: Entry[] = [
   { href: "/customers", label: "Customers", icon: "customers", module: "customers" },
   { href: "/price-list", label: "Price list", short: "Prices", icon: "pricelist", module: "pricelist" },
+  { href: "/price-monitor", label: "Price monitor", short: "Monitor", icon: "trend", module: ["pricelist", "items"] },
 ];
 
 const RECORDS: Entry[] = [
@@ -73,8 +74,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   );
   const dataTo = dataRange ? date(dataRange.last) : null;
 
+  const allowedEntry = (e: Entry) => (Array.isArray(e.module) ? e.module.some((m) => canAccess(user, m)) : canAccess(user, e.module));
   const strip = (list: Entry[]): NavItem[] =>
-    list.filter((i) => canAccess(user, i.module)).map(({ href, label, short, icon }) => ({ href, label, short, icon }));
+    list.filter(allowedEntry).map(({ href, label, short, icon }) => ({ href, label, short, icon }));
 
   const groups: NavGroup[] = [
     { label: "Look up", items: strip(LOOKUP) },
@@ -97,8 +99,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const visibleGroups = groups.filter((g) => g.items.length > 0);
 
   const all = [...LOOKUP, ...RECORDS];
-  const tabs: NavItem[] = TAB_ORDER.map((m) => all.find((e) => e.module === m)!)
-    .filter((e) => canAccess(user, e.module))
+  const tabs: NavItem[] = TAB_ORDER.map((m) => all.find((e) => e.module === m))
+    .filter((e): e is Entry => e !== undefined && allowedEntry(e))
     .slice(0, 4)
     .map(({ href, label, short, icon }) => ({ href, label, short, icon }));
 
