@@ -6,7 +6,7 @@
 
 const DEFAULT_PORT = 3002;
 const DEFAULT_DASHBOARD_PATH = "/dashboard";
-const DEFAULT_PUBLIC_URL = "https://app.mkctc.cc";
+const DEFAULT_PUBLIC_URL = "https://busy.mkctc.cc";
 
 function stripTrailingSlash(url: string): string {
   return url.trim().replace(/\/+$/, "");
@@ -45,7 +45,7 @@ export function localAppUrl(): string {
   return `http://localhost:${appPort()}`;
 }
 
-/** Public production base URL (`https://app.mkctc.cc` by default). */
+/** Public production base URL (`https://busy.mkctc.cc` by default). */
 export function publicAppUrl(): string {
   const raw = process.env.PUBLIC_APP_URL?.trim();
   if (raw) {
@@ -59,7 +59,7 @@ export function publicAppUrl(): string {
   return DEFAULT_PUBLIC_URL;
 }
 
-/** Hostname of `PUBLIC_APP_URL` (e.g. `app.mkctc.cc`), or null if invalid. */
+/** Hostname of `PUBLIC_APP_URL` (e.g. `busy.mkctc.cc`), or null if invalid. */
 export function publicAppHost(): string | null {
   try {
     return new URL(publicAppUrl()).hostname.toLowerCase();

@@ -80,7 +80,7 @@ if (!fs.existsSync(envPath)) {
   }
 
   const localUrl = (env.LOCAL_APP_URL || `http://localhost:${port}`).replace(/\/+$/, "");
-  const publicUrl = (env.PUBLIC_APP_URL || "https://app.mkctc.cc").replace(/\/+$/, "");
+  const publicUrl = (env.PUBLIC_APP_URL || "https://busy.mkctc.cc").replace(/\/+$/, "");
   const dashPath = env.APP_DASHBOARD_PATH || "/dashboard";
   pass("Dashboard URLs", `Local: ${localUrl}${dashPath} | Public: ${publicUrl}${dashPath}`);
 

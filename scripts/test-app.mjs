@@ -134,7 +134,7 @@ try {
       assert.equal(appUrl.appPort(), 3002);
       assert.equal(appUrl.dashboardPath(), "/dashboard");
       assert.equal(appUrl.localAppUrl(), "http://localhost:3002");
-      assert.equal(appUrl.publicAppUrl(), "https://app.mkctc.cc");
+      assert.equal(appUrl.publicAppUrl(), "https://busy.mkctc.cc");
     } finally {
       if (prevPort !== undefined) process.env.APP_PORT = prevPort;
       if (prevDash !== undefined) process.env.APP_DASHBOARD_PATH = prevDash;
@@ -155,9 +155,9 @@ try {
   });
 
   await runTest("resolveRequestOrigin handles localhost and Cloudflare Tunnel HTTPS headers safely", () => {
-    const hTunnel = new Headers({ host: "app.mkctc.cc", "x-forwarded-proto": "https" });
-    assert.equal(appUrl.resolveRequestOrigin({ url: "http://app.mkctc.cc/dashboard", headers: hTunnel }, true), "https://app.mkctc.cc");
-    assert.equal(appUrl.resolveRequestOrigin({ url: "http://app.mkctc.cc/dashboard", headers: hTunnel }, false), "http://app.mkctc.cc");
+    const hTunnel = new Headers({ host: "busy.mkctc.cc", "x-forwarded-proto": "https" });
+    assert.equal(appUrl.resolveRequestOrigin({ url: "http://busy.mkctc.cc/dashboard", headers: hTunnel }, true), "https://busy.mkctc.cc");
+    assert.equal(appUrl.resolveRequestOrigin({ url: "http://busy.mkctc.cc/dashboard", headers: hTunnel }, false), "http://busy.mkctc.cc");
 
     const hLocal = new Headers({ host: "localhost:3002" });
     assert.equal(appUrl.resolveRequestOrigin({ url: "http://localhost:3002/dashboard", headers: hLocal }, true), "http://localhost:3002");
@@ -359,10 +359,10 @@ try {
       assert.equal(isSameOrigin(makeReq({ host: "localhost:3002", origin: "https://evil.example" })), false);
       assert.equal(isSameOrigin(makeReq({ host: "localhost:3002", origin: "null" })), false);
       assert.equal(isSameOrigin(makeReq({ host: "localhost:3002", "sec-fetch-site": "cross-site" })), false);
-      assert.equal(isSameOrigin(makeReq({ host: "localhost:3002", "x-forwarded-host": "app.mkctc.cc", origin: "https://app.mkctc.cc" })), false);
+      assert.equal(isSameOrigin(makeReq({ host: "localhost:3002", "x-forwarded-host": "busy.mkctc.cc", origin: "https://busy.mkctc.cc" })), false);
 
       process.env.TRUST_PROXY = "true";
-      assert.equal(isSameOrigin(makeReq({ host: "localhost:3002", "x-forwarded-host": "app.mkctc.cc", origin: "https://app.mkctc.cc" })), true);
+      assert.equal(isSameOrigin(makeReq({ host: "localhost:3002", "x-forwarded-host": "busy.mkctc.cc", origin: "https://busy.mkctc.cc" })), true);
     } finally {
       if (prevTrust === undefined) delete process.env.TRUST_PROXY;
       else process.env.TRUST_PROXY = prevTrust;
@@ -429,16 +429,16 @@ try {
       assert.ok(typeof body.error === "string");
     });
 
-    await runTest(`LIVE Cloudflare Tunnel header simulation preserves https://app.mkctc.cc on redirect`, async () => {
+    await runTest(`LIVE Cloudflare Tunnel header simulation preserves https://busy.mkctc.cc on redirect`, async () => {
       const res = await fetch(`${baseUrl}/dashboard`, {
         redirect: "manual",
         headers: {
-          "x-forwarded-host": "app.mkctc.cc",
+          "x-forwarded-host": "busy.mkctc.cc",
           "x-forwarded-proto": "https",
         },
       });
       assert.equal(res.status, 307);
-      assert.equal(res.headers.get("location"), "https://app.mkctc.cc/login?next=%2Fdashboard");
+      assert.equal(res.headers.get("location"), "https://busy.mkctc.cc/login?next=%2Fdashboard");
     });
   }
 } finally {

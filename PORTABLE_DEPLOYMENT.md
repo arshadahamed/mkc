@@ -1,6 +1,6 @@
 # MKC Trade Center Back Office — Portable Windows Deployment Guide
 
-This guide explains how to copy **MKC Trade Center Back Office** to another Windows computer, connect it safely to your existing live **BUSY Accounting** SQL Server database (read-only), and run both the local dashboard (`http://localhost:3002/dashboard`) and the public Cloudflare Tunnel (`https://app.mkctc.cc/dashboard`) using native Windows tools — **no Docker, Kubernetes, containers, or virtual machines required**.
+This guide explains how to copy **MKC Trade Center Back Office** to another Windows computer, connect it safely to your existing live **BUSY Accounting** SQL Server database (read-only), and run both the local dashboard (`http://localhost:3002/dashboard`) and the public Cloudflare Tunnel (`https://busy.mkctc.cc/dashboard`) using native Windows tools — **no Docker, Kubernetes, containers, or virtual machines required**.
 
 ---
 
@@ -13,7 +13,7 @@ Install these lightweight native Windows prerequisites on the destination comput
 | **Windows 10 / 11 (64-bit)** or Windows Server 2019+ | Host operating system | Required |
 | **Node.js (v20 LTS or newer, 64-bit)** | Runs the Next.js production server | Required |
 | **Microsoft ODBC Driver 18 for SQL Server** (or Driver 17) | Required **only** if using Windows Authentication (`DB_AUTH=windows`) | Required for Windows Auth |
-| **Cloudflare Tunnel (`cloudflared`)** | Exposes `localhost:3002` securely at `https://app.mkctc.cc/dashboard` | Required for public HTTPS access |
+| **Cloudflare Tunnel (`cloudflared`)** | Exposes `localhost:3002` securely at `https://busy.mkctc.cc/dashboard` | Required for public HTTPS access |
 | **Microsoft Visual C++ Redistributable (x64)** | Runtime dependency for `msnodesqlv8` / ODBC Driver 18 | Usually pre-installed with ODBC Driver |
 
 > **Note:** You do **not** need Docker, PM2, NSSM, IIS, Nginx, or a new database server. The app connects directly to your existing SQL Server instance holding the BUSY database.
@@ -98,13 +98,13 @@ npm run build
 | `DB_USER` / `DB_PASSWORD` | *(only if `DB_AUTH=sql`)* | Read-only SQL login credentials |
 | `APP_PORT` | `3002` | Local HTTP port (`http://localhost:3002/dashboard`) |
 | `LOCAL_APP_URL` | `http://localhost:3002` | Canonical local origin |
-| `PUBLIC_APP_URL` | `https://app.mkctc.cc` | Canonical public production origin |
+| `PUBLIC_APP_URL` | `https://busy.mkctc.cc` | Canonical public production origin |
 | `APP_DASHBOARD_PATH` | `/dashboard` | Dashboard route opened by launcher |
 | `SESSION_SECRET` | *(64-char random string)* | Signs session JWTs & encrypts saved secrets |
 | `TRUST_PROXY` | `true` | Required behind Cloudflare Tunnel so HTTPS redirects and real client IPs work properly |
 | `COOKIE_SECURE` | `false` (or `true` if HTTPS-only) | Keep `false` if counter PCs/phones access via plain HTTP LAN IP (`http://192.168.x.x:3002`). Set `true` if everyone uses HTTPS or Chrome/Edge `localhost` only. |
 | `CLOUDFLARE_TUNNEL_MODE` | `token` or `config` | `token` for Zero Trust token file; `config` for local `config.yml` |
-| `CLOUDFLARE_TUNNEL_NAME` | `busy` (or `mkctc`) | Name of the tunnel to manage |
+| `CLOUDFLARE_TUNNEL_NAME` | `busy` | Name of the tunnel to manage |
 
 ---
 
@@ -161,7 +161,7 @@ npm run verify -- --no-db
 Install `cloudflared` for Windows (`winget install Cloudflare.cloudflared` or official MSI installer).
 
 ### Mode 1 — Remotely Managed Tunnel Token (Recommended, Default)
-1. In Cloudflare Zero Trust → **Networks → Tunnels**, ensure your tunnel's Public Hostname (`app.mkctc.cc`) points its Service to:
+1. In Cloudflare Zero Trust → **Networks → Tunnels**, ensure your tunnel's Public Hostname (`busy.mkctc.cc`) points its Service to:
    ```
    http://localhost:3002
    ```
@@ -174,24 +174,24 @@ Install `cloudflared` for Windows (`winget install Cloudflare.cloudflared` or of
    - `start-busy-tunnel.bat` passes `--token-file` to `cloudflared`, so **the secret token never appears in the terminal or Windows Task Manager command lines**.
 
 ### Mode 2 — Locally Managed Tunnel (`config.yml`)
-If migrating the existing `mkctc` tunnel (`188dafd1-...`) using `config.yml`:
+If running a locally configured tunnel using `config.yml`:
 1. Copy `cert.pem`, `<tunnel-id>.json`, and `config.yml` into `%USERPROFILE%\.cloudflared\` on the new PC.
 2. Edit `%USERPROFILE%\.cloudflared\config.yml`:
    - Update `credentials-file:` to the new PC's `C:\Users\<YourUser>\.cloudflared\<tunnel-id>.json` path.
    - Ensure the ingress points to port `3002`:
      ```yaml
      ingress:
-       - hostname: app.mkctc.cc
+       - hostname: busy.mkctc.cc
          service: http://localhost:3002
        - service: http_status:404
      ```
 3. In `.env.local`, set:
    ```ini
    CLOUDFLARE_TUNNEL_MODE=config
-   CLOUDFLARE_TUNNEL_NAME=mkctc
+   CLOUDFLARE_TUNNEL_NAME=busy
    ```
 
-> **Note:** Never run two different PCs with the same tunnel pointing to different databases unless intended. When cutting over `app.mkctc.cc` to the new PC, stop the old PC's tunnel first.
+> **Note:** Never run two different PCs with the same tunnel pointing to different databases unless intended. When cutting over `busy.mkctc.cc` to the new PC, stop the old PC's tunnel first.
 
 ---
 
@@ -244,7 +244,7 @@ stop-busy-tunnel.bat
 | `Can't reach SQL Server` / `ECONNREFUSED` | Enable TCP/IP in SQL Server Configuration Manager, verify TCP port 1433, restart SQL Server, and run `npm run verify`. |
 | `ODBC driver not found` (`DB_AUTH=windows`) | Install *Microsoft ODBC Driver 18 for SQL Server* (x64) or set `DB_ODBC_DRIVER=ODBC Driver 17 for SQL Server` (or switch to `DB_AUTH=sql`). |
 | Login succeeds locally but loops on LAN IP (`192.168.x.x`) | Set `COOKIE_SECURE=false` in `.env.local` and restart (`start-busy-tunnel.bat /restart`). |
-| Public `https://app.mkctc.cc/dashboard` shows Cloudflare 502/530 | Verify `start-busy-tunnel.bat` is running, `http://localhost:3002/api/health` returns `200`, and Cloudflare Tunnel ingress points to `http://localhost:3002`. |
+| Public `https://busy.mkctc.cc/dashboard` shows Cloudflare 502/530 | Verify `start-busy-tunnel.bat` is running, `http://localhost:3002/api/health` returns `200`, and Cloudflare Tunnel ingress points to `http://localhost:3002`. |
 | Build fails after copying `node_modules` | Delete `node_modules` and `.next`, then run `npm ci` and `npm run build`. |
 
 ---
@@ -260,7 +260,7 @@ stop-busy-tunnel.bat
    - Open `http://localhost:3002/dashboard` → redirects to `/login?next=%2Fdashboard` → sign in → lands directly on `http://localhost:3002/dashboard`.
    - Refresh the browser (`F5`) on `/dashboard` and change the date period — confirm deep links stay on `/dashboard?from=...&to=...`.
 3. **Public browser test** (requires active Cloudflare Tunnel & DNS):
-   - Open `https://app.mkctc.cc/dashboard` → redirects over HTTPS to `https://app.mkctc.cc/login?next=%2Fdashboard` → sign in → lands on `https://app.mkctc.cc/dashboard`.
+   - Open `https://busy.mkctc.cc/dashboard` → redirects over HTTPS to `https://busy.mkctc.cc/login?next=%2Fdashboard` → sign in → lands on `https://busy.mkctc.cc/dashboard`.
 
 ---
 

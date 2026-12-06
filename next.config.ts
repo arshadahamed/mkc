@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 function devOrigins(): string[] {
-  const origins = new Set(["127.0.0.1", "192.168.*.*", "app.mkctc.cc", "busy.mkctc.cc"]);
+  const origins = new Set(["127.0.0.1", "192.168.*.*", "busy.mkctc.cc"]);
   for (const raw of [process.env.PUBLIC_APP_URL, process.env.LOCAL_APP_URL]) {
     if (!raw) continue;
     try {

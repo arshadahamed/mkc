@@ -6,7 +6,7 @@ REM MKC Trade Center Back Office - Native Windows Production Launcher
 REM
 REM Starts:
 REM   1. MKC Back Office production server (default: http://localhost:3002/dashboard)
-REM   2. Cloudflare Tunnel using existing configuration (default: https://app.mkctc.cc/dashboard)
+REM   2. Cloudflare Tunnel using existing configuration (default: https://busy.mkctc.cc/dashboard)
 REM
 REM Settings are loaded from .env.local (never printing any secrets to the terminal).
 REM
@@ -23,7 +23,7 @@ cd /d "%APP_DIR%"
 REM ---- Defaults (overridden cleanly by non-secret values in .env.local) ----
 set "APP_PORT=3002"
 set "LOCAL_APP_URL="
-set "PUBLIC_APP_URL=https://app.mkctc.cc"
+set "PUBLIC_APP_URL=https://busy.mkctc.cc"
 set "APP_DASHBOARD_PATH=/dashboard"
 set "CLOUDFLARE_TUNNEL_MODE=token"
 set "CLOUDFLARE_TUNNEL_NAME=busy"
