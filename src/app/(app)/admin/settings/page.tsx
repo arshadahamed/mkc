@@ -1,0 +1,1898 @@
+import Link from "next/link";
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import {
+  Activity,
+  BellRing,
+  Building2,
+  CheckCircle2,
+  ChevronDown,
+  Cpu,
+  Download,
+  FileDown,
+  Flame,
+  Gauge,
+  KeyRound,
+  LayoutDashboard,
+  Lock,
+  LogOut,
+  Megaphone,
+  Palette,
+  Pencil,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Tags,
+  Target,
+  Trash2,
+  TriangleAlert,
+  Unlock,
+  Volume2,
+  Wrench,
+  Zap,
+} from "lucide-react";
+import { apiKey, keyHint } from "@/lib/ai/deepseek";
+import { readInsights } from "@/lib/ai/insights";
+import { PasswordInput } from "@/components/password-input";
+import { figuresHidden, requireAdmin } from "@/lib/auth/session";
+import {
+  activityStats,
+  getSettings,
+  listUsers,
+  type AppNotice,
+  type DefaultPeriod,
+  type DiscountRule,
+  type SalesTarget,
+  type Settings,
+  type StartScreen,
+} from "@/lib/store";
+import {
+  deleteDiscountRuleAction,
+  deleteNoticeAction,
+  deleteTargetAction,
+  pruneActivityAction,
+  refreshDataAction,
+  saveBusinessAction,
+  saveBrandingAction,
+  saveDefaultsAction,
+  saveIdleAction,
+  savePrintingAction,
+  saveRetentionAction,
+  saveViewerHoursAction,
+  saveDiscountRuleAction,
+  saveNoticeAction,
+  savePricingAction,
+  saveSecurityAction,
+  saveTargetAction,
+  saveThresholdsAction,
+  saveLiveSalesAction,
+  saveAiAction,
+  saveAiKeyAction,
+  clearAiKeyAction,
+  checkAiKeyAction,
+  savePerformanceAction,
+  warmCacheAction,
+  resetPerfStatsAction,
+  saveDataSecurityAction,
+  clearLockoutsAction,
+  signOutAllUsersAction,
+} from "@/lib/admin-actions";
+import { listSalesCustomers, listSalesSeries, monthlyNetSales } from "@/lib/queries/reports";
+import { PRICE_LEVELS } from "@/lib/units";
+import { Check, Empty, Notice, Panel, Tag } from "@/components/ui";
+import { ActionForm } from "@/components/forms";
+import { SearchSelect } from "@/components/search-select";
+import { appTime, compact, date, int, localDay } from "@/lib/format";
+import { getDataRange, periodStart, str, type DataRange, type SearchParams } from "@/lib/queries/common";
+import { performanceMetrics, queryCacheStats } from "@/lib/db";
+import { listActiveLockouts } from "@/lib/auth/lockouts";
+import { getOnlineState } from "@/lib/presence";
+import { hoursText } from "@/lib/auth/hours";
+import { SettingsRestore } from "@/components/settings-restore";
+import { SettingsDownload } from "@/components/settings-download";
+import { AUTH_APPS } from "@/lib/auth/auth-apps";
+import { BRAND_LIMITS, brandUrl } from "@/lib/branding";
+import { BrandUpload } from "@/components/brand-upload";
+import { BrandMark } from "@/components/brand-mark";
+import { LiveSalePreviewButton } from "@/components/live-sales-notifier";
+import { InstallAppButton } from "@/components/install-app-button";
+import { AdminSurfaceMotion } from "@/components/admin/admin-surface-motion";
+import { SettingsTabNav } from "@/components/admin/settings-tab-nav";
+import { CostCodeSettingsCard } from "@/components/admin/cost-code-settings";
+
+export const metadata: Metadata = { title: "Settings" };
+
+const TABS = [
+  { key: "business", label: "Business details", note: "Name, contact, printouts", icon: Building2 },
+  { key: "branding", label: "Branding", note: "System name, logo, icon, printouts", icon: Palette },
+  { key: "defaults", label: "Screens & defaults", note: "Start screen, date range", icon: LayoutDashboard },
+  { key: "pricing", label: "Prices & channels", note: "Price names, cost code 0–9, dealers", icon: Tags },
+  { key: "targets", label: "Sales targets", note: "Monthly goals", icon: Target },
+  { key: "alerts", label: "Alerts & limits", note: "Live sales, limits, stock", icon: BellRing },
+  { key: "notices", label: "Notices", note: "Messages for everyone", icon: Megaphone },
+  { key: "ai", label: "AI insights", note: "BusyPos, DeepSeek", icon: Sparkles },
+  { key: "performance", label: "Performance", note: "Cache, memory, speed", icon: Gauge },
+  { key: "security", label: "Security", note: "Sign-in rules, exports, posture", icon: ShieldCheck },
+  { key: "maintenance", label: "Maintenance", note: "Activity log, backup", icon: Wrench },
+] as const;
+type TabKey = (typeof TABS)[number]["key"];
+
+const label = "flex flex-col gap-1 text-xs font-medium text-ink-3";
+const hint = "font-normal text-ink-3";
+const today = () => localDay();
+const plusDays = (n: number) => localDay(new Date(Date.now() + n * 86_400_000));
+const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+
+/** One row of an add/edit/delete list: summary line, and an Edit area that opens in place. */
+function Row({ summary, aside, children }: { summary: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <details className="group border-b border-rule last:border-b-0">
+      <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 transition-colors hover:bg-[#f9fbf8] dark:hover:bg-sunken/50 sm:flex-nowrap">
+        <span className="block min-w-0 flex-1 basis-48">{summary}</span>
+        <span className="flex shrink-0 items-center gap-2">
+          {aside}
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-rule bg-canvas px-2.5 py-1 text-xs font-semibold text-ink-2 transition-colors group-hover:border-brand/40 group-hover:bg-brand-soft/50 group-hover:text-brand-strong">
+            <Pencil size={12} className="group-open:hidden" aria-hidden />
+            <span className="group-open:hidden">Edit</span>
+            <span className="hidden group-open:inline">Close</span>
+            <ChevronDown size={13} className="transition-transform duration-150 group-open:rotate-180" aria-hidden />
+          </span>
+        </span>
+      </summary>
+      <div className="border-t border-rule/80 bg-[#f5f7f4] px-4 py-4 dark:bg-canvas/75">{children}</div>
+    </details>
+  );
+}
+
+function DeleteButton({ action, id, what }: { action: typeof deleteTargetAction; id: string; what: string }) {
+  return (
+    <ActionForm
+      action={action}
+      submit={
+        <span className="inline-flex items-center gap-1.5">
+          <Trash2 size={14} aria-hidden /> Delete
+        </span>
+      }
+      tone="danger"
+      confirm={`Delete ${what}? This can't be undone.`}
+    >
+      <input type="hidden" name="id" value={id} />
+    </ActionForm>
+  );
+}
+
+/* ---------------- tabs ---------------- */
+
+function BusinessTab({ s }: { s: Settings }) {
+  const contact = [s.business.address, s.business.phone && `Tel ${s.business.phone}`, s.business.email].filter(Boolean).join(", ");
+  return (
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <Panel title="Business details">
+        <ActionForm action={saveBusinessAction} submit="Save business details" className="grid gap-4 p-4 md:grid-cols-2">
+          <label className={`${label} md:col-span-2`}>
+            Company name
+            <input name="companyName" defaultValue={s.companyName} required maxLength={60} className="field-input md:w-full" />
+            <span className={hint}>Shown in the menu, on the sign-in page and on printouts.</span>
+          </label>
+          <label className={`${label} md:col-span-2`}>
+            Address
+            <input name="address" defaultValue={s.business.address} maxLength={160} placeholder="e.g. No. 12, Main Street, Kurunegala" className="field-input md:w-full" />
+          </label>
+          <label className={label}>
+            Phone
+            <input name="phone" defaultValue={s.business.phone} maxLength={40} inputMode="tel" placeholder="e.g. 037 222 3344" className="field-input md:w-full" />
+          </label>
+          <label className={label}>
+            Email
+            <input name="email" type="email" defaultValue={s.business.email} maxLength={120} className="field-input md:w-full" />
+          </label>
+          <label className={`${label} md:col-span-2`}>
+            Note at the foot of the printed price list
+            <input name="priceListNote" defaultValue={s.business.priceListNote} maxLength={200} className="field-input md:w-full" />
+          </label>
+        </ActionForm>
+      </Panel>
+      <Panel title="Printed price list heading" aside="preview">
+        <div className="m-4 break-words rounded-lg border border-dashed border-rule bg-white p-4 dark:bg-surface">
+          <div className="font-display text-lg font-semibold text-ink">{s.companyName} price list</div>
+          {contact && <div className="mt-0.5 text-xs text-ink-2">{contact}</div>}
+          <div className="mt-0.5 text-xs text-ink-2">
+            Prices as of {date(today())}. {s.business.priceListNote}
+          </div>
+          <div className="mt-3 space-y-1.5" aria-hidden>
+            {[78, 64, 70].map((w) => (
+              <div key={w} className="h-2 rounded bg-sunken" style={{ width: `${w}%` }} />
+            ))}
+          </div>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function BrandingTab({ s }: { s: Settings }) {
+  const b = s.branding;
+  const full = `${s.companyName} ${b.systemName}`.trim();
+  const logo = brandUrl("logo", b.logo);
+  const favicon = brandUrl("favicon", b.favicon);
+  return (
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="flex min-w-0 flex-col gap-5">
+        <Panel title="Name and footers">
+          <ActionForm action={saveBrandingAction} submit="Save branding" className="grid gap-4 p-4 md:grid-cols-2">
+            <label className={label}>
+              System name
+              <input name="systemName" defaultValue={b.systemName} required maxLength={40} placeholder="Back Office" className="field-input md:w-full" />
+              <span className={hint}>
+                Follows the company name ({s.companyName}) in the browser tab, the menu, the sign-in page and authenticator apps. Change the company name under{" "}
+                <Link href="/admin/settings?tab=business" className="text-brand-strong hover:underline">
+                  Business details
+                </Link>
+                .
+              </span>
+            </label>
+            <label className={label}>
+              Sign-in page headline
+              <input name="tagline" defaultValue={b.tagline} maxLength={120} placeholder="Every bill, bag and balance from the shop, in one place." className="field-input md:w-full" />
+              <span className={hint}>Large line on the sign-in page. Empty uses the built-in one.</span>
+            </label>
+            <label className={`${label} md:col-span-2`}>
+              Footer under every screen
+              <input name="footer" defaultValue={b.footer} maxLength={200} placeholder="e.g. MKC Traders, Kurunegala. For staff use only." className="field-input md:w-full" />
+              <span className={hint}>Empty shows no footer.</span>
+            </label>
+            <label className={label}>
+              Footer on the sign-in page
+              <input name="loginFooter" defaultValue={b.loginFooter} maxLength={200} placeholder="e.g. Help: call 037 222 3344" className="field-input md:w-full" />
+            </label>
+            <label className={label}>
+              Footer on printouts
+              <input name="printFooter" defaultValue={b.printFooter} maxLength={200} placeholder="e.g. Printed from MKC Back Office" className="field-input md:w-full" />
+              <span className={hint}>Price list, customer cards, bills and every other printed page.</span>
+            </label>
+          </ActionForm>
+        </Panel>
+        <Panel title="Logo and browser tab icon">
+          <div className="grid gap-6 p-4 2xl:grid-cols-2">
+            <BrandUpload
+              kind="logo"
+              current={logo}
+              title="Logo"
+              limits={BRAND_LIMITS.logo.label}
+              accept="image/png,image/jpeg,image/webp"
+              maxBytes={BRAND_LIMITS.logo.maxBytes}
+              tile="h-16 w-16 rounded-xl p-1.5"
+              builtIn={<BrandMark logo={null} size={52} />}
+            />
+            <BrandUpload
+              kind="favicon"
+              current={favicon}
+              title="Browser tab icon (favicon)"
+              limits={`${BRAND_LIMITS.favicon.label}, square, 32 to 512 px`}
+              accept="image/png,image/x-icon,.ico"
+              maxBytes={BRAND_LIMITS.favicon.maxBytes}
+              tile="h-16 w-16 rounded-xl p-3"
+              builtIn={
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src="/favicon.ico" alt="" width={32} height={32} />
+              }
+            />
+          </div>
+          <p className="border-t border-rule px-4 py-2.5 text-xs text-ink-3">
+            A square logo with a plain background works best; it sits on a white tile in the dark menu. Images are kept in the app&rsquo;s data folder, never in BUSY.
+          </p>
+        </Panel>
+        <Panel title="Printouts">
+          <ActionForm action={savePrintingAction} submit="Save printouts" className="flex flex-col gap-3 p-4">
+            <Check name="printHeader" value="on" defaultChecked={Boolean(b.printHeader)}>
+              Company heading on every printout: logo, {s.companyName}, address and phone
+            </Check>
+            <Check name="printStamp" value="on" defaultChecked={Boolean(b.printStamp)}>
+              &ldquo;Printed by &hellip; on &hellip;&rdquo; at the foot of every printout
+            </Check>
+            <p className={`${hint} text-xs`}>
+              Applies to customer cards, bills, the price list and every other printed screen. The address and phone come from{" "}
+              <Link href="/admin/settings?tab=business" className="text-brand-strong hover:underline">
+                Business details
+              </Link>
+              .
+            </p>
+          </ActionForm>
+        </Panel>
+      </div>
+      <Panel title="Preview" aside="saved settings">
+        <div className="flex flex-col gap-4 p-4">
+          <div>
+            <div className="mb-1.5 text-xs font-medium text-ink-3">Browser tab</div>
+            <div className="flex items-center gap-2 rounded-t-lg border border-b-0 border-rule bg-sunken px-3 py-2 text-xs text-ink-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={favicon ?? "/favicon.ico"} alt="" width={16} height={16} className="h-4 w-4 object-contain" />
+              <span className="truncate">Dashboard | {full}</span>
+            </div>
+            <div className="h-2 rounded-b-lg border border-t-0 border-rule bg-surface" />
+          </div>
+          <div>
+            <div className="mb-1.5 text-xs font-medium text-ink-3">Menu</div>
+            <div className="flex items-center gap-3 rounded-xl bg-slate px-3 py-3 text-white">
+              <BrandMark logo={logo} size={40} />
+              <span className="min-w-0">
+                <span className="block truncate font-display text-[1.05rem] font-bold leading-tight tracking-tight">{s.companyName}</span>
+                <span className="block truncate text-xs text-white/65">{b.systemName}, read-only</span>
+              </span>
+            </div>
+          </div>
+          <div>
+            <div className="mb-1.5 text-xs font-medium text-ink-3">Sign-in page</div>
+            <div className="rounded-xl bg-slate px-4 py-4 text-white">
+              <p className="font-display text-base font-semibold leading-snug">{b.tagline || "Every bill, bag and balance from the shop, in one place."}</p>
+            </div>
+            {b.loginFooter && <p className="mt-1.5 text-center text-xs text-ink-3">{b.loginFooter}</p>}
+          </div>
+          <dl className="grid gap-2 text-xs">
+            <div>
+              <dt className="font-medium text-ink-3">Screen footer</dt>
+              <dd className="text-ink-2">{b.footer || "None"}</dd>
+            </div>
+            <div>
+              <dt className="font-medium text-ink-3">Print footer</dt>
+              <dd className="text-ink-2">{b.printFooter || "None"}</dd>
+            </div>
+          </dl>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+async function PricingTab({ s }: { s: Settings }) {
+  let series: Awaited<ReturnType<typeof listSalesSeries>> = [];
+  let dbError = false;
+  try {
+    series = await listSalesSeries();
+  } catch {
+    dbError = true;
+  }
+  const auto = series.filter((x) => /WHOLE/i.test(x.name)).map((x) => x.name.replace(/^\d{2}/, ""));
+  const chosen = new Set(s.dealerSeries ?? []);
+  const levels: [keyof typeof PRICE_LEVELS, string][] = [
+    ["list", "BUSY item field D2"],
+    ["counter", "BUSY item field D3"],
+    ["loose", "BUSY item field D21, per kg or litre"],
+    ["purchase", "BUSY item field D4"],
+  ];
+  return (
+    <div className="flex flex-col gap-5">
+      <CostCodeSettingsCard initial={s.costCode} />
+
+      <ActionForm action={savePricingAction} submit="Save prices & channels" className="flex flex-col gap-5">
+        <Panel title="Price level names" aside="leave empty for the built-in name">
+          <div className="grid gap-4 p-4 md:grid-cols-2">
+            {levels.map(([k, field]) => (
+              <label key={k} className={label}>
+                {PRICE_LEVELS[k].label}
+                <input name={k} defaultValue={s.priceLabels[k]} maxLength={40} placeholder={PRICE_LEVELS[k].label} className="field-input md:w-full" />
+                <span className={hint}>
+                  {PRICE_LEVELS[k].help}. {field}.
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="border-t border-rule px-4 py-2.5 text-xs text-ink-3">These names appear on Items &amp; stock, item pages, the price list and CSV exports.</p>
+        </Panel>
+
+        <Panel title="Dealer sales" aside="splits the dashboard into counter and dealer sales">
+          <fieldset className="flex flex-col gap-3 p-4">
+            <legend className="sr-only">Which bills count as dealer sales</legend>
+            <label className="flex items-start gap-2.5 text-sm text-ink-2">
+              <input type="radio" name="dealerMode" value="auto" defaultChecked={!s.dealerSeries} className="mt-0.5 h-5 w-5 accent-brand md:h-4 md:w-4" />
+              <span>
+                <span className="font-medium text-ink">Automatic</span>: any series with &ldquo;WHOLE&rdquo; in its name
+                {auto.length ? ` (now ${auto.join(", ")})` : ""}
+              </span>
+            </label>
+            <label className="flex items-start gap-2.5 text-sm text-ink-2">
+              <input type="radio" name="dealerMode" value="chosen" defaultChecked={Boolean(s.dealerSeries)} className="mt-0.5 h-5 w-5 accent-brand md:h-4 md:w-4" />
+              <span>
+                <span className="font-medium text-ink">Only the series ticked below</span>
+              </span>
+            </label>
+            {dbError ? (
+              <Notice>The BUSY database can&rsquo;t be reached, so the series list isn&rsquo;t available right now.</Notice>
+            ) : (
+              <ul className="ml-1 grid gap-1 rounded-lg border border-rule bg-canvas p-2 sm:grid-cols-2">
+                {series.map((x) => (
+                  <li key={x.code}>
+                    <label className="flex min-h-11 items-center gap-2.5 rounded-md px-2 text-sm text-ink-2 hover:bg-surface md:min-h-9">
+                      <input type="checkbox" name="dealerSeries" value={x.code} defaultChecked={s.dealerSeries ? chosen.has(x.code) : /WHOLE/i.test(x.name)} className="h-5 w-5 accent-brand md:h-4 md:w-4" />
+                      <span className="min-w-0 flex-1 truncate font-medium text-ink">{x.name.replace(/^\d{2}/, "")}</span>
+                      <span className="tnum shrink-0 text-xs text-ink-3">{x.bills ? `${int(x.bills)} bills` : "unused"}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </fieldset>
+        </Panel>
+      </ActionForm>
+    </div>
+  );
+}
+
+function TargetFields({ t }: { t?: SalesTarget }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-[10rem_12rem_1fr]">
+      {t && <input type="hidden" name="id" value={t.id} />}
+      <label className={label}>
+        Month
+        <input type="month" name="month" required defaultValue={t?.month ?? today().slice(0, 7)} className="field-input md:w-full" />
+      </label>
+      <label className={label}>
+        Net sales target (LKR)
+        <input name="amount" required inputMode="decimal" defaultValue={t ? String(t.amount) : ""} placeholder="e.g. 150000000" className="field-input md:w-full" />
+      </label>
+      <label className={label}>
+        Note (optional)
+        <input name="note" maxLength={120} defaultValue={t?.note ?? ""} placeholder="e.g. Yala season" className="field-input md:w-full" />
+      </label>
+    </div>
+  );
+}
+
+async function TargetsTab({ s }: { s: Settings }) {
+  let actual: Record<string, number> = {};
+  try {
+    actual = await monthlyNetSales();
+  } catch {
+    actual = {};
+  }
+  const now = today().slice(0, 7);
+  return (
+    <div className="flex flex-col gap-5">
+      <Panel title="Add a monthly target">
+        <ActionForm action={saveTargetAction} submit="Add target" resetOnSuccess className="p-4">
+          <TargetFields />
+          <p className="mt-2 text-xs text-ink-3">The dashboard shows progress and the month&rsquo;s pace when you view a month from its 1st day.</p>
+        </ActionForm>
+      </Panel>
+      <Panel title="Targets" aside={s.targets.length ? `${s.targets.length} month${s.targets.length === 1 ? "" : "s"}` : undefined}>
+        {s.targets.length ? (
+          s.targets.map((t) => {
+            const got = actual[t.month] ?? 0;
+            const p = t.amount ? (got / t.amount) * 100 : 0;
+            const state = t.month > now ? "upcoming" : t.month === now ? "in progress" : p >= 100 ? "reached" : "missed";
+            return (
+              <Row
+                key={t.id}
+                summary={
+                  <>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-ink">{monthName(t.month)}</span>
+                      <Tag tone={state === "reached" ? "green" : state === "missed" ? "red" : state === "in progress" ? "amber" : "grey"}>{state}</Tag>
+                      {t.note && <span className="text-xs text-ink-3">{t.note}</span>}
+                    </span>
+                    <span className="mt-1.5 flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+                      <span className="block h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-brand-soft sm:flex-1">
+                        <span className="block h-1.5 rounded-full bg-brand" style={{ width: `${Math.min(100, p)}%` }} />
+                      </span>
+                      <span className="tnum text-xs text-ink-2">
+                        {compact(got)} of {compact(t.amount)} ({p.toFixed(0)}%)
+                      </span>
+                    </span>
+                  </>
+                }
+              >
+                <ActionForm action={saveTargetAction} submit="Save target">
+                  <TargetFields t={t} />
+                </ActionForm>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3 text-xs text-ink-3 [&_form>div]:mt-0">
+                  <span>
+                    Last changed {appTime(t.updatedAt)} by {t.by}
+                  </span>
+                  <DeleteButton action={deleteTargetAction} id={t.id} what={`the ${monthName(t.month)} target`} />
+                </div>
+              </Row>
+            );
+          })
+        ) : (
+          <Empty>No targets yet. Add one above to track the month on the dashboard.</Empty>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function RuleFields({ r, customers }: { r?: DiscountRule; customers: { code: number; name: string; town: string | null }[] }) {
+  return (
+    <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1fr)]">
+      {r && <input type="hidden" name="id" value={r.id} />}
+      <SearchSelect
+        name="party"
+        label="Customer"
+        emptyLabel="All customers"
+        searchPlaceholder="Type a customer or town"
+        defaultValue={r?.partyCode ? String(r.partyCode) : ""}
+        options={customers.map((c) => ({ value: String(c.code), label: c.name, hint: c.town?.replace(/[\s,]+$/, "") }))}
+      />
+      <label className={label}>
+        Highest discount %
+        <input name="maxPct" required inputMode="decimal" defaultValue={r ? String(r.maxPct) : ""} placeholder="e.g. 25" className="field-input md:w-full" />
+      </label>
+      <label className={label}>
+        Note (optional)
+        <input name="note" maxLength={120} defaultValue={r?.note ?? ""} placeholder="e.g. Agreed in March" className="field-input md:w-full" />
+      </label>
+    </div>
+  );
+}
+
+const LIVE_SALES_INTERVAL_OPTIONS = [
+  [5, "Every 5 seconds (fastest)"],
+  [10, "Every 10 seconds (recommended)"],
+  [15, "Every 15 seconds"],
+  [30, "Every 30 seconds"],
+  [60, "Every 60 seconds"],
+] as const;
+
+async function AlertsTab({ s }: { s: Settings }) {
+  let customers: Awaited<ReturnType<typeof listSalesCustomers>> = [];
+  try {
+    customers = await listSalesCustomers(false);
+  } catch {
+    customers = [];
+  }
+  const ls = s.liveSales;
+  return (
+    <div className="flex flex-col gap-5">
+      <Panel
+        title="Live sales notifications"
+        aside={<Tag tone={ls.enabled ? "green" : "grey"}>{ls.enabled ? "On" : "Off"}</Tag>}
+      >
+        <div className="flex flex-col gap-4 p-4">
+          <ActionForm action={saveLiveSalesAction} submit="Save live sales alerts" className="flex flex-col gap-4">
+            <label className="dev-switch-card">
+              <input type="checkbox" name="enabled" value="on" defaultChecked={ls.enabled} className="sr-only" />
+              <span className="flex min-w-0 items-start gap-3">
+                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-strong">
+                  <BellRing size={16} aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-ink">Show a live popup when a new sale is added</span>
+                  <span className="mt-0.5 block text-xs text-ink-3">
+                    Watches the BUSY sales table (Tran1) and displays the Counter type, Invoice number, and Total amount live on screen.
+                  </span>
+                </span>
+              </span>
+              <span className="dev-switch-track" aria-hidden>
+                <span className="dev-switch-thumb" />
+              </span>
+            </label>
+
+            <label className="dev-switch-card">
+              <input type="checkbox" name="sound" value="on" defaultChecked={ls.sound} className="sr-only" />
+              <span className="flex min-w-0 items-start gap-3">
+                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-sunken text-ink-2">
+                  <Volume2 size={16} aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-ink">Play a soft chime on new sales</span>
+                  <span className="mt-0.5 block text-xs text-ink-3">
+                    Plays a gentle POS bell tone when a new invoice arrives (uses your browser&rsquo;s audio).
+                  </span>
+                </span>
+              </span>
+              <span className="dev-switch-track" aria-hidden>
+                <span className="dev-switch-thumb" />
+              </span>
+            </label>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className={label}>
+                Check for new sales
+                <select name="intervalSeconds" defaultValue={ls.intervalSeconds} className="field-input md:w-full">
+                  {LIVE_SALES_INTERVAL_OPTIONS.map(([v, text]) => (
+                    <option key={v} value={v}>
+                      {text}
+                    </option>
+                  ))}
+                </select>
+                <span className={hint}>Automatically pauses while a browser tab is in the background.</span>
+              </label>
+
+              <label className={label}>
+                Shown to
+                <select name="audience" defaultValue={ls.audience} className="field-input md:w-full">
+                  <option value="everyone">Everyone allowed to open Sales</option>
+                  <option value="admins">Administrators only</option>
+                </select>
+                <span className={hint}>Hidden-figures mode (Ctrl + Shift + H) automatically hides amounts in popups too.</span>
+              </label>
+            </div>
+          </ActionForm>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3.5">
+            <p className="text-xs text-ink-3">
+              Test how the Counter type, Invoice number, and Total amount popup looks right now.
+            </p>
+            <LiveSalePreviewButton />
+          </div>
+        </div>
+      </Panel>
+
+      <Panel title="Discount limits" aside="checked on the discounts report and customer cards">
+        <ActionForm action={saveDiscountRuleAction} submit="Add limit" resetOnSuccess className="border-b border-rule p-4">
+          <RuleFields customers={customers} />
+          <p className="mt-2 text-xs text-ink-3">A limit for one customer overrides the limit for all customers. Lines above the limit are marked red, and the report can show only those.</p>
+        </ActionForm>
+        {s.discountRules.length ? (
+          s.discountRules.map((r) => (
+            <Row
+              key={r.id}
+              summary={
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-ink">{r.partyName ?? "All customers"}</span>
+                  {r.partyCode === null && <Tag tone="teal">default</Tag>}
+                  {r.note && <span className="text-xs text-ink-3">{r.note}</span>}
+                </span>
+              }
+              aside={<Tag tone="amber" size="lg">up to {r.maxPct}%</Tag>}
+            >
+              <ActionForm action={saveDiscountRuleAction} submit="Save limit">
+                <RuleFields r={r} customers={customers} />
+              </ActionForm>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3 text-xs text-ink-3 [&_form>div]:mt-0">
+                <span>
+                  Last changed {appTime(r.updatedAt)} by {r.by}
+                </span>
+                <DeleteButton action={deleteDiscountRuleAction} id={r.id} what={`the limit for ${r.partyName ?? "all customers"}`} />
+              </div>
+            </Row>
+          ))
+        ) : (
+          <Empty>No limits yet. Discounts are shown without a limit.</Empty>
+        )}
+      </Panel>
+
+      <Panel title="Stock alerts" aside="used on the dashboard">
+        <ActionForm action={saveThresholdsAction} submit="Save stock alerts" className="grid gap-4 p-4 sm:grid-cols-2">
+          <label className={label}>
+            Restock warning: fewer than this many days of stock
+            <input name="restockDays" type="number" min={1} max={90} required defaultValue={s.thresholds.restockDays} className="field-input md:w-full" />
+            <span className={hint}>At the pace of the last 30 days. Built-in: 10.</span>
+          </label>
+          <label className={label}>
+            Slow stock: in stock but not sold for this many days
+            <input name="slowDays" type="number" min={7} max={730} required defaultValue={s.thresholds.slowDays} className="field-input md:w-full" />
+            <span className={hint}>Built-in: 90.</span>
+          </label>
+        </ActionForm>
+      </Panel>
+    </div>
+  );
+}
+
+const TONE_LABEL = { info: "Information", warning: "Warning", urgent: "Urgent" } as const;
+const TONE_TAG = { info: "teal", warning: "amber", urgent: "red" } as const;
+
+function NoticeFields({ n }: { n?: AppNotice }) {
+  return (
+    <div className="grid gap-3 md:grid-cols-4">
+      {n && <input type="hidden" name="id" value={n.id} />}
+      <label className={`${label} md:col-span-4`}>
+        Message
+        <textarea name="message" required maxLength={500} rows={2} defaultValue={n?.message ?? ""} placeholder="e.g. Stock count on Sunday 7 December. Bills from Saturday evening will be entered on Monday." className="field-input h-auto py-2 md:w-full" />
+      </label>
+      <label className={label}>
+        Looks like
+        <select name="tone" defaultValue={n?.tone ?? "info"} className="field-input md:w-full">
+          <option value="info">Information</option>
+          <option value="warning">Warning</option>
+          <option value="urgent">Urgent</option>
+        </select>
+      </label>
+      <label className={label}>
+        Shown to
+        <select name="audience" defaultValue={n?.audience ?? "everyone"} className="field-input md:w-full">
+          <option value="everyone">Everyone</option>
+          <option value="admins">Administrators only</option>
+        </select>
+      </label>
+      <label className={label}>
+        First day
+        <input type="date" name="from" required defaultValue={n?.from ?? today()} className="field-input md:w-full" />
+      </label>
+      <label className={label}>
+        Last day
+        <input type="date" name="to" required defaultValue={n?.to ?? plusDays(7)} className="field-input md:w-full" />
+      </label>
+      <div className="md:col-span-4">
+        <Check name="active" value="on" defaultChecked={n ? n.active : true}>
+          Show it (untick to pause without deleting)
+        </Check>
+      </div>
+    </div>
+  );
+}
+
+function NoticesTab({ s }: { s: Settings }) {
+  const t = today();
+  return (
+    <div className="flex flex-col gap-5">
+      <Panel title="Post a notice">
+        <ActionForm action={saveNoticeAction} submit="Post notice" resetOnSuccess className="p-4">
+          <NoticeFields />
+          <p className="mt-2 text-xs text-ink-3">Notices appear at the top of every page between the two days. Each person can hide one for themselves; editing it shows it again.</p>
+        </ActionForm>
+      </Panel>
+      <Panel title="Notices" aside={s.notices.length ? `${s.notices.length}` : undefined}>
+        {s.notices.length ? (
+          s.notices.map((n) => {
+            const state = !n.active ? "paused" : n.to < t ? "ended" : n.from > t ? "scheduled" : "showing now";
+            return (
+              <Row
+                key={n.id}
+                summary={
+                  <>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <Tag tone={state === "showing now" ? "green" : state === "scheduled" ? "teal" : "grey"}>{state}</Tag>
+                      <Tag tone={TONE_TAG[n.tone]}>{TONE_LABEL[n.tone]}</Tag>
+                      <span className="text-xs text-ink-3">
+                        {date(n.from)} to {date(n.to)}, {n.audience === "admins" ? "administrators" : "everyone"}
+                      </span>
+                    </span>
+                    <span className="mt-1 line-clamp-2 block text-sm text-ink">{n.message}</span>
+                  </>
+                }
+              >
+                <ActionForm action={saveNoticeAction} submit="Save notice">
+                  <NoticeFields n={n} />
+                </ActionForm>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3 text-xs text-ink-3 [&_form>div]:mt-0">
+                  <span>
+                    Last changed {appTime(n.updatedAt)} by {n.by}
+                  </span>
+                  <DeleteButton action={deleteNoticeAction} id={n.id} what="this notice" />
+                </div>
+              </Row>
+            );
+          })
+        ) : (
+          <Empty>No notices. Post one to tell everyone about a stock count, holiday or price change.</Empty>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+const IDLE_OPTIONS = [
+  [0, "Never"],
+  [2, "2 minutes"],
+  [5, "5 minutes"],
+  [10, "10 minutes"],
+  [15, "15 minutes"],
+  [30, "30 minutes"],
+  [60, "1 hour"],
+  [120, "2 hours"],
+  [240, "4 hours"],
+] as const;
+
+/** Security: figures hidden after signing in, and what happens when a signed-in screen is left alone. */
+function IdlePanel({ s }: { s: Settings }) {
+  return (
+    <Panel title="Hiding figures and signing out">
+      <ActionForm action={saveIdleAction} submit="Save" className="grid gap-4 p-4 sm:grid-cols-2">
+        <label className={`${label} sm:col-span-2`}>
+          Hide figures when someone signs in
+          <select name="hideOnSignIn" defaultValue={s.security.hideOnSignIn} className="field-input md:w-80">
+            <option value="everyone">Everyone</option>
+            <option value="viewers">Viewers only</option>
+            <option value="off">No, show figures after signing in</option>
+          </select>
+          <span className={hint}>
+            The screens open as if Ctrl + Shift + H had been pressed: amounts, balances and charts are blurred until the person enters their password again (eye
+            button in the header, or Ctrl + Shift + H).
+          </span>
+        </label>
+        <label className={label}>
+          Hide figures after
+          <select name="idleHideMinutes" defaultValue={s.security.idleHideMinutes} className="field-input md:w-full">
+            {IDLE_OPTIONS.map(([v, t]) => (
+              <option key={v} value={v}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <span className={hint}>Like pressing Ctrl + Shift + H: amounts blur and the password shows them again. Good for counter PCs.</span>
+        </label>
+        <label className={label}>
+          Sign out after
+          <select name="idleSignOutMinutes" defaultValue={s.security.idleSignOutMinutes} className="field-input md:w-full">
+            {IDLE_OPTIONS.map(([v, t]) => (
+              <option key={v} value={v}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <span className={hint}>A one-minute countdown appears first. &ldquo;Without use&rdquo; means no key press, click, scroll or touch in any tab of the app.</span>
+        </label>
+      </ActionForm>
+    </Panel>
+  );
+}
+
+const WEEK = [
+  [1, "Mon"],
+  [2, "Tue"],
+  [3, "Wed"],
+  [4, "Thu"],
+  [5, "Fri"],
+  [6, "Sat"],
+  [0, "Sun"],
+] as const;
+
+/** Security: when viewer accounts may use the app (shop time). */
+function HoursPanel({ s }: { s: Settings }) {
+  const h = s.security.viewerHours;
+  return (
+    <Panel title="Sign-in hours for viewers" aside={h.enabled ? hoursText(h) : "Any time"}>
+      <ActionForm action={saveViewerHoursAction} submit="Save sign-in hours" className="flex flex-col gap-4 p-4">
+        <Check name="enabled" value="on" defaultChecked={h.enabled}>
+          Only let viewers use the app during these hours
+        </Check>
+        <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end">
+          <div className="grid grid-cols-2 gap-3 sm:flex sm:gap-4">
+            <label className={label}>
+              From
+              <input name="from" type="time" required defaultValue={h.from} className="field-input md:w-32" />
+            </label>
+            <label className={label}>
+              Until
+              <input name="to" type="time" required defaultValue={h.to} className="field-input md:w-32" />
+            </label>
+          </div>
+          <fieldset className="w-full sm:w-auto">
+            <legend className="mb-1 text-xs font-medium text-ink-3">On</legend>
+            <div className="grid grid-cols-7 gap-1 sm:flex sm:flex-wrap sm:gap-1.5">
+              {WEEK.map(([d, n]) => (
+                <label key={d} className="cursor-pointer">
+                  <input type="checkbox" name="days" value={d} defaultChecked={h.days.includes(d)} className="peer sr-only" />
+                  <span className="grid h-10 w-full place-items-center rounded-lg border border-rule bg-surface text-xs font-medium text-ink-3 peer-checked:border-brand peer-checked:bg-brand-soft peer-checked:text-brand-strong peer-focus-visible:ring-3 peer-focus-visible:ring-brand-soft sm:w-12 sm:text-sm md:h-9">
+                    {n}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+        <p className={`${hint} text-xs`}>
+          Shop time (this computer&rsquo;s clock). Outside these hours viewers are signed out and can&rsquo;t sign in; administrators are never limited. A range such as 20:00 until 06:00 runs overnight.
+        </p>
+      </ActionForm>
+    </Panel>
+  );
+}
+
+function formatUptime(totalSeconds: number): string {
+  const d = Math.floor(totalSeconds / 86400);
+  const h = Math.floor((totalSeconds % 86400) / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${Math.max(1, m)}m`;
+}
+
+function evaluateSecurityPosture(s: Settings, activeCount: number, withTwoStepCount: number) {
+  const cookieSecure = process.env.COOKIE_SECURE === "true";
+  const hasSessionSecret = Boolean(process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 32);
+  const twoStepRatio = activeCount > 0 ? withTwoStepCount / activeCount : 1;
+
+  const checks = [
+    {
+      label: "Two-step sign-in policy",
+      ok: s.security.requireTwoStep !== "none" || twoStepRatio >= 0.8,
+      pts: s.security.requireTwoStep === "everyone" ? 20 : s.security.requireTwoStep === "admins" ? 16 : twoStepRatio >= 0.5 ? 10 : 0,
+      max: 20,
+      detail:
+        s.security.requireTwoStep === "everyone"
+          ? "Compulsory for every user"
+          : s.security.requireTwoStep === "admins"
+            ? "Compulsory for administrators"
+            : `${int(withTwoStepCount)} of ${int(activeCount)} active accounts enrolled`,
+    },
+    {
+      label: "Device approval gate",
+      ok: s.devices.approval !== "off",
+      pts: s.devices.approval === "everyone" ? 15 : s.devices.approval === "viewers" ? 13 : 0,
+      max: 15,
+      detail: s.devices.approval === "off" ? "New devices sign in without approval" : `Required for ${s.devices.approval}`,
+    },
+    {
+      label: "Idle privacy & auto sign-out",
+      ok: s.security.idleHideMinutes > 0 || s.security.idleSignOutMinutes > 0,
+      pts: s.security.idleHideMinutes > 0 && s.security.idleSignOutMinutes > 0 ? 15 : s.security.idleHideMinutes > 0 || s.security.idleSignOutMinutes > 0 ? 10 : 0,
+      max: 15,
+      detail:
+        s.security.idleHideMinutes > 0 || s.security.idleSignOutMinutes > 0
+          ? `Blur ${s.security.idleHideMinutes ? `${s.security.idleHideMinutes}m` : "off"} · Sign-out ${s.security.idleSignOutMinutes ? `${s.security.idleSignOutMinutes}m` : "off"}`
+          : "Counter PCs stay unlocked when unattended",
+    },
+    {
+      label: "Bulk CSV export protection",
+      ok: s.security.csvExports !== "everyone",
+      pts: s.security.csvExports !== "everyone" ? 15 : s.security.hideOnSignIn !== "off" ? 6 : 0,
+      max: 15,
+      detail:
+        s.security.csvExports === "disabled"
+          ? "All CSV downloads blocked"
+          : s.security.csvExports === "admins"
+            ? "Restricted to administrators"
+            : "Viewers can export CSV spreadsheets",
+    },
+    {
+      label: "Brute-force lock & password length",
+      ok: s.security.lockAttempts <= 6 && s.security.lockMinutes >= 5 && s.security.minPasswordLength >= 10,
+      pts: (s.security.lockAttempts <= 6 && s.security.lockMinutes >= 5 ? 8 : 4) + (s.security.minPasswordLength >= 12 ? 7 : 5),
+      max: 15,
+      detail: `${s.security.lockAttempts} tries → ${s.security.lockMinutes}m lock · min ${s.security.minPasswordLength} chars`,
+    },
+    {
+      label: "Session discipline",
+      ok: s.security.sessionHours <= 24 || s.security.singleSession,
+      pts: (s.security.sessionHours <= 24 ? 6 : 2) + (s.security.singleSession ? 4 : 0),
+      max: 10,
+      detail: `${s.security.sessionHours}h max session · ${s.security.singleSession ? "single-session on" : "multi-device allowed"}`,
+    },
+    {
+      label: "Transport & cookie signing",
+      ok: cookieSecure && hasSessionSecret,
+      pts: (cookieSecure ? 5 : 0) + (hasSessionSecret ? 5 : 0),
+      max: 10,
+      detail: `${cookieSecure ? "HTTPS cookies on" : "COOKIE_SECURE off (HTTP/LAN)"} · ${hasSessionSecret ? "SESSION_SECRET set" : "SESSION_SECRET short/missing"}`,
+    },
+  ];
+
+  const score = Math.min(100, checks.reduce((sum, c) => sum + c.pts, 0));
+  const grade = score >= 85 ? "Strong" : score >= 65 ? "Good" : score >= 45 ? "Fair" : "Needs attention";
+  const tone: "green" | "amber" | "red" = score >= 80 ? "green" : score >= 55 ? "amber" : "red";
+  return { score, grade, tone, checks };
+}
+
+async function PerformanceTab({ s }: { s: Settings }) {
+  const perf = await performanceMetrics();
+  const p = s.performance;
+  const fillPct = Math.min(100, Math.round((perf.entries / Math.max(1, perf.maxEntries)) * 100));
+  const hitTone: "green" | "amber" | "grey" =
+    perf.hits + perf.misses === 0 ? "grey" : perf.hitRatePct >= 70 ? "green" : "amber";
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="flex min-w-0 flex-col gap-5">
+        <Panel
+          title="Query cache & freshness tuning"
+          aside={<Tag tone={p.cacheEnabled ? "green" : "amber"}>{p.cacheEnabled ? "Cache active" : "Cache bypassed"}</Tag>}
+        >
+          <ActionForm action={savePerformanceAction} submit="Save performance settings" className="flex flex-col gap-5 p-4">
+            <div className="rounded-xl border border-rule bg-canvas/70 p-3.5">
+              <Check name="cacheEnabled" value="on" defaultChecked={p.cacheEnabled}>
+                <span className="font-semibold text-ink">Enable in-memory BUSY query caching</span>
+              </Check>
+              <p className="ml-7 mt-0.5 text-xs text-ink-3">
+                Recommended. Reuses read-only reports until BUSY posts a new voucher, slashing repeated dashboard, sales, and ledger loads from hundreds of milliseconds down to ~1 ms.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <label className={label}>
+                BUSY version check (seconds)
+                <input name="versionCheckSeconds" type="number" min={10} max={300} required defaultValue={p.versionCheckSeconds} className="field-input md:w-full" />
+                <span className={hint}>10–300 s. How often BUSY is polled for new vouchers.</span>
+              </label>
+
+              <label className={label}>
+                Background refresh window (sec)
+                <input
+                  name="staleWhileRevalidateSeconds"
+                  type="number"
+                  min={0}
+                  max={300}
+                  required
+                  defaultValue={p.staleWhileRevalidateSeconds}
+                  className="field-input md:w-full"
+                />
+                <span className={hint}>0–300 s. Serves warm cache in 0 ms while refreshing in background.</span>
+              </label>
+
+              <label className={label}>
+                Max cache lifetime (minutes)
+                <input name="maxAgeMinutes" type="number" min={1} max={60} required defaultValue={p.maxAgeMinutes} className="field-input md:w-full" />
+                <span className={hint}>1–60 min. Hard expiry even if BUSY stays quiet.</span>
+              </label>
+
+              <label className={label}>
+                Max cached results (LRU)
+                <input name="maxEntries" type="number" min={100} max={2000} required defaultValue={p.maxEntries} className="field-input md:w-full" />
+                <span className={hint}>100–2,000 queries held in memory.</span>
+              </label>
+
+              <label className={label}>
+                Slow-query threshold (ms)
+                <input name="slowQueryMs" type="number" min={100} max={5000} required defaultValue={p.slowQueryMs} className="field-input md:w-full" />
+                <span className={hint}>100–5,000 ms. Flags slow SQL below for diagnosis.</span>
+              </label>
+            </div>
+          </ActionForm>
+        </Panel>
+
+        <Panel
+          title="Slow query watchdog"
+          aside={
+            <span className="tnum">
+              Threshold &gt; {int(perf.slowQueryMs)} ms · {int(perf.slowQueries.length)} captured
+            </span>
+          }
+        >
+          {perf.slowQueries.length > 0 ? (
+            <ul className="divide-y divide-rule">
+              {perf.slowQueries.map((sq, idx) => (
+                <li key={`${sq.at}-${idx}`} className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Tag tone={sq.ms >= perf.slowQueryMs * 2 ? "red" : "amber"}>{int(sq.ms)} ms</Tag>
+                      <Tag tone="grey">{sq.engine === "mysql" ? "MySQL" : "SQL Server"}</Tag>
+                      <span className="text-xs text-ink-3">{appTime(sq.at)}</span>
+                    </div>
+                    <p className="mt-1 break-all font-mono text-[0.72rem] leading-snug text-ink-2">{sq.summary}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="flex items-center gap-3 px-4 py-6 text-sm text-ink-2">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-strong">
+                <CheckCircle2 size={18} aria-hidden />
+              </span>
+              <div>
+                <div className="font-semibold text-ink">No slow queries captured</div>
+                <p className="text-xs text-ink-3">
+                  Every database read since startup finished under {int(perf.slowQueryMs)} ms (average {int(perf.avgDbMs)} ms across {int(perf.dbRuns)} database runs).
+                </p>
+              </div>
+            </div>
+          )}
+        </Panel>
+      </div>
+
+      {/* Right Column: Live Runtime Telemetry & Instant Controls */}
+      <div className="flex min-w-0 flex-col gap-5">
+        <Panel
+          title="Live runtime telemetry"
+          aside={<Tag tone={perf.engine === "mysql" ? "teal" : "green"}>{perf.engine === "mysql" ? "MySQL copy" : "SQL Server"}</Tag>}
+        >
+          <dl className="grid grid-cols-2 gap-px bg-rule">
+            <div className="bg-surface px-4 py-3">
+              <dt className="text-xs text-ink-3">Cache hit rate</dt>
+              <dd className="mt-0.5 flex items-baseline gap-1.5">
+                <span className="tnum font-display text-xl font-bold text-ink">{perf.hitRatePct.toFixed(1)}%</span>
+                <Tag tone={hitTone}>{perf.hits + perf.misses ? `${int(perf.hits)}/${int(perf.hits + perf.misses)}` : "idle"}</Tag>
+              </dd>
+            </div>
+            <div className="bg-surface px-4 py-3">
+              <dt className="text-xs text-ink-3">Avg DB latency</dt>
+              <dd className="tnum mt-0.5 font-display text-xl font-bold text-ink">
+                {int(perf.avgDbMs)} <span className="text-xs font-medium text-ink-3">ms</span>
+              </dd>
+              <div className="tnum text-[0.68rem] text-ink-3">Last: {int(perf.lastDbMs)} ms</div>
+            </div>
+            <div className="bg-surface px-4 py-3">
+              <dt className="inline-flex items-center gap-1 text-xs text-ink-3">
+                <Cpu size={12} aria-hidden /> Node memory
+              </dt>
+              <dd className="tnum mt-0.5 font-display text-lg font-bold text-ink">{perf.heapUsedMb} MB</dd>
+              <div className="tnum text-[0.68rem] text-ink-3">RSS {perf.rssMb} MB</div>
+            </div>
+            <div className="bg-surface px-4 py-3">
+              <dt className="inline-flex items-center gap-1 text-xs text-ink-3">
+                <Activity size={12} aria-hidden /> Server uptime
+              </dt>
+              <dd className="tnum mt-0.5 font-display text-lg font-bold text-ink">{formatUptime(perf.uptimeSeconds)}</dd>
+              <div className="tnum text-[0.68rem] text-ink-3">{int(perf.inflight)} in-flight</div>
+            </div>
+          </dl>
+
+          <div className="border-t border-rule p-4">
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span className="font-medium text-ink-2">Cache occupancy</span>
+              <span className="tnum font-semibold text-ink">
+                {int(perf.entries)} / {int(perf.maxEntries)} ({fillPct}%)
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-sunken">
+              <div
+                className="h-full rounded-full transition-all"
+                style={{
+                  width: `${Math.max(2, fillPct)}%`,
+                  background: fillPct >= 90 ? "linear-gradient(90deg, #e07b12, #b42318)" : "linear-gradient(90deg, #1f6b47, #6be2a3)",
+                }}
+              />
+            </div>
+            <div className="mt-2 flex items-center justify-between text-[0.7rem] text-ink-3">
+              <span>LRU evictions: {int(perf.evictions)}</span>
+              <span>
+                Last check: {perf.checkedAt ? appTime(new Date(perf.checkedAt).toISOString()).split(", ").pop() : "Not yet"}
+              </span>
+            </div>
+          </div>
+        </Panel>
+
+        <Panel title="Instant speed actions">
+          <div className="flex flex-col gap-3 p-4">
+            <ActionForm
+              action={warmCacheAction}
+              submit={
+                <span className="inline-flex items-center gap-1.5">
+                  <Flame size={14} aria-hidden /> Warm up core cache now
+                </span>
+              }
+            >
+              <p className="text-xs leading-relaxed text-ink-3">
+                Pre-loads date spans, monthly sales bars, counters, account groups, and customer lists into memory so the next screen opens immediately.
+              </p>
+            </ActionForm>
+
+            <div className="flex flex-wrap gap-2 border-t border-rule pt-3">
+              <ActionForm
+                action={refreshDataAction}
+                submit={
+                  <span className="inline-flex items-center gap-1.5">
+                    <Zap size={14} aria-hidden /> Flush query cache
+                  </span>
+                }
+                tone="plain"
+              >
+                <span />
+              </ActionForm>
+
+              <ActionForm action={resetPerfStatsAction} submit="Reset counters" tone="plain">
+                <span />
+              </ActionForm>
+            </div>
+          </div>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoStep: boolean; meId: string }) {
+  const users = await listUsers();
+  const active = users.filter((u) => u.active);
+  const without = active.filter((u) => !u.totp);
+  const lockouts = listActiveLockouts();
+  const { online } = getOnlineState();
+  const otherOnlineCount = Object.values(online).filter((u) => u.online && u.userId !== meId).length;
+  const posture = evaluateSecurityPosture(s, active.length, active.length - without.length);
+
+  const RULES = [
+    { v: "none", title: "Optional", text: "Each person decides on their account page." },
+    { v: "admins", title: "Administrators", text: "Administrators must set it up before using the app." },
+    { v: "everyone", title: "Everyone", text: "Nobody can use the app without it." },
+  ] as const;
+
+  const CSV_OPTIONS = [
+    { v: "everyone", title: "Anyone with screen access", text: "Both viewers and administrators can export CSV spreadsheets." },
+    { v: "admins", title: "Administrators only", text: "Viewers can view & print screens, but cannot bulk-download CSV lists." },
+    { v: "disabled", title: "Disabled for everyone", text: "Blocks all report CSV downloads across the back office." },
+  ] as const;
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
+      <div className="flex min-w-0 flex-col gap-5">
+        <Panel title="Sign-in rules">
+          <ActionForm action={saveSecurityAction} submit="Save security settings" className="flex flex-col gap-5 p-4">
+            <fieldset>
+              <legend className="mb-2 text-xs font-medium text-ink-3">Two-step sign-in is required for</legend>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {RULES.map((r) => (
+                  <label
+                    key={r.v}
+                    className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-rule bg-surface p-3.5 transition-all hover:border-brand/50 has-[:checked]:border-brand has-[:checked]:bg-brand-soft/45 has-[:checked]:shadow-[0_0_0_3px_rgba(31,107,71,0.12)]"
+                  >
+                    <input type="radio" name="requireTwoStep" value={r.v} defaultChecked={s.security.requireTwoStep === r.v} className="mt-0.5 h-5 w-5 accent-brand md:h-4 md:w-4" />
+                    <span>
+                      <span className="block text-sm font-semibold text-ink">{r.title}</span>
+                      <span className="mt-0.5 block text-xs text-ink-3">{r.text}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {!meHasTwoStep && (
+                <p className="mt-2 text-xs text-coconut-ink">
+                  Turn on two-step sign-in for your own account first (<Link href="/account#two-step" className="underline">My account</Link>) before requiring it.
+                </p>
+              )}
+            </fieldset>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <label className={label}>
+                Stay signed in for (hours)
+                <input name="sessionHours" type="number" min={1} max={168} required defaultValue={s.security.sessionHours} className="field-input md:w-full" />
+                <span className={hint}>1 to 168. Then sign in again.</span>
+              </label>
+              <label className={label}>
+                Failed attempts before locking
+                <input name="lockAttempts" type="number" min={3} max={20} required defaultValue={s.security.lockAttempts} className="field-input md:w-full" />
+                <span className={hint}>Per username, 3 to 20.</span>
+              </label>
+              <label className={label}>
+                Lock for (minutes)
+                <input name="lockMinutes" type="number" min={1} max={1440} required defaultValue={s.security.lockMinutes} className="field-input md:w-full" />
+                <span className={hint}>1 to 1440.</span>
+              </label>
+            </div>
+          </ActionForm>
+        </Panel>
+
+        <Panel
+          title="Data protection & session hardening"
+          aside={<Tag tone={s.security.csvExports === "everyone" ? "grey" : "green"}>CSV: {s.security.csvExports}</Tag>}
+        >
+          <ActionForm action={saveDataSecurityAction} submit="Save protection rules" className="flex flex-col gap-5 p-4">
+            <fieldset>
+              <legend className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-ink-3">
+                <FileDown size={13} aria-hidden /> Bulk CSV report downloads
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {CSV_OPTIONS.map((o) => (
+                  <label
+                    key={o.v}
+                    className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-rule bg-surface p-3.5 transition-all hover:border-brand/50 has-[:checked]:border-brand has-[:checked]:bg-brand-soft/45 has-[:checked]:shadow-[0_0_0_3px_rgba(31,107,71,0.12)]"
+                  >
+                    <input type="radio" name="csvExports" value={o.v} defaultChecked={s.security.csvExports === o.v} className="mt-0.5 h-5 w-5 accent-brand md:h-4 md:w-4" />
+                    <span>
+                      <span className="block text-sm font-semibold text-ink">{o.title}</span>
+                      <span className="mt-0.5 block text-xs text-ink-3">{o.text}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <p className="mt-1.5 text-xs text-ink-3">
+                Protects customer phone numbers, purchase prices, and full discount lists from unauthorized bulk export. Blocked attempts are logged in Activity log.
+              </p>
+            </fieldset>
+
+            <div className="grid gap-4 border-t border-rule pt-4 sm:grid-cols-2">
+              <div className="rounded-xl border border-rule bg-canvas/70 p-3.5">
+                <Check name="singleSession" value="on" defaultChecked={s.security.singleSession}>
+                  <span className="font-semibold text-ink">Single active session per user</span>
+                </Check>
+                <p className="ml-7 mt-0.5 text-xs text-ink-3">
+                  When someone signs in on a new browser or phone, their earlier session is signed out immediately. Prevents shared-account drift.
+                </p>
+              </div>
+
+              <label className={label}>
+                <span className="inline-flex items-center gap-1">
+                  <KeyRound size={12} aria-hidden /> Minimum password length
+                </span>
+                <select name="minPasswordLength" defaultValue={s.security.minPasswordLength} className="field-input md:w-full">
+                  <option value={10}>10 characters (standard)</option>
+                  <option value={12}>12 characters (strong — recommended)</option>
+                  <option value={14}>14 characters (strict)</option>
+                  <option value={16}>16 characters (maximum)</option>
+                </select>
+                <span className={hint}>Enforced on new users, password changes, and admin resets. Existing passwords keep working until changed.</span>
+              </label>
+            </div>
+          </ActionForm>
+        </Panel>
+
+        <IdlePanel s={s} />
+        <HoursPanel s={s} />
+
+        <Panel
+          title="Emergency controls & login lockouts"
+          aside={lockouts.length > 0 ? <Tag tone="red">{int(lockouts.length)} locked now</Tag> : <Tag tone="green">0 locked</Tag>}
+        >
+          <div className="grid gap-4 p-4 sm:grid-cols-2">
+            {/* Active Lockouts */}
+            <div className="flex flex-col justify-between gap-3 rounded-xl border border-rule bg-canvas/60 p-3.5">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <Lock size={15} className={lockouts.length > 0 ? "text-danger" : "text-ink-3"} aria-hidden />
+                  Brute-force lockouts
+                </div>
+                {lockouts.length > 0 ? (
+                  <ul className="mt-2 space-y-1.5 text-xs">
+                    {lockouts.map((l) => (
+                      <li key={l.username} className="flex items-center justify-between gap-2 rounded-lg border border-danger/25 bg-danger-soft/50 px-2.5 py-1.5 text-danger">
+                        <span className="font-mono font-semibold">{l.username}</span>
+                        <span className="tnum font-medium">
+                          {Math.ceil(l.remainingSeconds / 60)}m left ({l.attempts} tries)
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1.5 text-xs text-ink-3">No usernames are currently locked out from failed password attempts.</p>
+                )}
+              </div>
+              <ActionForm
+                action={clearLockoutsAction}
+                submit={
+                  <span className="inline-flex items-center gap-1.5">
+                    <Unlock size={14} aria-hidden /> Unlock all accounts
+                  </span>
+                }
+                tone="plain"
+              >
+                <span />
+              </ActionForm>
+            </div>
+
+            {/* Emergency Global Sign-Out */}
+            <div className="flex flex-col justify-between gap-3 rounded-xl border border-danger/25 bg-danger-soft/25 p-3.5">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-semibold text-danger">
+                  <ShieldAlert size={15} aria-hidden />
+                  Emergency session kill-switch
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-2">
+                  Immediately revokes every other active session ({int(otherOnlineCount)} other user{otherOnlineCount === 1 ? "" : "s"} online right now). Use if a counter PC is lost or credentials may be exposed. Your own session stays signed in.
+                </p>
+              </div>
+              <ActionForm
+                action={signOutAllUsersAction}
+                submit={
+                  <span className="inline-flex items-center gap-1.5">
+                    <LogOut size={14} aria-hidden /> Sign out everyone else now
+                  </span>
+                }
+                tone="danger"
+                confirm="Sign out every other user across all browsers and phones immediately? Your own session will stay open."
+              >
+                <span />
+              </ActionForm>
+            </div>
+          </div>
+        </Panel>
+      </div>
+
+      {/* Right Column: Live Security Posture Scorecard + Accounts 2FA Coverage */}
+      <div className="flex min-w-0 flex-col gap-5">
+        <Panel
+          title="Security posture"
+          aside={
+            <Tag tone={posture.tone} size="lg">
+              {posture.score} / 100 · {posture.grade}
+            </Tag>
+          }
+        >
+          <div className="border-b border-rule px-4 py-3.5">
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-sunken">
+              <div
+                className="h-full rounded-full transition-all"
+                style={{
+                  width: `${Math.max(4, posture.score)}%`,
+                  background:
+                    posture.tone === "green"
+                      ? "linear-gradient(90deg, #1f6b47 0%, #34d399 100%)"
+                      : posture.tone === "amber"
+                        ? "linear-gradient(90deg, #d97706 0%, #fbbf24 100%)"
+                        : "linear-gradient(90deg, #b42318 0%, #f87171 100%)",
+                }}
+              />
+            </div>
+            <p className="mt-2 text-xs text-ink-3">Live score computed from your active sign-in, device, export, and server rules.</p>
+          </div>
+
+          <ul className="divide-y divide-rule">
+            {posture.checks.map((c) => (
+              <li key={c.label} className="flex items-start gap-2.5 px-4 py-2.5">
+                {c.ok ? (
+                  <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-brand-strong" aria-hidden />
+                ) : (
+                  <TriangleAlert size={15} className="mt-0.5 shrink-0 text-coconut" aria-hidden />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-ink">
+                    <span>{c.label}</span>
+                    <span className="tnum shrink-0 text-[0.68rem] text-ink-3">
+                      {c.pts}/{c.max}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[0.72rem] text-ink-3">{c.detail}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <Panel title="Accounts now">
+          <dl className="grid grid-cols-2 gap-px bg-rule">
+            <div className="bg-surface px-4 py-3">
+              <dt className="text-xs text-ink-3">Active accounts</dt>
+              <dd className="text-xl font-semibold text-ink">{int(active.length)}</dd>
+            </div>
+            <div className="bg-surface px-4 py-3">
+              <dt className="text-xs text-ink-3">With two-step</dt>
+              <dd className="text-xl font-semibold text-ink">{int(active.length - without.length)}</dd>
+            </div>
+          </dl>
+          {active.length > without.length && (
+            <ul className="flex flex-col gap-1 border-t border-rule px-4 py-3 text-sm">
+              {(["google", "microsoft", undefined] as const).map((app) => {
+                const n = active.filter((u) => u.totp && u.totp.app === app).length;
+                return n ? (
+                  <li key={app ?? "other"} className="flex justify-between gap-3">
+                    <span className="text-ink-2">{app ? AUTH_APPS[app].name : "App not recorded"}</span>
+                    <span className="tnum font-semibold text-ink">{int(n)}</span>
+                  </li>
+                ) : null;
+              })}
+            </ul>
+          )}
+          {without.length > 0 && (
+            <div className="border-t border-rule px-4 py-3">
+              <div className="mb-1.5 text-xs font-medium text-ink-3">Without two-step sign-in</div>
+              <ul className="flex flex-wrap gap-1.5">
+                {without.map((u) => (
+                  <li key={u.id}>
+                    <Tag tone={u.role === "admin" ? "amber" : "grey"}>
+                      {u.displayName} ({u.role === "admin" ? "admin" : "viewer"})
+                    </Tag>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="border-t border-rule px-4 py-2.5 text-xs text-ink-3">
+            Passwords and two-step for each person are managed on <Link href="/admin/users" className="text-brand-strong hover:underline">Users &amp; access</Link>.
+          </p>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+async function AiTab({ s }: { s: Settings }) {
+  const k = await apiKey();
+  const latest = await readInsights();
+  const LANGS = { en: "English", si: "Sinhala", ta: "Tamil" } as const;
+  return (
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="flex min-w-0 flex-col gap-5">
+        <Panel title="BusyPos insights">
+          <ActionForm action={saveAiAction} submit="Save AI settings" className="flex flex-col gap-4 p-4">
+            <div className="flex flex-col gap-1">
+              <Check name="enabled" value="on" defaultChecked={s.ai.enabled}>
+                Show the BusyPos briefing on the dashboard
+              </Check>
+              <Check name="autoDaily" value="on" defaultChecked={s.ai.autoDaily}>
+                Make it automatically once a day (the first time someone opens the dashboard)
+              </Check>
+              <Check name="includeCustomerNames" value="on" defaultChecked={s.ai.includeCustomerNames}>
+                Send real customer names to the AI
+              </Check>
+              <p className="ml-7 text-xs text-ink-3">
+                Off (recommended): customers are sent as codes like CUST_01 and their names are put back only on this screen, so names never leave this computer.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <label className={label}>
+                Model
+                <select name="model" defaultValue={s.ai.model} className="field-input md:w-full">
+                  <option value="deepseek-chat">deepseek-chat (fast, low cost)</option>
+                  <option value="deepseek-reasoner">deepseek-reasoner (deeper, slower)</option>
+                </select>
+              </label>
+              <label className={label}>
+                Language
+                <select name="language" defaultValue={s.ai.language} className="field-input md:w-full">
+                  {Object.entries(LANGS).map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={label}>
+                Regenerations per day
+                <input name="maxPerDay" type="number" min={1} max={50} required defaultValue={s.ai.maxPerDay} className="field-input md:w-full" />
+                <span className={hint}>For everyone together, to control cost.</span>
+              </label>
+            </div>
+          </ActionForm>
+        </Panel>
+
+        <Panel title="DeepSeek API key">
+          <div className="flex flex-col gap-4 p-4">
+            <p className="text-sm text-ink-2">
+              {k ? (
+                <>
+                  In use: <span className="tnum font-semibold text-ink">{keyHint(k.key)}</span>, {k.source === "settings" ? "saved here (encrypted)" : "from the server file .env.local"}.
+                </>
+              ) : (
+                "No key is set, so the briefing can't be made."
+              )}
+            </p>
+            {k && (
+              <ActionForm action={checkAiKeyAction} submit="Check the key with DeepSeek" tone="plain">
+                <p className="text-xs text-ink-3">Asks DeepSeek which models the key can use. Costs nothing.</p>
+              </ActionForm>
+            )}
+            <ActionForm action={saveAiKeyAction} submit="Check and save key" resetOnSuccess className="border-t border-rule pt-4">
+              <PasswordInput name="apiKey" label="Replace with a new key" autoComplete="off" placeholder="sk-…" inputClassName="md:w-full" />
+              <p className="mt-1 text-xs text-ink-3">The key is checked with DeepSeek first, then stored encrypted on this computer. It is never sent to browsers or included in backups.</p>
+            </ActionForm>
+            {s.ai.apiKeySealed && (
+              <ActionForm action={clearAiKeyAction} submit="Remove the saved key" tone="danger" confirm="Remove the key saved here? The key in the server file (if any) is used instead.">
+                <span />
+              </ActionForm>
+            )}
+          </div>
+        </Panel>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-5">
+        <Panel title="What the AI sees">
+          <div className="flex flex-col gap-3 p-4 text-sm text-ink-2">
+            <p>
+              <span className="font-semibold text-ink">Sent:</span> totals for the last 30 days and the 30 before (sales, margins, discounts, collections, amounts owed by age, stock),
+              product names, and customers {s.ai.includeCustomerNames ? "by name" : "as codes"}.
+            </p>
+            <p>
+              <span className="font-semibold text-ink">Never sent:</span> the company name, people&rsquo;s names and logins, passwords, phone numbers, addresses, or database details.
+            </p>
+            <p className="text-xs text-ink-3">The AI only reads; it can&rsquo;t change anything in BUSY or in this app.</p>
+          </div>
+        </Panel>
+        <Panel title="Latest briefing">
+          <div className="p-4 text-sm text-ink-2">
+            {latest.entry ? (
+              <>
+                <p className="font-medium text-ink">{latest.entry.insights.headline}</p>
+                <p className="mt-1 text-xs text-ink-3">
+                  {appTime(latest.entry.generatedAt)} by {latest.entry.by}, {latest.entry.model}, {(latest.entry.usage.prompt + latest.entry.usage.completion).toLocaleString("en-LK")} tokens.{" "}
+                  {latest.manualLeft} of {latest.maxPerDay} regenerations left today.
+                </p>
+              </>
+            ) : (
+              <p>None today yet. It appears on the dashboard.</p>
+            )}
+          </div>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+async function MaintenanceTab({ s, hidden }: { s: Settings; hidden: boolean }) {
+  const stats = await activityStats();
+  const cache = queryCacheStats();
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <Panel title="Activity log">
+        <dl className="grid grid-cols-2 gap-px bg-rule sm:grid-cols-3">
+          <div className="bg-surface px-3 py-3 sm:px-4">
+            <dt className="text-xs text-ink-3">Entries</dt>
+            <dd className="tnum text-base font-semibold text-ink sm:text-lg">{int(stats.entries)}</dd>
+          </div>
+          <div className="bg-surface px-3 py-3 sm:px-4">
+            <dt className="text-xs text-ink-3">File size</dt>
+            <dd className="tnum text-base font-semibold text-ink sm:text-lg">{stats.bytes < 1024 * 1024 ? `${Math.max(1, Math.round(stats.bytes / 1024))} KB` : `${(stats.bytes / 1024 / 1024).toFixed(1)} MB`}</dd>
+          </div>
+          <div className="col-span-2 bg-surface px-3 py-3 sm:col-span-1 sm:px-4">
+            <dt className="text-xs text-ink-3">Oldest entry</dt>
+            <dd className="tnum truncate text-base font-semibold text-ink sm:text-lg">{stats.oldest ? date(stats.oldest) : "None"}</dd>
+          </div>
+        </dl>
+        <div className="flex flex-col gap-4 border-t border-rule p-4">
+          <a href="/api/admin/activity-export" className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-rule bg-surface px-4 text-sm font-semibold text-ink-2 hover:border-brand sm:w-fit md:h-9 md:rounded-md md:text-[0.8125rem]">
+            <Download size={15} aria-hidden /> Download the whole log (CSV)
+          </a>
+          <ActionForm action={saveRetentionAction} submit="Save" className="flex flex-col gap-3">
+            <label className={label}>
+              Delete old activity automatically
+              <select name="activityKeepDays" defaultValue={s.maintenance.activityKeepDays} className="field-input md:w-56">
+                <option value={0}>Never, keep everything</option>
+                <option value={30}>Older than 30 days</option>
+                <option value={90}>Older than 90 days</option>
+                <option value={180}>Older than 6 months</option>
+                <option value={365}>Older than 1 year</option>
+                <option value={730}>Older than 2 years</option>
+                <option value={1825}>Older than 5 years</option>
+              </select>
+              <span className={hint}>Checked a few times a day. Saving a period also deletes what is already older than it.</span>
+            </label>
+          </ActionForm>
+          <details className="group rounded-lg border border-rule">
+            <summary className="cursor-pointer list-none px-3 py-2.5 text-sm font-medium text-ink-2 hover:text-ink">Delete older entries now&hellip;</summary>
+            <div className="border-t border-rule p-3">
+              <ActionForm action={pruneActivityAction} submit="Delete older entries" tone="danger" confirm="Delete the older activity entries? Download the log first if you want to keep a copy.">
+                <label className={label}>
+                  Keep the activity of the last
+                  <select name="days" defaultValue="365" className="field-input md:w-56">
+                    <option value="30">30 days</option>
+                    <option value="90">90 days</option>
+                    <option value="180">6 months</option>
+                    <option value="365">1 year</option>
+                    <option value="730">2 years</option>
+                  </select>
+                  <span className={hint}>Everything older is deleted.</span>
+                </label>
+              </ActionForm>
+            </div>
+          </details>
+        </div>
+      </Panel>
+      <div className="flex min-w-0 flex-col gap-5">
+        <Panel title="Data from BUSY">
+          <dl className="grid grid-cols-2 gap-px bg-rule">
+            <div className="bg-surface px-4 py-3">
+              <dt className="text-xs text-ink-3">Results kept ready</dt>
+              <dd className="text-lg font-semibold text-ink">{int(cache.entries)}</dd>
+            </div>
+            <div className="bg-surface px-4 py-3">
+              <dt className="text-xs text-ink-3">BUSY last checked</dt>
+              <dd className="text-lg font-semibold text-ink">{cache.checkedAt ? appTime(new Date(cache.checkedAt).toISOString()).split(", ").pop() : "Not yet"}</dd>
+            </div>
+          </dl>
+          <ActionForm action={refreshDataAction} submit="Refresh data now" className="flex flex-col gap-2 border-t border-rule p-4">
+            <p className="text-sm text-ink-2">
+              {s.performance.cacheEnabled ? (
+                <>
+                  The app checks BUSY for new or changed vouchers every{" "}
+                  <strong className="font-semibold text-ink">{int(s.performance.versionCheckSeconds)} seconds</strong> (configurable in{" "}
+                  <Link href="/admin/settings?tab=performance" className="text-brand-strong hover:underline">
+                    Performance
+                  </Link>
+                  ) and reloads what changed. Use this after a restore or a big import if a screen still looks old.
+                </>
+              ) : (
+                <>
+                  Query caching is currently turned off in{" "}
+                  <Link href="/admin/settings?tab=performance" className="text-brand-strong hover:underline">
+                    Performance
+                  </Link>
+                  , so every screen reads directly from the database.
+                </>
+              )}
+            </p>
+          </ActionForm>
+        </Panel>
+        <Panel title="Settings backup">
+          <div className="flex flex-col gap-3 p-4 text-sm text-ink-2">
+            <p>A copy of everything on this page: business details, price names, dealer series, targets, discount limits, notices and the sign-in rules. Users, passwords and database details are not included.</p>
+            <SettingsDownload hiddenAtStart={hidden} />
+            <p className="text-xs text-ink-3">Keep it with the database backups. It is a plain file, so store it somewhere only administrators can open.</p>
+            <SettingsRestore />
+          </div>
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+const START_LABELS: { v: StartScreen; label: string }[] = [
+  { v: "auto", label: "The first screen they can open" },
+  { v: "dashboard", label: "Dashboard" },
+  { v: "customers", label: "Customers" },
+  { v: "pricelist", label: "Price list" },
+  { v: "sales", label: "Sales invoices" },
+  { v: "vouchers", label: "Purchases & returns" },
+  { v: "items", label: "Items & stock" },
+  { v: "accounts", label: "Accounts & ledgers" },
+  { v: "reports", label: "Discounts, all customers" },
+  { v: "analysis", label: "Analysis" },
+  { v: "history", label: "Financial years" },
+];
+
+const PERIOD_LABELS: { v: DefaultPeriod; title: string; text: string }[] = [
+  { v: "fy", title: "Financial year so far", text: "From 1 April to the latest day in BUSY" },
+  { v: "month", title: "This month", text: "From the 1st of the latest month" },
+  { v: "30d", title: "Last 30 days", text: "The latest 30 days in BUSY" },
+  { v: "7d", title: "Last 7 days", text: "The latest week in BUSY" },
+  { v: "day", title: "Latest day", text: "Only the latest trading day" },
+];
+
+/** Screens & defaults: where people land and which dates screens open with. */
+async function DefaultsTab({ s }: { s: Settings }) {
+  let range: DataRange | null = null;
+  try {
+    range = await getDataRange();
+  } catch {
+    range = null; // database unreachable: the examples are just left out
+  }
+  const example = (p: DefaultPeriod) => (range ? `${date(periodStart(p, range))} to ${date(range.last)}` : null);
+  return (
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <Panel title="Start screen and dates">
+        <ActionForm action={saveDefaultsAction} submit="Save defaults" className="grid gap-5 p-4 md:grid-cols-2">
+          <label className={label}>
+            Administrators start on
+            <select name="startAdmin" defaultValue={s.defaults.startAdmin} className="field-input md:w-full">
+              {START_LABELS.map((o) => (
+                <option key={o.v} value={o.v}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={label}>
+            Viewers start on
+            <select name="startViewer" defaultValue={s.defaults.startViewer} className="field-input md:w-full">
+              {START_LABELS.map((o) => (
+                <option key={o.v} value={o.v}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <span className={hint}>Someone who can&rsquo;t open the chosen screen starts on the first one they can.</span>
+          </label>
+          <fieldset className="md:col-span-2">
+            <legend className="mb-2 text-xs font-medium text-ink-3">Screens with dates open showing</legend>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {PERIOD_LABELS.map((p) => (
+                <label
+                  key={p.v}
+                  className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-rule bg-surface p-3.5 transition-all hover:border-brand/50 has-[:checked]:border-brand has-[:checked]:bg-brand-soft/45 has-[:checked]:shadow-[0_0_0_3px_rgba(31,107,71,0.12)]"
+                >
+                  <input type="radio" name="period" value={p.v} defaultChecked={s.defaults.period === p.v} className="mt-0.5 h-5 w-5 accent-brand md:h-4 md:w-4" />
+                  <span>
+                    <span className="block text-sm font-semibold text-ink">{p.title}</span>
+                    <span className="mt-0.5 block text-xs text-ink-3">{example(p.v) ?? p.text}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <p className={`${hint} mt-2 text-xs`}>The dashboard, sales invoices, purchases &amp; returns and the discounts report. Anyone can still pick other dates on the screen.</p>
+          </fieldset>
+        </ActionForm>
+      </Panel>
+      <Panel title="Now">
+        <dl className="flex flex-col divide-y divide-rule text-sm">
+          <div className="px-4 py-3">
+            <dt className="text-xs text-ink-3">Administrators land on</dt>
+            <dd className="font-medium text-ink">{START_LABELS.find((o) => o.v === s.defaults.startAdmin)?.label}</dd>
+          </div>
+          <div className="px-4 py-3">
+            <dt className="text-xs text-ink-3">Viewers land on</dt>
+            <dd className="font-medium text-ink">{START_LABELS.find((o) => o.v === s.defaults.startViewer)?.label}</dd>
+          </div>
+          <div className="px-4 py-3">
+            <dt className="text-xs text-ink-3">Dates open at</dt>
+            <dd className="font-medium text-ink">{example(s.defaults.period) ?? PERIOD_LABELS.find((p) => p.v === s.defaults.period)?.title}</dd>
+          </div>
+        </dl>
+      </Panel>
+    </div>
+  );
+}
+
+/* ---------------- page ---------------- */
+
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const admin = await requireAdmin();
+  const sp = await searchParams;
+  const tab: TabKey = (TABS.find((t) => t.key === str(sp, "tab"))?.key ?? "business") as TabKey;
+  const [s, allUsers, perfSnap] = await Promise.all([getSettings(), listUsers(), performanceMetrics()]);
+  const current = TABS.find((t) => t.key === tab)!;
+  const CurrentIcon = current.icon;
+  const todayStr = today();
+  const activeNotices = s.notices.filter((n) => n.active && n.from <= todayStr && todayStr <= n.to).length;
+  const activeUsers = allUsers.filter((u) => u.active);
+  const postureHero = evaluateSecurityPosture(s, activeUsers.length, activeUsers.filter((u) => Boolean(u.totp)).length);
+  const appName = s.branding.systemName ? `${s.companyName} ${s.branding.systemName}` : s.companyName;
+
+  return (
+    <AdminSurfaceMotion className="set-page">
+      {/* Monsoon Slate Configuration Studio Hero */}
+      <header className="set-hero mb-5 p-5 sm:p-6">
+        <div className="set-rim-beam" aria-hidden />
+        <div className="set-hero-ring" aria-hidden />
+
+        <div className="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <div className="mb-2.5 inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-full border border-white/12 bg-white/[0.06] px-3 py-1 text-[0.72rem] font-medium text-[#d7ebe0] backdrop-blur-xs">
+              <CurrentIcon size={13} className="shrink-0 text-[#a9d986]" aria-hidden />
+              <span>{current.label}</span>
+              <span className="hidden opacity-75 sm:inline">&middot; {current.note}</span>
+            </div>
+            <h1 className="font-display text-[1.7rem] font-bold leading-tight tracking-tight text-white md:text-[2rem]">
+              Settings
+            </h1>
+            <p className="mt-1.5 max-w-[64ch] text-sm leading-relaxed text-[#bdd0c9]">
+              How the app works for everyone. Every change is recorded in the activity log.
+            </p>
+          </div>
+
+          {/* Live System Posture Pills */}
+          <div className="no-print grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <Link href="/admin/settings?tab=alerts" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
+              {s.liveSales.enabled ? (
+                <span className="dev-beacon text-[#7fe0a5]" aria-hidden />
+              ) : (
+                <span className="size-2 rounded-full bg-white/35" aria-hidden />
+              )}
+              <span className="truncate">
+                Live sales: <strong className="font-semibold text-white">{s.liveSales.enabled ? "On" : "Off"}</strong>
+              </span>
+            </Link>
+
+            <Link href="/admin/settings?tab=performance" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
+              <Gauge size={13} className="shrink-0 text-[#5eead4]" aria-hidden />
+              <span className="truncate">
+                Cache:{" "}
+                <strong className="tnum font-semibold text-white">
+                  {!perfSnap.cacheEnabled
+                    ? "Off"
+                    : perfSnap.hits + perfSnap.misses > 0
+                      ? `${perfSnap.hitRatePct.toFixed(0)}% hit`
+                      : `${int(perfSnap.entries)} cached`}
+                </strong>
+              </span>
+            </Link>
+
+            <Link href="/admin/settings?tab=security" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
+              <ShieldCheck
+                size={13}
+                className={`shrink-0 ${postureHero.tone === "green" ? "text-[#8ad7a9]" : postureHero.tone === "amber" ? "text-[#ffd07a]" : "text-[#fca5a5]"}`}
+                aria-hidden
+              />
+              <span className="truncate">
+                Security: <strong className="tnum font-semibold text-white">{postureHero.score}/100</strong>
+              </span>
+            </Link>
+
+            <Link href="/admin/settings?tab=ai" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
+              <Sparkles size={13} className={`shrink-0 ${s.ai.enabled ? "text-[#ffd07a]" : "text-white/45"}`} aria-hidden />
+              <span className="truncate">
+                AI insights: <strong className="font-semibold text-white">{s.ai.enabled ? "On" : "Off"}</strong>
+              </span>
+            </Link>
+
+            <Link href="/admin/settings?tab=notices" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
+              <Megaphone size={13} className={`shrink-0 ${activeNotices > 0 ? "text-[#ffbe6b]" : "text-white/55"}`} aria-hidden />
+              <span className="truncate">
+                Notices: <strong className="tnum font-semibold text-white">{activeNotices}</strong> active
+              </span>
+            </Link>
+
+            <InstallAppButton variant="hero" appName={appName} className="col-span-2 justify-center sm:col-span-1 sm:justify-start" />
+          </div>
+        </div>
+      </header>
+
+      <div className="grid min-w-0 gap-5 lg:grid-cols-[16.5rem_minmax(0,1fr)]">
+        <SettingsTabNav
+          tabs={TABS.map(({ key, label: tabLabel, note }) => ({ key, label: tabLabel, note }))}
+          activeKey={tab}
+          liveSalesEnabled={s.liveSales.enabled}
+          activeNotices={activeNotices}
+        />
+
+        <section aria-label={current.label} data-admin-reveal className="min-w-0">
+          {tab === "business" && <BusinessTab s={s} />}
+          {tab === "branding" && (
+            <div className="flex flex-col gap-5">
+              <InstallAppButton variant="card" appName={appName} />
+              <BrandingTab s={s} />
+            </div>
+          )}
+          {tab === "pricing" && <PricingTab s={s} />}
+          {tab === "targets" && <TargetsTab s={s} />}
+          {tab === "alerts" && <AlertsTab s={s} />}
+          {tab === "notices" && <NoticesTab s={s} />}
+          {tab === "ai" && <AiTab s={s} />}
+          {tab === "performance" && <PerformanceTab s={s} />}
+          {tab === "security" && <SecurityTab s={s} meHasTwoStep={admin.twoFactor} meId={admin.id} />}
+          {tab === "maintenance" && <MaintenanceTab s={s} hidden={figuresHidden(admin)} />}
+          {tab === "defaults" && (
+            <div className="flex flex-col gap-5">
+              <InstallAppButton variant="card" appName={appName} />
+              <DefaultsTab s={s} />
+            </div>
+          )}
+        </section>
+      </div>
+    </AdminSurfaceMotion>
+  );
+}
