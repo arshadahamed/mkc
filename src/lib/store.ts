@@ -109,7 +109,18 @@ export interface Settings {
   costCode: CostCodeSettings;
   /** BUSY voucher series (Master1 codes) that count as dealer sales; null = any series named like "WHOLE". */
   dealerSeries: number[] | null;
-  thresholds: { restockDays: number; slowDays: number };
+  thresholds: {
+    restockDays: number;
+    slowDays: number;
+    /** Gross margin % below which products trigger thin-margin risk warnings (default 8). */
+    minMarginPct: number;
+    /** Days unpaid before receivables trigger overdue alerts (default 90). */
+    overdueAlertDays: number;
+    /** Optional per-customer receivable watch limit in LKR (0 = disabled). */
+    creditExposureLimit: number;
+    /** Price or supplier cost shift >= this % triggers highlight alerts in Price Monitor (default 5). */
+    priceChangeAlertPct: number;
+  };
   security: SecuritySettings;
   targets: SalesTarget[];
   discountRules: DiscountRule[];
@@ -127,6 +138,12 @@ export const HIDE_ON_SIGN_IN = ["everyone", "viewers", "off"] as const;
 export type HideOnSignIn = (typeof HIDE_ON_SIGN_IN)[number];
 export const CSV_EXPORT_POLICIES = ["everyone", "admins", "disabled"] as const;
 export type CsvExportPolicy = (typeof CSV_EXPORT_POLICIES)[number];
+export const PRINT_POLICIES = ["everyone", "admins", "disabled"] as const;
+export type PrintPolicy = (typeof PRINT_POLICIES)[number];
+export const SCREEN_WATERMARK_MODES = ["off", "viewers", "everyone"] as const;
+export type ScreenWatermarkMode = (typeof SCREEN_WATERMARK_MODES)[number];
+export const LIVE_SALES_CHANNELS = ["all", "dealer", "counter"] as const;
+export type LiveSalesChannel = (typeof LIVE_SALES_CHANNELS)[number];
 
 export interface SecuritySettings {
   sessionHours: number;
@@ -143,10 +160,20 @@ export interface SecuritySettings {
   viewerHours: { enabled: boolean; from: string; to: string; days: number[] };
   /** Who is allowed to download bulk CSV reports from screens. */
   csvExports: CsvExportPolicy;
+  /** Who is allowed to print reports, customer ledgers, and price lists. */
+  printPolicy: PrintPolicy;
+  /** Subtle diagonal @username watermark across screens to deter unauthorized screenshots/photos. */
+  screenWatermark: ScreenWatermarkMode;
   /** Signing in on a new device automatically signs out that user's earlier sessions. */
   singleSession: boolean;
   /** Minimum password length enforced for new accounts, changes and resets (10 to 24). */
   minPasswordLength: number;
+  /** Remind/flag users whose password is older than this many days (0 = never). */
+  passwordMaxAgeDays: number;
+  /** Restrict viewer sign-ins & sessions to approved shop IP addresses/prefixes (admins always bypass). */
+  ipAllowlistEnabled: boolean;
+  /** Allowed client IP addresses or prefixes (e.g. "192.168.1.", "203.94.x.x"). */
+  allowedIps: string[];
 }
 
 /** Query cache tuning and slow-query diagnostics (Settings > Performance). */
@@ -177,9 +204,26 @@ export interface ScreenDefaults {
   period: DefaultPeriod;
 }
 
+export interface MaintenanceModeSettings {
+  /** Master switch: puts the entire system into maintenance mode for everyone except administrators. */
+  enabled: boolean;
+  /** Headline shown on the maintenance screen. */
+  title: string;
+  /** Message shown to staff and visitors while maintenance is active. */
+  message: string;
+  /** Optional expected return time (e.g. "Today at 10:30 PM"). */
+  expectedBack: string;
+  /** ISO timestamp when maintenance mode was turned on. */
+  enabledAt?: string;
+  /** Username of the administrator who enabled maintenance mode. */
+  enabledBy?: string;
+}
+
 export interface MaintenanceSettings {
   /** Delete activity older than this many days automatically; 0 = keep everything. */
   activityKeepDays: number;
+  /** Whole-system maintenance mode (administrators retain access so they can never be locked out). */
+  mode: MaintenanceModeSettings;
 }
 
 /** Live popup notifications whenever a new sales invoice is added to BUSY Tran1 (VchType = 9). */
@@ -190,6 +234,16 @@ export interface LiveSalesSettings {
   intervalSeconds: number;
   /** Everyone allowed to open Sales, or administrators only. */
   audience: "everyone" | "admins";
+  /** Only alert for bills at or above this LKR amount (0 = every bill). */
+  minAmount: number;
+  /** Channel scope for live sales popups. */
+  channelFilter: LiveSalesChannel;
+  /** Highlight bills at or above this LKR amount with a VIP badge & distinct chime (0 = off). */
+  highValueThreshold: number;
+  /** Mute audio chimes automatically during quiet hours (popups still appear silently). */
+  quietHoursEnabled: boolean;
+  quietFrom: string;
+  quietTo: string;
 }
 
 /** An uploaded image kept in data/branding/ (served at /brand/<kind>). */
@@ -563,7 +617,14 @@ export const DEFAULT_SETTINGS: Settings = {
   priceLabels: { list: "", counter: "", loose: "", purchase: "" },
   costCode: DEFAULT_COST_CODE,
   dealerSeries: null,
-  thresholds: { restockDays: 10, slowDays: 90 },
+  thresholds: {
+    restockDays: 10,
+    slowDays: 90,
+    minMarginPct: 8,
+    overdueAlertDays: 90,
+    creditExposureLimit: 0,
+    priceChangeAlertPct: 5,
+  },
   security: {
     sessionHours: Number.isFinite(envHours) && envHours > 0 ? envHours : 12,
     requireTwoStep: "none",
@@ -574,8 +635,13 @@ export const DEFAULT_SETTINGS: Settings = {
     idleSignOutMinutes: 0,
     viewerHours: { enabled: false, from: "07:00", to: "20:00", days: [1, 2, 3, 4, 5, 6] },
     csvExports: "everyone",
+    printPolicy: "everyone",
+    screenWatermark: "off",
     singleSession: false,
     minPasswordLength: 10,
+    passwordMaxAgeDays: 0,
+    ipAllowlistEnabled: false,
+    allowedIps: [],
   },
   targets: [],
   discountRules: [],
@@ -584,8 +650,27 @@ export const DEFAULT_SETTINGS: Settings = {
   devices: { approval: "viewers" },
   branding: { systemName: "Back Office", tagline: "", footer: "", loginFooter: "", printFooter: "", printHeader: false, printStamp: false },
   defaults: { startAdmin: "auto", startViewer: "auto", period: "fy" },
-  maintenance: { activityKeepDays: 0 },
-  liveSales: { enabled: true, sound: true, intervalSeconds: 10, audience: "everyone" },
+  maintenance: {
+    activityKeepDays: 0,
+    mode: {
+      enabled: false,
+      title: "Scheduled System Maintenance",
+      message: "MKC Trade Center POS System is currently undergoing scheduled maintenance to keep your data fast and reliable. Please check back shortly.",
+      expectedBack: "",
+    },
+  },
+  liveSales: {
+    enabled: true,
+    sound: true,
+    intervalSeconds: 10,
+    audience: "everyone",
+    minAmount: 0,
+    channelFilter: "all",
+    highValueThreshold: 100000,
+    quietHoursEnabled: false,
+    quietFrom: "20:00",
+    quietTo: "07:00",
+  },
   performance: {
     cacheEnabled: true,
     versionCheckSeconds: 20,
@@ -610,7 +695,14 @@ function withDefaults(raw: Partial<Settings>): Settings {
       digits: normalizeCostCodeDigits(raw.costCode?.digits),
     },
     thresholds: { ...d.thresholds, ...raw.thresholds },
-    security: { ...d.security, ...raw.security, viewerHours: { ...d.security.viewerHours, ...raw.security?.viewerHours } },
+    security: {
+      ...d.security,
+      ...raw.security,
+      viewerHours: { ...d.security.viewerHours, ...raw.security?.viewerHours },
+      allowedIps: Array.isArray(raw.security?.allowedIps)
+        ? raw.security.allowedIps.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+        : d.security.allowedIps,
+    },
     dealerSeries: Array.isArray(raw.dealerSeries) ? raw.dealerSeries.filter((n) => Number.isInteger(n)) : null,
     targets: Array.isArray(raw.targets) ? raw.targets : [],
     discountRules: Array.isArray(raw.discountRules) ? raw.discountRules : [],
@@ -619,7 +711,11 @@ function withDefaults(raw: Partial<Settings>): Settings {
     devices: { ...d.devices, ...raw.devices },
     branding: { ...d.branding, ...raw.branding },
     defaults: { ...d.defaults, ...raw.defaults },
-    maintenance: { ...d.maintenance, ...raw.maintenance },
+    maintenance: {
+      ...d.maintenance,
+      ...raw.maintenance,
+      mode: { ...d.maintenance.mode, ...raw.maintenance?.mode },
+    },
     liveSales: { ...d.liveSales, ...raw.liveSales },
     performance: { ...d.performance, ...raw.performance },
   };

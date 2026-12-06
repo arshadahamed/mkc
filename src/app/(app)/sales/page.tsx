@@ -250,7 +250,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
           </div>
 
           {/* 4 Frosted Register Spotlight KPI Tiles */}
-          <div data-admin-hero-item className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div data-admin-hero-item className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
             {/* Tile 1: Total Billed */}
             <div data-admin-spot className="sls-hero-tile">
               <div className="flex items-center justify-between gap-2 text-xs text-[#b7cdc4]">
@@ -356,7 +356,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
                       key={s.key}
                       href={hrefWith("/sales", sp, { pay: isOn ? null : s.key, page: null })}
                       scroll={false}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors ${
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1.5 transition-colors lg:min-h-0 lg:px-2 lg:py-0.5 ${
                         isOn
                           ? "bg-white/16 text-white ring-1 ring-white/30"
                           : "text-[#cfe0d8] hover:bg-white/10 hover:text-white"

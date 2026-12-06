@@ -152,7 +152,7 @@ export function CostCodeSettingsCard({ initial }: { initial: CostCodeSettings })
             <span className="text-[0.72rem] text-ink-3">Each digit maps to 1–3 uppercase characters</span>
           </div>
 
-          <div className="grid grid-cols-5 gap-2 sm:grid-cols-10">
+          <div className="grid grid-cols-5 gap-2 md:grid-cols-10">
             {digits.map((val, digitIdx) => {
               const isDup = dupSet.has(digitIdx);
               return (
@@ -191,7 +191,7 @@ export function CostCodeSettingsCard({ initial }: { initial: CostCodeSettings })
         </div>
 
         {/* Hold-to-Reveal Display & Viewer Policy */}
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 lg:grid-cols-3">
           <label className="flex flex-col gap-1.5 text-xs font-medium text-ink-3">
             Before holding (default)
             <select

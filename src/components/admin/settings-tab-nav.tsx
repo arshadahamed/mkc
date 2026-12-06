@@ -47,11 +47,13 @@ export function SettingsTabNav({
   activeKey,
   liveSalesEnabled,
   activeNotices,
+  maintenanceModeEnabled = false,
 }: {
   tabs: readonly SettingsTabItem[];
   activeKey: string;
   liveSalesEnabled: boolean;
   activeNotices: number;
+  maintenanceModeEnabled?: boolean;
 }) {
   const navRef = useRef<HTMLElement>(null);
 
@@ -65,11 +67,11 @@ export function SettingsTabNav({
   }, [activeKey]);
 
   return (
-    <aside className="no-print min-w-0 max-w-full lg:sticky lg:top-20 lg:self-start">
+    <aside className="no-print min-w-0 max-w-full xl:sticky xl:top-20 xl:self-start">
       <nav
         ref={navRef}
         aria-label="Settings sections"
-        className="set-nav-shell -mx-4 flex snap-x snap-mandatory gap-1.5 overflow-x-auto rounded-none border-x-0 px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:rounded-2xl sm:border-x sm:px-2 lg:flex-col lg:gap-1 lg:overflow-visible"
+        className="set-nav-shell -mx-4 flex snap-x snap-mandatory gap-1.5 overflow-x-auto rounded-none border-x-0 px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:rounded-2xl sm:border-x sm:px-2 xl:flex-col xl:gap-1 xl:overflow-visible"
       >
         {tabs.map((t) => {
           const on = t.key === activeKey;
@@ -79,7 +81,7 @@ export function SettingsTabNav({
               key={t.key}
               href={`/admin/settings?tab=${t.key}`}
               aria-current={on ? "page" : undefined}
-              className={`group flex shrink-0 snap-center items-center gap-2.5 rounded-xl border px-3 py-2 text-sm transition-all lg:gap-3 ${
+              className={`group flex shrink-0 snap-center items-center gap-2.5 rounded-xl border px-3 py-2 text-sm transition-all xl:gap-3 ${
                 on
                   ? "border-brand/35 bg-brand-soft/65 font-semibold text-brand-strong shadow-[inset_3px_0_0_var(--color-brand)]"
                   : "border-transparent text-ink-2 hover:bg-canvas hover:text-ink"
@@ -103,8 +105,13 @@ export function SettingsTabNav({
                       {activeNotices}
                     </span>
                   )}
+                  {t.key === "maintenance" && maintenanceModeEnabled && (
+                    <span className="rounded-full bg-danger px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wider text-white">
+                      ON
+                    </span>
+                  )}
                 </span>
-                <span className={`mt-0.5 hidden truncate text-[0.72rem] font-normal lg:block ${on ? "text-brand-strong/80" : "text-ink-3"}`}>
+                <span className={`mt-0.5 hidden truncate text-[0.72rem] font-normal xl:block ${on ? "text-brand-strong/80" : "text-ink-3"}`}>
                   {t.note}
                 </span>
               </span>

@@ -1,0 +1,50 @@
+# Changelog
+
+All notable changes to the **MKC Trade Center POS System** are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/).
+
+To cut a new release version automatically:
+
+```bash
+npm run version:patch   # Bug fixes (e.g. 1.2.0 -> 1.2.1)
+npm run version:minor   # New features (e.g. 1.2.0 -> 1.3.0)
+npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
+```
+
+---
+
+## [1.2.0] - 2026-12-06
+
+### Added
+- **Enhanced Alerts & Limits and Security Hardening** (`Settings → Alerts & limits`, `Settings → Security`): Smart live-sale filtering (channel filter, minimum bill amount, VIP high-value badge, overnight quiet-hours chime mute), expanded business risk guardrails (min healthy margin %, price/cost drift %, overdue credit days, customer balance watch limit), 1-click security posture presets (`Balanced Shop`, `Strict Counter`, `Maximum Lockdown`), anti-leak diagonal `@username` screen watermark, browser print protection, password rotation reminders, viewer network IP allowlist fence, and live recent security events feed.
+- **Whole-System Maintenance Mode** (`Settings → Maintenance`, `/maintenance`): 1-click enable/disable, custom headline, public message, optional expected return time, admin preview mode (`/maintenance?preview=1`), persistent admin banner, viewer/API 503 gating, and guaranteed zero-lockout admin access.
+- **Shopfront Login Stage** (`/login`, `/setup`): Integrated the real M.K.C. Trade Center storefront photograph with GSAP aperture focus-in, Ken Burns parallax, interactive cursor daylight spotlight lens, sunlight glint sweep, and unobstructed "View shop" showcase mode.
+- **Strategic Business Analysis** (`/analysis`): 5-pillar Executive Health Index (`0–100`), Quantified What-If Financial Levers, interactive Strategic Manager Playbook, Profit Bridge waterfall, Working Capital & GMROI/DIO/Cash Cycle panel, Wholesale Dealer vs. Retail Counter channel economics, Mon–Sun Trading Rhythm chart, Sales Returns tracking, Supplier GMROI/Strategic Roles, and per-chapter specialist takeaways.
+- Semantic Versioning 2.0.0 release system (`src/lib/version.ts`, `CHANGELOG.md`, `scripts/bump-version.mjs`) with automatic build-time Git SHA & date injection in `next.config.ts`.
+- Persistent footer with clickable release & build metadata dialog (`src/components/site-footer.tsx`) and version reporting in `/api/health`.
+- Mobile Financial Year switcher and live BUSY freshness indicators inside the mobile shell.
+
+### Changed
+- Redesigned mobile app shell (`< lg`): floating frosted-glass bottom navigation dock with **Dashboard** placed first (`Dashboard · Customers · Prices · Sales · More`), active emerald icon pill, pending admin badge indicator, and 2-column tactile app-launcher drawer.
+- Completed system-wide mobile, tablet, and compact-desktop responsiveness pass across all 31 pages and 71 components.
+
+---
+
+## [1.1.0] - 2026-12-06
+
+### Added
+- Dual-engine **Price & Cost Monitor** (`/price-monitor`) tracking automatic `Master1` edits and live BUSY `Tran2` GRN cost drift with interactive charts, watchlist, and CSV exports.
+- Interactive Windows 11 portable deployment wizard (`setup-windows.bat` + `scripts/setup-windows.mjs`) for automated Node setup, SQL Server configuration/testing, and Cloudflare Tunnel setup.
+
+### Changed
+- Refactored all T-SQL queries for full Microsoft SQL Server 2008 R2 compatibility (removed SQL 2012+ `OFFSET/FETCH`, `CONCAT`, `DATEFROMPARTS`, and window frame clauses) and added `DB_LEGACY_TLS` support.
+
+---
+
+## [1.0.0] - 2026-12-06
+
+### Added
+- Initial production release of MKC Trade Center Back Office (portable native Windows deployment without Docker).
+- Read-only BUSY SQL Server and MySQL mirror covering Dashboard, Sales, Payments, Vouchers, Customers, Price List, Items & Stock, Accounts & Ledgers, Customer Discounts, Analysis, and Financial Years.
+- RBAC authentication, TOTP two-step verification, device approval workflow, Super Admin governance, privacy figure blur (`Ctrl+Shift+H`), live sales notifications, and Cloudflare Tunnel compatibility (`busy.mkctc.cc`).

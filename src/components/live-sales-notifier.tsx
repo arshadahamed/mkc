@@ -177,13 +177,19 @@ function LiveSaleCard({
               <ChannelIcon size={12} className="shrink-0" aria-hidden />
               <span className="truncate">{item.counterType}</span>
             </span>
+            {item.highValue && !hideMoney && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#fde68a]/45 bg-[#eab308]/25 px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider text-[#fef08a]">
+                <Sparkles size={10} aria-hidden />
+                High value
+              </span>
+            )}
           </div>
 
           <button
             type="button"
             onClick={dismissNow}
             aria-label="Dismiss sale notification"
-            className="-mr-1 -mt-1 grid size-7 shrink-0 place-items-center rounded-lg text-white/55 transition-colors hover:bg-white/10 hover:text-white"
+            className="-mr-1 -mt-1 grid size-9 shrink-0 place-items-center rounded-lg text-white/55 transition-colors hover:bg-white/10 hover:text-white lg:size-7"
           >
             <X size={14} aria-hidden />
           </button>
@@ -243,7 +249,7 @@ function LiveSaleCard({
             <Link
               href={`/sales/${item.vchCode}`}
               onClick={dismissNow}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/[0.08] px-2.5 py-1 text-[0.72rem] font-semibold text-white transition-colors hover:border-[#7fe0a5]/45 hover:bg-[#1f6b47]/45"
+              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/[0.08] px-3 py-1 text-[0.72rem] font-semibold text-white transition-colors hover:border-[#7fe0a5]/45 hover:bg-[#1f6b47]/45 lg:min-h-0 lg:px-2.5"
             >
               View bill
               <ArrowUpRight size={12} aria-hidden />
@@ -464,7 +470,7 @@ export function LiveSalesNotifier({
     <div
       data-public
       aria-label="Live sales notifications"
-      className="no-print pointer-events-none fixed inset-x-3 top-[calc(4rem+env(safe-area-inset-top))] z-50 flex flex-col gap-2.5 sm:left-auto sm:right-4 sm:w-[23.5rem] lg:bottom-5 lg:right-5 lg:top-auto"
+      className="no-print pointer-events-none fixed inset-x-3 top-[calc(4rem+env(safe-area-inset-top))] z-50 flex max-h-[calc(100dvh-9.75rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col gap-2.5 overflow-hidden sm:left-auto sm:right-4 sm:w-[23.5rem] lg:bottom-5 lg:right-5 lg:top-auto lg:max-h-none lg:overflow-visible"
     >
       {toasts.map((t) => (
         <LiveSaleCard key={t.uid} item={t} privacyHidden={privacyHidden} onDismiss={dismiss} />

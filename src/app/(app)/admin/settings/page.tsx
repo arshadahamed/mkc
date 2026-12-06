@@ -9,16 +9,20 @@ import {
   ChevronDown,
   Cpu,
   Download,
+  Eye,
   FileDown,
   Flame,
   Gauge,
+  Globe,
   KeyRound,
   LayoutDashboard,
   Lock,
   LogOut,
   Megaphone,
+  Moon,
   Palette,
   Pencil,
+  Printer,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -34,11 +38,12 @@ import {
 import { apiKey, keyHint } from "@/lib/ai/deepseek";
 import { readInsights } from "@/lib/ai/insights";
 import { PasswordInput } from "@/components/password-input";
-import { figuresHidden, requireAdmin } from "@/lib/auth/session";
+import { clientIp, figuresHidden, requireAdmin } from "@/lib/auth/session";
 import {
   activityStats,
   getSettings,
   listUsers,
+  readActivity,
   type AppNotice,
   type DefaultPeriod,
   type DiscountRule,
@@ -47,6 +52,7 @@ import {
   type StartScreen,
 } from "@/lib/store";
 import {
+  applySecurityPresetAction,
   deleteDiscountRuleAction,
   deleteNoticeAction,
   deleteTargetAction,
@@ -56,6 +62,8 @@ import {
   saveBrandingAction,
   saveDefaultsAction,
   saveIdleAction,
+  saveIpAllowlistAction,
+  saveMaintenanceModeAction,
   savePrintingAction,
   saveRetentionAction,
   saveViewerHoursAction,
@@ -76,6 +84,7 @@ import {
   saveDataSecurityAction,
   clearLockoutsAction,
   signOutAllUsersAction,
+  toggleMaintenanceModeAction,
 } from "@/lib/admin-actions";
 import { listSalesCustomers, listSalesSeries, monthlyNetSales } from "@/lib/queries/reports";
 import { PRICE_LEVELS } from "@/lib/units";
@@ -166,7 +175,7 @@ function DeleteButton({ action, id, what }: { action: typeof deleteTargetAction;
 function BusinessTab({ s }: { s: Settings }) {
   const contact = [s.business.address, s.business.phone && `Tel ${s.business.phone}`, s.business.email].filter(Boolean).join(", ");
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_20rem]">
       <Panel title="Business details">
         <ActionForm action={saveBusinessAction} submit="Save business details" className="grid gap-4 p-4 md:grid-cols-2">
           <label className={`${label} md:col-span-2`}>
@@ -216,7 +225,7 @@ function BrandingTab({ s }: { s: Settings }) {
   const logo = brandUrl("logo", b.logo);
   const favicon = brandUrl("favicon", b.favicon);
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex min-w-0 flex-col gap-5">
         <Panel title="Name and footers">
           <ActionForm action={saveBrandingAction} submit="Save branding" className="grid gap-4 p-4 md:grid-cols-2">
@@ -239,7 +248,7 @@ function BrandingTab({ s }: { s: Settings }) {
             <label className={`${label} md:col-span-2`}>
               Footer under every screen
               <input name="footer" defaultValue={b.footer} maxLength={200} placeholder="e.g. MKC Traders, Kurunegala. For staff use only." className="field-input md:w-full" />
-              <span className={hint}>Empty shows no footer.</span>
+              <span className={hint}>Optional note shown above the default system footer.</span>
             </label>
             <label className={label}>
               Footer on the sign-in page
@@ -420,7 +429,7 @@ async function PricingTab({ s }: { s: Settings }) {
 
 function TargetFields({ t }: { t?: SalesTarget }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-[10rem_12rem_1fr]">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[10rem_12rem_minmax(0,1fr)]">
       {t && <input type="hidden" name="id" value={t.id} />}
       <label className={label}>
         Month
@@ -430,7 +439,7 @@ function TargetFields({ t }: { t?: SalesTarget }) {
         Net sales target (LKR)
         <input name="amount" required inputMode="decimal" defaultValue={t ? String(t.amount) : ""} placeholder="e.g. 150000000" className="field-input md:w-full" />
       </label>
-      <label className={label}>
+      <label className={`${label} sm:col-span-2 lg:col-span-1`}>
         Note (optional)
         <input name="note" maxLength={120} defaultValue={t?.note ?? ""} placeholder="e.g. Yala season" className="field-input md:w-full" />
       </label>
@@ -503,7 +512,7 @@ async function TargetsTab({ s }: { s: Settings }) {
 
 function RuleFields({ r, customers }: { r?: DiscountRule; customers: { code: number; name: string; town: string | null }[] }) {
   return (
-    <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1fr)]">
+    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1fr)]">
       {r && <input type="hidden" name="id" value={r.id} />}
       <SearchSelect
         name="party"
@@ -517,7 +526,7 @@ function RuleFields({ r, customers }: { r?: DiscountRule; customers: { code: num
         Highest discount %
         <input name="maxPct" required inputMode="decimal" defaultValue={r ? String(r.maxPct) : ""} placeholder="e.g. 25" className="field-input md:w-full" />
       </label>
-      <label className={label}>
+      <label className={`${label} md:col-span-2 xl:col-span-1`}>
         Note (optional)
         <input name="note" maxLength={120} defaultValue={r?.note ?? ""} placeholder="e.g. Agreed in March" className="field-input md:w-full" />
       </label>
@@ -541,11 +550,54 @@ async function AlertsTab({ s }: { s: Settings }) {
     customers = [];
   }
   const ls = s.liveSales;
+  const th = s.thresholds;
   return (
     <div className="flex flex-col gap-5">
+      {/* Live Alert Rules Summary Strip */}
+      <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <div className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs">
+          <dt className="text-[0.7rem] font-medium text-ink-3">Live sales popups</dt>
+          <dd className="mt-1 flex items-center gap-2 font-display text-base font-bold text-ink">
+            <span>{ls.enabled ? "Active" : "Off"}</span>
+            <Tag tone={ls.enabled ? "green" : "grey"}>{ls.channelFilter}</Tag>
+          </dd>
+          <div className="tnum mt-0.5 truncate text-[0.7rem] text-ink-3">
+            {ls.minAmount > 0 ? `Bills ≥ Rs ${int(ls.minAmount)}` : "Every invoice"}
+            {ls.quietHoursEnabled ? ` · quiet ${ls.quietFrom}–${ls.quietTo}` : ""}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs">
+          <dt className="text-[0.7rem] font-medium text-ink-3">Discount ceilings</dt>
+          <dd className="tnum mt-1 font-display text-base font-bold text-ink">
+            {int(s.discountRules.length)} rule{s.discountRules.length === 1 ? "" : "s"}
+          </dd>
+          <div className="mt-0.5 truncate text-[0.7rem] text-ink-3">Flagged in Discounts &amp; Quick Lookup</div>
+        </div>
+        <div className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs">
+          <dt className="text-[0.7rem] font-medium text-ink-3">Margin &amp; price watch</dt>
+          <dd className="tnum mt-1 font-display text-base font-bold text-ink">
+            &lt; {th.minMarginPct}% / ≥ {th.priceChangeAlertPct}%
+          </dd>
+          <div className="mt-0.5 truncate text-[0.7rem] text-ink-3">Thin margin · Price/cost drift</div>
+        </div>
+        <div className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs">
+          <dt className="text-[0.7rem] font-medium text-ink-3">Stock &amp; credit watch</dt>
+          <dd className="tnum mt-1 font-display text-base font-bold text-ink">
+            {int(th.restockDays)}d / {int(th.overdueAlertDays)}d
+          </dd>
+          <div className="tnum mt-0.5 truncate text-[0.7rem] text-ink-3">
+            {th.creditExposureLimit > 0 ? `Balance watch ≥ Rs ${compact(th.creditExposureLimit)}` : `Slow stock > ${int(th.slowDays)}d`}
+          </div>
+        </div>
+      </dl>
+
       <Panel
         title="Live sales notifications"
-        aside={<Tag tone={ls.enabled ? "green" : "grey"}>{ls.enabled ? "On" : "Off"}</Tag>}
+        aside={
+          <Tag tone={ls.enabled ? "green" : "grey"}>
+            {ls.enabled ? `On · ${ls.intervalSeconds}s` : "Off"}
+          </Tag>
+        }
       >
         <div className="flex flex-col gap-4 p-4">
           <ActionForm action={saveLiveSalesAction} submit="Save live sales alerts" className="flex flex-col gap-4">
@@ -607,6 +659,68 @@ async function AlertsTab({ s }: { s: Settings }) {
                 <span className={hint}>Hidden-figures mode (Ctrl + Shift + H) automatically hides amounts in popups too.</span>
               </label>
             </div>
+
+            {/* Smart Filtering & High-Value VIP Alert */}
+            <div className="grid gap-4 border-t border-rule pt-4 md:grid-cols-3">
+              <label className={label}>
+                Sales channel filter
+                <select name="channelFilter" defaultValue={ls.channelFilter} className="field-input md:w-full">
+                  <option value="all">All sales (Dealers + Counter)</option>
+                  <option value="dealer">Wholesale dealers only</option>
+                  <option value="counter">Retail counter only</option>
+                </select>
+                <span className={hint}>Focus popups on wholesale bills or watch every counter.</span>
+              </label>
+
+              <label className={label}>
+                Minimum bill amount (LKR)
+                <input
+                  name="minAmount"
+                  type="number"
+                  min={0}
+                  step={500}
+                  defaultValue={ls.minAmount}
+                  placeholder="0"
+                  className="field-input md:w-full"
+                />
+                <span className={hint}>0 = show every bill. Set e.g. 25,000 to skip small cash slips.</span>
+              </label>
+
+              <label className={label}>
+                High-value VIP highlight (LKR)
+                <input
+                  name="highValueThreshold"
+                  type="number"
+                  min={0}
+                  step={5000}
+                  defaultValue={ls.highValueThreshold}
+                  placeholder="100000"
+                  className="field-input md:w-full"
+                />
+                <span className={hint}>Bills ≥ this amount show a gold HIGH VALUE badge (0 = off).</span>
+              </label>
+            </div>
+
+            {/* Quiet Hours for Chime */}
+            <div className="rounded-xl border border-rule bg-canvas/70 p-3.5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <Check name="quietHoursEnabled" value="on" defaultChecked={ls.quietHoursEnabled}>
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                      <Moon size={13} className="text-ink-3" aria-hidden /> Mute chimes during quiet hours
+                    </span>
+                  </Check>
+                  <p className="ml-7 mt-0.5 text-xs text-ink-3">
+                    Silences notification audio outside shop hours (Asia/Colombo) while visual popups still appear silently.
+                  </p>
+                </div>
+                <div className="ml-7 flex shrink-0 items-center gap-2 sm:ml-0">
+                  <input type="time" name="quietFrom" aria-label="Quiet hours start" defaultValue={ls.quietFrom} className="field-input w-28" />
+                  <span className="text-xs text-ink-3">to</span>
+                  <input type="time" name="quietTo" aria-label="Quiet hours end" defaultValue={ls.quietTo} className="field-input w-28" />
+                </div>
+              </div>
+            </div>
           </ActionForm>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3.5">
@@ -652,17 +766,37 @@ async function AlertsTab({ s }: { s: Settings }) {
         )}
       </Panel>
 
-      <Panel title="Stock alerts" aside="used on the dashboard">
-        <ActionForm action={saveThresholdsAction} submit="Save stock alerts" className="grid gap-4 p-4 sm:grid-cols-2">
+      <Panel title="Business risk & stock guardrails" aside="Dashboard · Analysis · Price Monitor">
+        <ActionForm action={saveThresholdsAction} submit="Save guardrails" className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
           <label className={label}>
-            Restock warning: fewer than this many days of stock
-            <input name="restockDays" type="number" min={1} max={90} required defaultValue={s.thresholds.restockDays} className="field-input md:w-full" />
-            <span className={hint}>At the pace of the last 30 days. Built-in: 10.</span>
+            Restock warning (days left)
+            <input name="restockDays" type="number" min={1} max={90} required defaultValue={th.restockDays} className="field-input md:w-full" />
+            <span className={hint}>Flags active items under this cover. Built-in: 10 days.</span>
           </label>
           <label className={label}>
-            Slow stock: in stock but not sold for this many days
-            <input name="slowDays" type="number" min={7} max={730} required defaultValue={s.thresholds.slowDays} className="field-input md:w-full" />
-            <span className={hint}>Built-in: 90.</span>
+            Slow / dead stock (idle days)
+            <input name="slowDays" type="number" min={7} max={730} required defaultValue={th.slowDays} className="field-input md:w-full" />
+            <span className={hint}>In stock with zero sales past this many days. Built-in: 90.</span>
+          </label>
+          <label className={label}>
+            Minimum healthy margin (%)
+            <input name="minMarginPct" type="number" min={0} max={60} step={0.5} required defaultValue={th.minMarginPct} className="field-input md:w-full" />
+            <span className={hint}>Class A best sellers below this margin trigger Analysis &amp; Playbook warnings (default 8%).</span>
+          </label>
+          <label className={label}>
+            Price / cost drift alert (%)
+            <input name="priceChangeAlertPct" type="number" min={0.5} max={50} step={0.5} required defaultValue={th.priceChangeAlertPct} className="field-input md:w-full" />
+            <span className={hint}>Highlights sudden price or supplier GRN cost jumps ≥ this % in Price Monitor.</span>
+          </label>
+          <label className={label}>
+            Overdue receivables alert (days)
+            <input name="overdueAlertDays" type="number" min={15} max={365} required defaultValue={th.overdueAlertDays} className="field-input md:w-full" />
+            <span className={hint}>Age threshold for high-priority debt follow-up (default 90 days).</span>
+          </label>
+          <label className={label}>
+            Customer credit watch limit (LKR)
+            <input name="creditExposureLimit" type="number" min={0} step={10000} defaultValue={th.creditExposureLimit} placeholder="0" className="field-input md:w-full" />
+            <span className={hint}>0 = off. Set e.g. 500,000 to watch single-account exposure.</span>
           </label>
         </ActionForm>
       </Panel>
@@ -675,9 +809,9 @@ const TONE_TAG = { info: "teal", warning: "amber", urgent: "red" } as const;
 
 function NoticeFields({ n }: { n?: AppNotice }) {
   return (
-    <div className="grid gap-3 md:grid-cols-4">
+    <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
       {n && <input type="hidden" name="id" value={n.id} />}
-      <label className={`${label} md:col-span-4`}>
+      <label className={`${label} sm:col-span-2 2xl:col-span-4`}>
         Message
         <textarea name="message" required maxLength={500} rows={2} defaultValue={n?.message ?? ""} placeholder="e.g. Stock count on Sunday 7 December. Bills from Saturday evening will be entered on Monday." className="field-input h-auto py-2 md:w-full" />
       </label>
@@ -704,7 +838,7 @@ function NoticeFields({ n }: { n?: AppNotice }) {
         Last day
         <input type="date" name="to" required defaultValue={n?.to ?? plusDays(7)} className="field-input md:w-full" />
       </label>
-      <div className="md:col-span-4">
+      <div className="sm:col-span-2 2xl:col-span-4">
         <Check name="active" value="on" defaultChecked={n ? n.active : true}>
           Show it (untick to pause without deleting)
         </Check>
@@ -782,7 +916,7 @@ function IdlePanel({ s }: { s: Settings }) {
       <ActionForm action={saveIdleAction} submit="Save" className="grid gap-4 p-4 sm:grid-cols-2">
         <label className={`${label} sm:col-span-2`}>
           Hide figures when someone signs in
-          <select name="hideOnSignIn" defaultValue={s.security.hideOnSignIn} className="field-input md:w-80">
+          <select name="hideOnSignIn" defaultValue={s.security.hideOnSignIn} className="field-input md:w-full md:max-w-80">
             <option value="everyone">Everyone</option>
             <option value="viewers">Viewers only</option>
             <option value="off">No, show figures after signing in</option>
@@ -916,30 +1050,34 @@ function evaluateSecurityPosture(s: Settings, activeCount: number, withTwoStepCo
           : "Counter PCs stay unlocked when unattended",
     },
     {
-      label: "Bulk CSV export protection",
-      ok: s.security.csvExports !== "everyone",
-      pts: s.security.csvExports !== "everyone" ? 15 : s.security.hideOnSignIn !== "off" ? 6 : 0,
+      label: "Data-leak protection (CSV, print & watermark)",
+      ok: s.security.csvExports !== "everyone" || s.security.screenWatermark !== "off" || s.security.printPolicy !== "everyone",
+      pts:
+        (s.security.csvExports !== "everyone" ? 8 : 0) +
+        (s.security.screenWatermark !== "off" ? 4 : 0) +
+        (s.security.printPolicy !== "everyone" ? 3 : 0),
       max: 15,
-      detail:
-        s.security.csvExports === "disabled"
-          ? "All CSV downloads blocked"
-          : s.security.csvExports === "admins"
-            ? "Restricted to administrators"
-            : "Viewers can export CSV spreadsheets",
+      detail: `CSV: ${s.security.csvExports} · Print: ${s.security.printPolicy} · Watermark: ${s.security.screenWatermark}`,
     },
     {
-      label: "Brute-force lock & password length",
+      label: "Password policy & brute-force lock",
       ok: s.security.lockAttempts <= 6 && s.security.lockMinutes >= 5 && s.security.minPasswordLength >= 10,
-      pts: (s.security.lockAttempts <= 6 && s.security.lockMinutes >= 5 ? 8 : 4) + (s.security.minPasswordLength >= 12 ? 7 : 5),
+      pts:
+        (s.security.lockAttempts <= 6 && s.security.lockMinutes >= 5 ? 6 : 3) +
+        (s.security.minPasswordLength >= 12 ? 6 : 4) +
+        (s.security.passwordMaxAgeDays > 0 ? 3 : 0),
       max: 15,
-      detail: `${s.security.lockAttempts} tries → ${s.security.lockMinutes}m lock · min ${s.security.minPasswordLength} chars`,
+      detail: `${s.security.lockAttempts} tries → ${s.security.lockMinutes}m · min ${s.security.minPasswordLength} chars${s.security.passwordMaxAgeDays ? ` · rotate ${s.security.passwordMaxAgeDays}d` : ""}`,
     },
     {
-      label: "Session discipline",
-      ok: s.security.sessionHours <= 24 || s.security.singleSession,
-      pts: (s.security.sessionHours <= 24 ? 6 : 2) + (s.security.singleSession ? 4 : 0),
+      label: "Session & network discipline",
+      ok: s.security.sessionHours <= 24 || s.security.singleSession || s.security.ipAllowlistEnabled,
+      pts:
+        (s.security.sessionHours <= 24 ? 5 : 2) +
+        (s.security.singleSession ? 3 : 0) +
+        (s.security.ipAllowlistEnabled && s.security.allowedIps.length > 0 ? 2 : 0),
       max: 10,
-      detail: `${s.security.sessionHours}h max session · ${s.security.singleSession ? "single-session on" : "multi-device allowed"}`,
+      detail: `${s.security.sessionHours}h max · ${s.security.singleSession ? "single-session" : "multi-device"}${s.security.ipAllowlistEnabled ? ` · IP fence (${s.security.allowedIps.length})` : ""}`,
     },
     {
       label: "Transport & cookie signing",
@@ -964,7 +1102,7 @@ async function PerformanceTab({ s }: { s: Settings }) {
     perf.hits + perf.misses === 0 ? "grey" : perf.hitRatePct >= 70 ? "green" : "amber";
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex min-w-0 flex-col gap-5">
         <Panel
           title="Query cache & freshness tuning"
@@ -1163,13 +1301,16 @@ async function PerformanceTab({ s }: { s: Settings }) {
 }
 
 async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoStep: boolean; meId: string }) {
-  const users = await listUsers();
+  const [users, recentLogs, myIp] = await Promise.all([listUsers(), readActivity(120), clientIp()]);
   const active = users.filter((u) => u.active);
   const without = active.filter((u) => !u.totp);
   const lockouts = listActiveLockouts();
   const { online } = getOnlineState();
   const otherOnlineCount = Object.values(online).filter((u) => u.online && u.userId !== meId).length;
   const posture = evaluateSecurityPosture(s, active.length, active.length - without.length);
+  const securityEvents = recentLogs
+    .filter((e) => /login|lock|blocked|sign-out|security|preset|maintenance|two-step|password|device/i.test(e.action))
+    .slice(0, 6);
 
   const RULES = [
     { v: "none", title: "Optional", text: "Each person decides on their account page." },
@@ -1183,14 +1324,80 @@ async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoSte
     { v: "disabled", title: "Disabled for everyone", text: "Blocks all report CSV downloads across the back office." },
   ] as const;
 
+  const PRINT_OPTIONS = [
+    { v: "everyone", title: "Everyone", text: "All signed-in staff can print price lists, bills & reports." },
+    { v: "admins", title: "Administrators only", text: "Prevents viewers from printing or saving screens to PDF." },
+    { v: "disabled", title: "Disabled for all", text: "Disables browser printing across the entire system." },
+  ] as const;
+
+  const WATERMARK_OPTIONS = [
+    { v: "off", title: "Off", text: "Clean screens with no background overlay." },
+    { v: "viewers", title: "Viewers only", text: "Subtle @username watermark on viewer screens (traceable phone photos)." },
+    { v: "everyone", title: "Everyone", text: "Applies the subtle diagonal watermark to every account." },
+  ] as const;
+
+  const PRESETS = [
+    {
+      id: "balanced",
+      name: "Balanced Shop",
+      badge: "Everyday",
+      tone: "grey" as const,
+      summary: "12h sessions, 10-char passwords, 30m idle blur, open CSV/print, no watermark.",
+    },
+    {
+      id: "strict",
+      name: "Strict Counter",
+      badge: "Recommended",
+      tone: "green" as const,
+      summary: "Admin 2FA, 12-char passwords (180d rotation), 15m blur / 60m sign-out, CSV admins-only, single session & viewer watermark.",
+    },
+    {
+      id: "lockdown",
+      name: "Maximum Lockdown",
+      badge: "High Security",
+      tone: "amber" as const,
+      summary: "2FA everyone, 8h sessions, 3 tries → 15m lock, 14-char (90d rotation), CSV off, admin-only print & watermark everywhere.",
+    },
+  ] as const;
+
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
+    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_21rem]">
       <div className="flex min-w-0 flex-col gap-5">
+        {/* One-Click Security Profiles */}
+        <Panel title="Quick security profiles" aside="1-click posture templates">
+          <div className="grid gap-3 p-4 md:grid-cols-3">
+            {PRESETS.map((pr) => (
+              <div
+                key={pr.id}
+                className="flex flex-col justify-between gap-3 rounded-xl border border-rule bg-canvas/65 p-3.5"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-display text-sm font-bold text-ink">{pr.name}</span>
+                    <Tag tone={pr.tone}>{pr.badge}</Tag>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-ink-3">{pr.summary}</p>
+                </div>
+                <div className="[&_div]:mt-0">
+                  <ActionForm
+                    action={applySecurityPresetAction}
+                    submit={`Apply ${pr.name}`}
+                    tone={pr.id === "strict" ? "primary" : "plain"}
+                    confirm={`Apply the "${pr.name}" security preset? This updates sign-in, idle, password, CSV, print, and watermark rules at once.`}
+                  >
+                    <input type="hidden" name="preset" value={pr.id} />
+                  </ActionForm>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Panel>
+
         <Panel title="Sign-in rules">
           <ActionForm action={saveSecurityAction} submit="Save security settings" className="flex flex-col gap-5 p-4">
             <fieldset>
               <legend className="mb-2 text-xs font-medium text-ink-3">Two-step sign-in is required for</legend>
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid gap-2 md:grid-cols-3">
                 {RULES.map((r) => (
                   <label
                     key={r.v}
@@ -1210,7 +1417,7 @@ async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoSte
                 </p>
               )}
             </fieldset>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-3">
               <label className={label}>
                 Stay signed in for (hours)
                 <input name="sessionHours" type="number" min={1} max={168} required defaultValue={s.security.sessionHours} className="field-input md:w-full" />
@@ -1231,15 +1438,19 @@ async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoSte
         </Panel>
 
         <Panel
-          title="Data protection & session hardening"
-          aside={<Tag tone={s.security.csvExports === "everyone" ? "grey" : "green"}>CSV: {s.security.csvExports}</Tag>}
+          title="Data-leak protection, printing & session hardening"
+          aside={
+            <Tag tone={s.security.csvExports !== "everyone" || s.security.screenWatermark !== "off" ? "green" : "grey"}>
+              CSV: {s.security.csvExports} · Print: {s.security.printPolicy}
+            </Tag>
+          }
         >
           <ActionForm action={saveDataSecurityAction} submit="Save protection rules" className="flex flex-col gap-5 p-4">
             <fieldset>
               <legend className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-ink-3">
                 <FileDown size={13} aria-hidden /> Bulk CSV report downloads
               </legend>
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid gap-2 md:grid-cols-3">
                 {CSV_OPTIONS.map((o) => (
                   <label
                     key={o.v}
@@ -1258,13 +1469,53 @@ async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoSte
               </p>
             </fieldset>
 
-            <div className="grid gap-4 border-t border-rule pt-4 sm:grid-cols-2">
+            <fieldset className="border-t border-rule pt-4">
+              <legend className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-ink-3">
+                <Printer size={13} aria-hidden /> Browser printing &amp; PDF save policy
+              </legend>
+              <div className="grid gap-2 md:grid-cols-3">
+                {PRINT_OPTIONS.map((o) => (
+                  <label
+                    key={o.v}
+                    className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-rule bg-surface p-3.5 transition-all hover:border-brand/50 has-[:checked]:border-brand has-[:checked]:bg-brand-soft/45 has-[:checked]:shadow-[0_0_0_3px_rgba(31,107,71,0.12)]"
+                  >
+                    <input type="radio" name="printPolicy" value={o.v} defaultChecked={s.security.printPolicy === o.v} className="mt-0.5 h-5 w-5 accent-brand md:h-4 md:w-4" />
+                    <span>
+                      <span className="block text-sm font-semibold text-ink">{o.title}</span>
+                      <span className="mt-0.5 block text-xs text-ink-3">{o.text}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <fieldset className="border-t border-rule pt-4">
+              <legend className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-ink-3">
+                <Eye size={13} aria-hidden /> Anti-leak screen watermark (traceable screenshots &amp; phone photos)
+              </legend>
+              <div className="grid gap-2 md:grid-cols-3">
+                {WATERMARK_OPTIONS.map((o) => (
+                  <label
+                    key={o.v}
+                    className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-rule bg-surface p-3.5 transition-all hover:border-brand/50 has-[:checked]:border-brand has-[:checked]:bg-brand-soft/45 has-[:checked]:shadow-[0_0_0_3px_rgba(31,107,71,0.12)]"
+                  >
+                    <input type="radio" name="screenWatermark" value={o.v} defaultChecked={s.security.screenWatermark === o.v} className="mt-0.5 h-5 w-5 accent-brand md:h-4 md:w-4" />
+                    <span>
+                      <span className="block text-sm font-semibold text-ink">{o.title}</span>
+                      <span className="mt-0.5 block text-xs text-ink-3">{o.text}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <div className="grid gap-4 border-t border-rule pt-4 md:grid-cols-3">
               <div className="rounded-xl border border-rule bg-canvas/70 p-3.5">
                 <Check name="singleSession" value="on" defaultChecked={s.security.singleSession}>
-                  <span className="font-semibold text-ink">Single active session per user</span>
+                  <span className="font-semibold text-ink">Single active session</span>
                 </Check>
                 <p className="ml-7 mt-0.5 text-xs text-ink-3">
-                  When someone signs in on a new browser or phone, their earlier session is signed out immediately. Prevents shared-account drift.
+                  Signing in on a new browser or phone signs out earlier sessions immediately.
                 </p>
               </div>
 
@@ -1274,11 +1525,22 @@ async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoSte
                 </span>
                 <select name="minPasswordLength" defaultValue={s.security.minPasswordLength} className="field-input md:w-full">
                   <option value={10}>10 characters (standard)</option>
-                  <option value={12}>12 characters (strong — recommended)</option>
+                  <option value={12}>12 characters (recommended)</option>
                   <option value={14}>14 characters (strict)</option>
                   <option value={16}>16 characters (maximum)</option>
                 </select>
-                <span className={hint}>Enforced on new users, password changes, and admin resets. Existing passwords keep working until changed.</span>
+                <span className={hint}>Enforced on new users, changes &amp; resets.</span>
+              </label>
+
+              <label className={label}>
+                Password rotation reminder
+                <select name="passwordMaxAgeDays" defaultValue={s.security.passwordMaxAgeDays} className="field-input md:w-full">
+                  <option value={0}>Off (no expiry reminder)</option>
+                  <option value={90}>Every 90 days (high security)</option>
+                  <option value={180}>Every 180 days (recommended)</option>
+                  <option value={365}>Every 1 year</option>
+                </select>
+                <span className={hint}>Displays a rotation reminder banner once passwords exceed this age.</span>
               </label>
             </div>
           </ActionForm>
@@ -1286,6 +1548,44 @@ async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoSte
 
         <IdlePanel s={s} />
         <HoursPanel s={s} />
+
+        {/* Network IP Allowlist Fence for Viewers */}
+        <Panel
+          title="Network IP allowlist (viewer fence)"
+          aside={
+            <Tag tone={s.security.ipAllowlistEnabled ? "green" : "grey"}>
+              {s.security.ipAllowlistEnabled ? `On · ${s.security.allowedIps.length} rule${s.security.allowedIps.length === 1 ? "" : "s"}` : "Off"}
+            </Tag>
+          }
+        >
+          <ActionForm action={saveIpAllowlistAction} submit="Save network fence" className="flex flex-col gap-4 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rule bg-canvas/70 px-3.5 py-2.5 text-xs">
+              <span className="inline-flex items-center gap-1.5 text-ink-2">
+                <Globe size={14} className="text-brand-strong" aria-hidden />
+                Your detected connection IP: <code className="rounded bg-surface px-1.5 py-0.5 font-mono font-semibold text-ink">{myIp}</code>
+              </span>
+              <span className="text-ink-3">Administrators always bypass this fence</span>
+            </div>
+
+            <Check name="ipAllowlistEnabled" value="on" defaultChecked={s.security.ipAllowlistEnabled}>
+              <span className="font-semibold text-ink">Allow viewer accounts only from the IP addresses or LAN prefixes below</span>
+            </Check>
+
+            <label className={label}>
+              Approved shop IP addresses or prefixes (one per line or comma-separated)
+              <textarea
+                name="allowedIps"
+                rows={3}
+                defaultValue={s.security.allowedIps.join("\n")}
+                placeholder={"127.0.0.1\n192.168.1.\n203.94.10.25"}
+                className="field-input h-auto py-2 font-mono text-xs md:w-full"
+              />
+              <span className={hint}>
+                End a prefix with a dot (e.g. <code className="font-mono">192.168.1.</code>) to allow the entire shop LAN subnet. Set <code className="font-mono">TRUST_PROXY=true</code> behind Cloudflare Tunnel for real public IPs.
+              </span>
+            </label>
+          </ActionForm>
+        </Panel>
 
         <Panel
           title="Emergency controls & login lockouts"
@@ -1447,6 +1747,35 @@ async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoSte
             Passwords and two-step for each person are managed on <Link href="/admin/users" className="text-brand-strong hover:underline">Users &amp; access</Link>.
           </p>
         </Panel>
+
+        {/* Recent Security Events Mini-Feed */}
+        <Panel
+          title="Recent security events"
+          aside={
+            <Link href="/admin/activity" className="text-xs font-semibold text-brand-strong hover:underline">
+              Full log →
+            </Link>
+          }
+        >
+          {securityEvents.length > 0 ? (
+            <ul className="divide-y divide-rule">
+              {securityEvents.map((ev, idx) => (
+                <li key={`${ev.at}-${idx}`} className="px-4 py-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-ink">{ev.action}</span>
+                    <span className="tnum shrink-0 text-[0.68rem] text-ink-3">{appTime(ev.at)}</span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[0.72rem] text-ink-3">
+                    @{ev.username}
+                    {ev.detail ? ` · ${ev.detail}` : ""}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-4 py-4 text-xs text-ink-3">No recent security alerts logged.</p>
+          )}
+        </Panel>
       </div>
     </div>
   );
@@ -1457,7 +1786,7 @@ async function AiTab({ s }: { s: Settings }) {
   const latest = await readInsights();
   const LANGS = { en: "English", si: "Sinhala", ta: "Tamil" } as const;
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="flex min-w-0 flex-col gap-5">
         <Panel title="BusyPos insights">
           <ActionForm action={saveAiAction} submit="Save AI settings" className="flex flex-col gap-4 p-4">
@@ -1475,7 +1804,7 @@ async function AiTab({ s }: { s: Settings }) {
                 Off (recommended): customers are sent as codes like CUST_01 and their names are put back only on this screen, so names never leave this computer.
               </p>
             </div>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-3">
               <label className={label}>
                 Model
                 <select name="model" defaultValue={s.ai.model} className="field-input md:w-full">
@@ -1567,8 +1896,122 @@ async function AiTab({ s }: { s: Settings }) {
 async function MaintenanceTab({ s, hidden }: { s: Settings; hidden: boolean }) {
   const stats = await activityStats();
   const cache = queryCacheStats();
+  const mode = s.maintenance.mode;
   return (
-    <div className="grid gap-5 lg:grid-cols-2">
+    <div className="flex flex-col gap-5">
+      {/* Whole-System Maintenance Mode Command Panel */}
+      <Panel
+        title="System maintenance mode"
+        aside={
+          <Tag tone={mode.enabled ? "red" : "green"}>
+            {mode.enabled ? "Active · Viewers blocked" : "Off · System live"}
+          </Tag>
+        }
+      >
+        {/* Live status banner & instant 1-click toggle */}
+        <div
+          className={`flex flex-col gap-3 border-b border-rule px-4 py-4 sm:flex-row sm:items-center sm:justify-between ${
+            mode.enabled ? "bg-danger-soft/45" : "bg-brand-soft/35"
+          }`}
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <span
+              className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl ${
+                mode.enabled ? "bg-danger text-white" : "bg-brand text-white"
+              }`}
+            >
+              <Wrench size={17} aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <div className="font-display text-sm font-bold text-ink">
+                {mode.enabled ? "Maintenance mode is currently ON" : "System is online for all users"}
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed text-ink-2">
+                {mode.enabled
+                  ? `Viewers and non-admin API calls are redirected to the maintenance screen.${
+                      mode.enabledAt ? ` Started ${appTime(mode.enabledAt)}${mode.enabledBy ? ` by ${mode.enabledBy}` : ""}.` : ""
+                    }`
+                  : "Turn this on during BUSY restores, stock counts, or upgrades to temporarily pause viewer access without stopping the server."}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Link
+              href="/maintenance?preview=1"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-rule bg-surface px-3 text-xs font-semibold text-ink-2 transition-colors hover:border-brand hover:text-brand-strong md:h-9"
+            >
+              <Eye size={14} aria-hidden />
+              Preview screen
+            </Link>
+            <div className="[&_div]:mt-0">
+              <ActionForm
+                action={toggleMaintenanceModeAction}
+                submit={mode.enabled ? "Turn OFF & resume live" : "Turn ON maintenance mode"}
+                tone={mode.enabled ? "primary" : "danger"}
+                confirm={
+                  mode.enabled
+                    ? undefined
+                    : "Turn ON whole-system maintenance mode? All viewer accounts and non-admin API traffic will immediately see the maintenance screen. Administrators keep full access."
+                }
+              >
+                <input type="hidden" name="next" value={mode.enabled ? "off" : "on"} />
+              </ActionForm>
+            </div>
+          </div>
+        </div>
+
+        {/* Custom title, message & expected return time */}
+        <ActionForm action={saveMaintenanceModeAction} submit="Save maintenance settings" className="grid gap-4 p-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Check name="enabled" value="on" defaultChecked={mode.enabled}>
+              <span className="font-semibold text-ink">Enable whole-system maintenance mode</span>
+            </Check>
+            <p className="ml-7 mt-0.5 text-xs text-ink-3">
+              Administrators always keep full access to sign in, manage settings, restore backups, and turn maintenance mode back off — you cannot lock yourself out.
+            </p>
+          </div>
+
+          <label className={label}>
+            Maintenance screen headline
+            <input
+              name="title"
+              defaultValue={mode.title}
+              maxLength={100}
+              required
+              placeholder="Scheduled System Maintenance"
+              className="field-input md:w-full"
+            />
+          </label>
+
+          <label className={label}>
+            Expected back (optional)
+            <input
+              name="expectedBack"
+              defaultValue={mode.expectedBack}
+              maxLength={80}
+              placeholder="e.g. Today at 10:30 PM or Within 15 minutes"
+              className="field-input md:w-full"
+            />
+            <span className={hint}>Shown as a badge on the maintenance screen. Leave empty if unknown.</span>
+          </label>
+
+          <label className={`${label} sm:col-span-2`}>
+            Message shown to staff &amp; visitors
+            <textarea
+              name="message"
+              rows={3}
+              maxLength={400}
+              required
+              defaultValue={mode.message}
+              placeholder="MKC Trade Center POS System is currently undergoing scheduled maintenance. Please check back shortly."
+              className="field-input h-auto py-2 md:w-full"
+            />
+          </label>
+        </ActionForm>
+      </Panel>
+
+      <div className="grid gap-5 xl:grid-cols-2">
       <Panel title="Activity log">
         <dl className="grid grid-cols-2 gap-px bg-rule sm:grid-cols-3">
           <div className="bg-surface px-3 py-3 sm:px-4">
@@ -1591,7 +2034,7 @@ async function MaintenanceTab({ s, hidden }: { s: Settings; hidden: boolean }) {
           <ActionForm action={saveRetentionAction} submit="Save" className="flex flex-col gap-3">
             <label className={label}>
               Delete old activity automatically
-              <select name="activityKeepDays" defaultValue={s.maintenance.activityKeepDays} className="field-input md:w-56">
+              <select name="activityKeepDays" defaultValue={s.maintenance.activityKeepDays} className="field-input md:w-full md:max-w-56">
                 <option value={0}>Never, keep everything</option>
                 <option value={30}>Older than 30 days</option>
                 <option value={90}>Older than 90 days</option>
@@ -1609,7 +2052,7 @@ async function MaintenanceTab({ s, hidden }: { s: Settings; hidden: boolean }) {
               <ActionForm action={pruneActivityAction} submit="Delete older entries" tone="danger" confirm="Delete the older activity entries? Download the log first if you want to keep a copy.">
                 <label className={label}>
                   Keep the activity of the last
-                  <select name="days" defaultValue="365" className="field-input md:w-56">
+                  <select name="days" defaultValue="365" className="field-input md:w-full md:max-w-56">
                     <option value="30">30 days</option>
                     <option value="90">90 days</option>
                     <option value="180">6 months</option>
@@ -1667,6 +2110,7 @@ async function MaintenanceTab({ s, hidden }: { s: Settings; hidden: boolean }) {
           </div>
         </Panel>
       </div>
+      </div>
     </div>
   );
 }
@@ -1703,7 +2147,7 @@ async function DefaultsTab({ s }: { s: Settings }) {
   }
   const example = (p: DefaultPeriod) => (range ? `${date(periodStart(p, range))} to ${date(range.last)}` : null);
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_20rem]">
       <Panel title="Start screen and dates">
         <ActionForm action={saveDefaultsAction} submit="Save defaults" className="grid gap-5 p-4 md:grid-cols-2">
           <label className={label}>
@@ -1806,6 +2250,20 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
           {/* Live System Posture Pills */}
           <div className="no-print grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <Link href="/admin/settings?tab=maintenance" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
+              {s.maintenance.mode.enabled ? (
+                <span className="dev-beacon text-[#fca5a5]" aria-hidden />
+              ) : (
+                <Wrench size={13} className="shrink-0 text-[#8ad7a9]" aria-hidden />
+              )}
+              <span className="truncate">
+                Maintenance:{" "}
+                <strong className={`font-semibold ${s.maintenance.mode.enabled ? "text-[#fecaca]" : "text-white"}`}>
+                  {s.maintenance.mode.enabled ? "ON" : "Off"}
+                </strong>
+              </span>
+            </Link>
+
             <Link href="/admin/settings?tab=alerts" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
               {s.liveSales.enabled ? (
                 <span className="dev-beacon text-[#7fe0a5]" aria-hidden />
@@ -1861,12 +2319,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </div>
       </header>
 
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[16.5rem_minmax(0,1fr)]">
+      <div className="grid min-w-0 gap-5 xl:grid-cols-[15.5rem_minmax(0,1fr)]">
         <SettingsTabNav
           tabs={TABS.map(({ key, label: tabLabel, note }) => ({ key, label: tabLabel, note }))}
           activeKey={tab}
           liveSalesEnabled={s.liveSales.enabled}
           activeNotices={activeNotices}
+          maintenanceModeEnabled={s.maintenance.mode.enabled}
         />
 
         <section aria-label={current.label} data-admin-reveal className="min-w-0">

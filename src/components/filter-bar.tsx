@@ -33,10 +33,10 @@ export function FilterBar({
         {primary && <div className="min-w-0 md:min-w-64 md:flex-1">{primary}</div>}
 
         {hasSecondary && (
-          <div className={`${open ? "flex" : "hidden"} flex-col gap-3 md:flex md:flex-row md:flex-wrap md:items-end`}>{children}</div>
+          <div className={`${open ? "flex" : "hidden"} min-w-0 flex-col gap-3 md:flex md:flex-row md:flex-wrap md:items-end`}>{children}</div>
         )}
 
-        <div className="flex items-center gap-2 md:items-end">
+        <div className="flex flex-wrap items-center gap-2 md:flex-nowrap md:items-end">
           {hasSecondary && (
             <button
               type="button"
@@ -57,7 +57,10 @@ export function FilterBar({
           >
             Apply
           </button>
-          <Link href={resetHref} className="hidden h-9 px-2 text-[0.8125rem] leading-9 text-ink-3 hover:text-ink md:inline">
+          <Link
+            href={resetHref}
+            className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-rule bg-surface px-3 text-sm font-medium text-ink-2 hover:border-ink-3/50 hover:text-ink md:h-9 md:border-0 md:bg-transparent md:px-2 md:text-[0.8125rem] md:font-normal md:text-ink-3 md:hover:text-ink"
+          >
             Reset
           </Link>
         </div>

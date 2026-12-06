@@ -10,10 +10,10 @@ import {
   CalendarRange,
   ChartNoAxesCombined,
   Crown,
-  Ellipsis,
   FileStack,
   KeyRound,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
   MonitorSmartphone,
   Package,
@@ -571,8 +571,8 @@ export function HeaderSearch({
 }) {
   const pathname = usePathname();
   return (
-    <header className="brand-nav-shell sticky top-0 z-20 hidden h-14 items-center gap-3 overflow-hidden border-b border-rule bg-canvas/90 px-8 backdrop-blur lg:flex">
-      <form action="/search" method="get" role="search" className="relative w-full max-w-md">
+    <header className="brand-nav-shell sticky top-0 z-20 hidden h-14 items-center gap-2 overflow-hidden border-b border-rule bg-canvas/90 px-4 backdrop-blur lg:flex xl:gap-3 xl:px-6 2xl:px-8">
+      <form action="/search" method="get" role="search" className="relative min-w-[10rem] max-w-md flex-1">
         <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
         <input
           key={pathname}
@@ -584,43 +584,75 @@ export function HeaderSearch({
         />
       </form>
       {canQuickLookup && <QuickLookupTrigger variant="header" />}
-      <span className="ml-auto" />
-      {years && <YearSwitcher years={years.years} currentLabel={years.currentLabel} selected={years.selected} />}
-      <ThemeToggle variant="pill" />
-      <PrivacyButton initial={privacy} variant="header" />
-      <span className="whitespace-nowrap rounded-full bg-sunken px-3 py-1 text-xs text-ink-2" title="Date of the latest voucher in the BUSY database">
-        {dataTo ? `BUSY data to ${dataTo}` : "BUSY data unavailable"}
-      </span>
-      {copiedAt && (
-        <span className="whitespace-nowrap rounded-full bg-coconut-soft px-3 py-1 text-xs font-medium text-coconut-ink" title={`The screens read the MySQL copy of BUSY made ${copiedAt}. Bills posted in BUSY since then show after the next copy.`}>
-          MySQL copy, {copiedAt}
+      <div className="ml-auto flex shrink-0 items-center gap-2 xl:gap-2.5">
+        {years && <YearSwitcher years={years.years} currentLabel={years.currentLabel} selected={years.selected} />}
+        <ThemeToggle variant="pill" />
+        <PrivacyButton initial={privacy} variant="header" />
+        <span className="hidden whitespace-nowrap rounded-full bg-sunken px-3 py-1 text-xs text-ink-2 xl:inline-flex" title="Date of the latest voucher in the BUSY database">
+          {dataTo ? `BUSY data to ${dataTo}` : "BUSY data unavailable"}
         </span>
-      )}
+        {copiedAt && (
+          <span className="hidden whitespace-nowrap rounded-full bg-coconut-soft px-3 py-1 text-xs font-medium text-coconut-ink 2xl:inline-flex" title={`The screens read the MySQL copy of BUSY made ${copiedAt}. Bills posted in BUSY since then show after the next copy.`}>
+            MySQL copy, {copiedAt}
+          </span>
+        )}
+      </div>
     </header>
   );
 }
 
 /* ---------- phone chrome (below lg) ---------- */
 
-export function MobileTopBar({ brand, privacy, canQuickLookup = false }: { brand: ShellBrand; privacy: boolean; canQuickLookup?: boolean }) {
+export function MobileTopBar({
+  brand,
+  dataTo,
+  privacy,
+  canQuickLookup = false,
+}: {
+  brand: ShellBrand;
+  dataTo?: string | null;
+  privacy: boolean;
+  canQuickLookup?: boolean;
+}) {
   const isDesktop = useIsDesktop();
   return (
-    <div className="brand-nav-shell sticky top-0 z-30 overflow-hidden bg-slate text-white lg:hidden" style={{ paddingTop: "env(safe-area-inset-top)" }}>
-      <div className="flex h-14 items-center justify-between pl-3 pr-1">
-        <Link href="/dashboard" className="flex items-center gap-2.5 font-display text-lg font-bold tracking-tight">
-          <BrandMark logo={brand.logo} size={34} rounded="rounded-lg" svgId={!isDesktop ? "nav-brand-svg" : undefined} navTarget />
-          {brand.company}
+    <header
+      className="brand-nav-shell sticky top-0 z-30 overflow-hidden border-b border-white/10 bg-gradient-to-b from-slate to-[#152226] text-white shadow-[0_6px_22px_-10px_rgba(0,0,0,0.5)] dark:from-[#0c171a] dark:to-[#0f1d21] lg:hidden"
+      style={{ paddingTop: "env(safe-area-inset-top)" }}
+    >
+      {/* Subtle emerald top edge sheen */}
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#6be2a3]/45 to-transparent" />
+      <div className="flex h-14 items-center justify-between gap-2 pl-3 pr-2.5">
+        <Link href="/dashboard" className="group flex min-w-0 flex-1 items-center gap-2.5 active:opacity-85">
+          <BrandMark logo={brand.logo} size={34} rounded="rounded-xl" svgId={!isDesktop ? "nav-brand-svg" : undefined} navTarget />
+          <span className="min-w-0">
+            <span className="block truncate font-display text-[0.98rem] font-bold leading-tight tracking-tight text-white">{brand.company}</span>
+            <span className="mt-0.5 flex items-center gap-1.5 text-[0.66rem] leading-none text-white/60">
+              {dataTo ? (
+                <>
+                  <span className="size-1.5 shrink-0 rounded-full bg-[#6be2a3]" aria-hidden />
+                  <span className="truncate">Data to {dataTo}</span>
+                </>
+              ) : (
+                <span className="truncate">{brand.system || "Back Office"}</span>
+              )}
+            </span>
+          </span>
         </Link>
-        <span className="flex items-center">
+        <div className="flex shrink-0 items-center gap-1.5">
           {canQuickLookup && <QuickLookupTrigger variant="mobile" />}
           <ThemeToggle variant="compact" />
           <PrivacyButton initial={privacy} variant="phone" />
-          <Link href="/search" aria-label="Search customers, products and bills" className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10">
-            <Search size={20} />
+          <Link
+            href="/search"
+            aria-label="Search customers, products and bills"
+            className="grid h-10 w-10 place-items-center rounded-xl border border-white/12 bg-white/[0.08] text-white/90 transition-all hover:bg-white/15 active:scale-95"
+          >
+            <Search size={18} strokeWidth={2} aria-hidden />
           </Link>
-        </span>
+        </div>
       </div>
-    </div>
+    </header>
   );
 }
 
@@ -631,16 +663,52 @@ function TabLink({ t, active }: { t: NavItem; active: boolean }) {
     <Link
       href={t.href}
       aria-current={active ? "page" : undefined}
-      className={`relative flex h-16 flex-col items-center justify-center gap-1 text-xs ${active ? "font-semibold text-brand-strong" : "text-ink-3"}`}
+      className="group relative flex min-h-[3.625rem] min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-0.5 py-1.5 transition-transform duration-150 active:scale-95"
     >
-      {active && <span aria-hidden className="absolute inset-x-5 top-0 h-0.5 rounded-b bg-coconut" />}
-      <LottieIcon name={t.icon} size={22} play={play} strokeWidth={active ? 2.25 : 1.75} fallback={<Icon size={22} strokeWidth={active ? 2.25 : 1.75} />} />
-      {t.short ?? t.label}
+      <span
+        className={`relative grid h-7 w-12 place-items-center rounded-full transition-all duration-200 ${
+          active
+            ? "bg-brand-soft text-brand-strong shadow-[0_2px_10px_-2px_rgba(31,107,71,0.35)] ring-1 ring-brand/20 dark:bg-[#1f734a]/30 dark:text-[#6be2a3] dark:ring-[#6be2a3]/25"
+            : "text-ink-3 group-hover:bg-sunken/80 group-hover:text-ink-2"
+        }`}
+      >
+        <LottieIcon
+          name={t.icon}
+          size={20}
+          play={play}
+          strokeWidth={active ? 2.25 : 1.75}
+          fallback={<Icon size={20} strokeWidth={active ? 2.25 : 1.75} />}
+        />
+      </span>
+      <span
+        className={`max-w-full truncate text-[0.66rem] leading-none tracking-[-0.01em] transition-colors ${
+          active ? "font-semibold text-brand-strong dark:text-[#6be2a3]" : "font-medium text-ink-3"
+        }`}
+      >
+        {t.short ?? t.label}
+      </span>
+      {active && <span aria-hidden className="absolute bottom-1 h-0.5 w-4 rounded-full bg-coconut" />}
     </Link>
   );
 }
 
-export function BottomTabs({ tabs, groups, user, appName }: { tabs: NavItem[]; groups: NavGroup[]; user: ShellUser; appName?: string }) {
+export function BottomTabs({
+  tabs,
+  groups,
+  user,
+  appName,
+  dataTo,
+  copiedAt,
+  years,
+}: {
+  tabs: NavItem[];
+  groups: NavGroup[];
+  user: ShellUser;
+  appName?: string;
+  dataTo?: string | null;
+  copiedAt?: string | null;
+  years?: { years: { database: string; label: string }[]; currentLabel: string; selected: string | null } | null;
+}) {
   const isActive = useActive();
   const pathname = usePathname();
   // The sheet remembers which page it was opened on, so navigating anywhere closes it.
@@ -648,105 +716,239 @@ export function BottomTabs({ tabs, groups, user, appName }: { tabs: NavItem[]; g
   const open = openOn === pathname;
   const setOpen = (v: boolean) => setOpenOn(v ? pathname : null);
 
-  // Keep the page behind the sheet from scrolling.
+  // Keep the page behind the sheet from scrolling, and allow Escape to close cleanly.
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
+    if (!open) return () => { document.body.style.overflow = ""; };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenOn(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
 
-  const moreActive = !tabs.some((t) => isActive(t.href)) && pathname !== "/search";
+  const moreActive = open || (!tabs.some((t) => isActive(t.href)) && pathname !== "/search");
+  const pendingBadges = groups.reduce((sum, g) => sum + g.items.reduce((s, item) => s + (item.badge ?? 0), 0), 0);
 
   return (
     <>
-      <nav aria-label="Main" className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-surface/95 backdrop-blur lg:hidden">
-        <div className="grid" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
+      {/* Floating frosted-glass mobile dock */}
+      <nav
+        aria-label="Main"
+        className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden"
+      >
+        <div
+          className="pointer-events-auto mx-auto grid max-w-lg items-center rounded-[1.35rem] border border-rule/90 bg-surface/92 px-1 py-1 shadow-[0_12px_32px_-8px_rgba(23,32,27,0.22),0_2px_6px_-1px_rgba(23,32,27,0.08)] backdrop-blur-xl dark:border-white/12 dark:bg-[#0e1b1f]/92 dark:shadow-[0_16px_40px_-8px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)]"
+          style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}
+        >
           {tabs.map((t) => (
             <TabLink key={t.href} t={t} active={isActive(t.href)} />
           ))}
           <button
             type="button"
-            onClick={() => setOpen(true)}
+            onClick={() => setOpen(!open)}
             aria-haspopup="dialog"
             aria-expanded={open}
-            className={`relative flex h-16 flex-col items-center justify-center gap-1 text-xs ${moreActive ? "font-semibold text-brand-strong" : "text-ink-3"}`}
+            className="group relative flex min-h-[3.625rem] min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-0.5 py-1.5 transition-transform duration-150 active:scale-95"
           >
-            {moreActive && <span aria-hidden className="absolute inset-x-5 top-0 h-0.5 rounded-b bg-coconut" />}
-            <LottieIcon name="more" size={22} play={open} fallback={<Ellipsis size={22} />} />
-            More
+            <span
+              className={`relative grid h-7 w-12 place-items-center rounded-full transition-all duration-200 ${
+                moreActive
+                  ? "bg-brand-soft text-brand-strong shadow-[0_2px_10px_-2px_rgba(31,107,71,0.35)] ring-1 ring-brand/20 dark:bg-[#1f734a]/30 dark:text-[#6be2a3] dark:ring-[#6be2a3]/25"
+                  : "text-ink-3 group-hover:bg-sunken/80 group-hover:text-ink-2"
+              }`}
+            >
+              <LayoutGrid size={19} strokeWidth={moreActive ? 2.25 : 1.75} aria-hidden />
+              {pendingBadges > 0 && (
+                <span
+                  aria-label={`${pendingBadges} pending`}
+                  className="tnum absolute -right-0.5 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-coconut px-1 text-[0.6rem] font-bold leading-none text-white ring-2 ring-surface dark:ring-[#0e1b1f]"
+                >
+                  {pendingBadges > 9 ? "9+" : pendingBadges}
+                </span>
+              )}
+            </span>
+            <span
+              className={`max-w-full truncate text-[0.66rem] leading-none tracking-[-0.01em] transition-colors ${
+                moreActive ? "font-semibold text-brand-strong dark:text-[#6be2a3]" : "font-medium text-ink-3"
+              }`}
+            >
+              More
+            </span>
+            {moreActive && <span aria-hidden className="absolute bottom-1 h-0.5 w-4 rounded-full bg-coconut" />}
           </button>
         </div>
       </nav>
 
+      {/* Redesigned Mobile App Launcher Drawer */}
       {open && (
-        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="All screens">
-          <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="absolute inset-0 bg-slate/50" />
-          <div className="sheet-scroll sheet-up safe-bottom absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-surface shadow-[0_-8px_30px_rgba(23,32,27,0.18)]">
-            <div className="sticky top-0 flex items-center justify-between border-b border-rule bg-surface px-4 py-3">
-              <div className="flex items-center gap-3">
-                <span className="grid h-10 w-10 place-items-center rounded-full bg-brand text-sm font-bold text-white">{initials(user.displayName)}</span>
-                <div>
-                  <div className="font-semibold">{user.displayName}</div>
-                  <div className="text-xs text-ink-3">
-                    {user.username},{" "}
-                    {isSuperAdmin(user)
-                      ? "super administrator"
-                      : user.role === "admin"
-                        ? "administrator"
-                        : "viewer"}
-                    {user.twoFactor ? ", two-step on" : ""}
+        <div className="no-print fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="All screens">
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => setOpen(false)}
+            className="sheet-fade absolute inset-0 bg-slate/60 backdrop-blur-[3px]"
+          />
+          <div className="sheet-scroll sheet-up safe-bottom absolute inset-x-0 bottom-0 max-h-[88dvh] overflow-y-auto rounded-t-[1.75rem] border-t border-rule/80 bg-surface shadow-[0_-16px_48px_rgba(10,20,18,0.36)] dark:border-white/10 dark:bg-[#101d20]">
+            {/* Sticky Sheet Header with Grabber + Profile + Quick Search */}
+            <div className="sticky top-0 z-10 border-b border-rule/85 bg-surface/95 px-4 pb-3 pt-2.5 backdrop-blur-md dark:bg-[#101d20]/95">
+              <div aria-hidden className="mx-auto mb-3 h-1 w-10 rounded-full bg-ink-3/25" />
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand font-display text-sm font-bold text-white shadow-xs ring-2 ring-brand-soft">
+                    {initials(user.displayName)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-display text-[0.95rem] font-bold leading-tight text-ink">{user.displayName}</div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[0.72rem] text-ink-3">
+                      <span className="truncate font-mono">@{user.username}</span>
+                      <span aria-hidden className="opacity-45">·</span>
+                      {isSuperAdmin(user) ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-coconut-ink">
+                          <Crown size={11} aria-hidden />
+                          Super Admin
+                        </span>
+                      ) : (
+                        <span className="font-medium text-ink-2">{user.role === "admin" ? "Administrator" : "Viewer"}</span>
+                      )}
+                      {user.twoFactor && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-brand-soft px-1.5 py-0.25 text-[0.65rem] font-semibold text-brand-strong">
+                          <ShieldCheck size={10} aria-hidden />
+                          2-step
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="Close menu"
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-rule bg-canvas text-ink-2 transition-colors hover:border-brand/40 hover:text-ink active:scale-95"
+                >
+                  <X size={18} aria-hidden />
+                </button>
               </div>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="grid h-11 w-11 place-items-center rounded-full hover:bg-sunken">
-                <X size={20} />
-              </button>
+
+              {/* Quick search shortcut + live data / FY status row */}
+              <div className="mt-3 flex flex-col gap-2">
+                <Link
+                  href="/search"
+                  className="flex h-10 items-center gap-2.5 rounded-xl border border-rule bg-canvas px-3 text-xs font-medium text-ink-3 transition-colors hover:border-brand/50 hover:text-ink"
+                >
+                  <Search size={15} className="shrink-0 text-ink-3" aria-hidden />
+                  <span className="truncate">Find a customer, product or bill number…</span>
+                </Link>
+
+                {(dataTo || copiedAt || years) && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {years && <YearSwitcher years={years.years} currentLabel={years.currentLabel} selected={years.selected} />}
+                    {dataTo && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-rule bg-sunken/70 px-2.5 py-1 text-[0.7rem] font-medium text-ink-2">
+                        <span className="size-1.5 rounded-full bg-brand" aria-hidden />
+                        BUSY data to {dataTo}
+                      </span>
+                    )}
+                    {copiedAt && (
+                      <span className="inline-flex items-center rounded-full bg-coconut-soft px-2.5 py-1 text-[0.7rem] font-medium text-coconut-ink">
+                        MySQL copy, {copiedAt}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
-            {groups.map((g) => (
-              <div key={g.label} className="px-2 pt-3">
-                <div className="px-3 pb-1 text-xs text-ink-3">{g.label}</div>
-                <ul>
-                  {g.items.map((item) => {
-                    const Icon = ICONS[item.icon];
-                    const active = isActive(item.href);
-                    return (
-                      <li key={item.href}>
-                        <Link
-                          href={item.href}
-                          aria-current={active ? "page" : undefined}
-                          className={`flex min-h-12 items-center gap-3 rounded-lg px-3 ${active ? "bg-brand-soft font-semibold text-brand-strong" : "text-ink hover:bg-sunken"}`}
-                        >
-                          <LottieIcon name={item.icon} size={20} autoplay strokeWidth={1.75} className={active ? "" : "text-ink-3"} fallback={<Icon size={20} strokeWidth={1.75} />} />
-                          {item.label}
-                          {item.badge ? <span className="tnum ml-auto grid h-6 min-w-6 place-items-center rounded-full bg-coconut px-1.5 text-xs font-bold text-white">{item.badge}</span> : null}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
+
+            {/* 2-Column Tactile Module Tile Grid */}
+            <div className="space-y-4 px-4 py-4">
+              {groups.map((g) => (
+                <section key={g.label} aria-label={g.label}>
+                  <div className="mb-2 flex items-center justify-between px-0.5">
+                    <h2 className="text-[0.6875rem] font-semibold uppercase tracking-[0.09em] text-ink-3">{g.label}</h2>
+                    <span className="tnum text-[0.68rem] text-ink-3/70">{g.items.length}</span>
+                  </div>
+                  <ul className="grid grid-cols-2 gap-2">
+                    {g.items.map((item) => {
+                      const Icon = ICONS[item.icon];
+                      const active = isActive(item.href);
+                      return (
+                        <li key={item.href}>
+                          <Link
+                            href={item.href}
+                            aria-current={active ? "page" : undefined}
+                            className={`group relative flex min-h-[3.35rem] items-center gap-2.5 rounded-2xl border p-2.5 transition-all active:scale-[0.98] ${
+                              active
+                                ? "border-brand/35 bg-brand-soft/70 text-brand-strong shadow-2xs dark:border-[#6be2a3]/30 dark:bg-brand/20 dark:text-[#6be2a3]"
+                                : "border-rule/80 bg-canvas/65 text-ink hover:border-brand/35 hover:bg-surface dark:bg-white/[0.03] dark:hover:bg-white/[0.06]"
+                            }`}
+                          >
+                            <span
+                              className={`grid size-9 shrink-0 place-items-center rounded-xl transition-colors ${
+                                active
+                                  ? "bg-brand text-white shadow-xs"
+                                  : "bg-surface text-ink-2 shadow-2xs ring-1 ring-rule/70 group-hover:text-brand-strong dark:bg-white/[0.06] dark:ring-white/10"
+                              }`}
+                            >
+                              <LottieIcon
+                                name={item.icon}
+                                size={18}
+                                autoplay
+                                strokeWidth={active ? 2.1 : 1.75}
+                                fallback={<Icon size={18} strokeWidth={active ? 2.1 : 1.75} />}
+                              />
+                            </span>
+                            <span className="min-w-0 flex-1 text-[0.78rem] font-semibold leading-tight">
+                              <span className="line-clamp-2">{item.label}</span>
+                            </span>
+                            {item.badge ? (
+                              <span className="tnum absolute right-2 top-2 grid h-5 min-w-5 place-items-center rounded-full bg-coconut px-1 text-[0.65rem] font-bold text-white shadow-xs">
+                                {item.badge}
+                              </span>
+                            ) : null}
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </div>
+
+            {/* Install App Card (Admins) */}
             {groups.some((g) => g.label === "Administration") && (
-              <div className="mt-3 border-t border-rule px-4 pt-3">
+              <div className="border-t border-rule/80 px-4 py-3">
                 <InstallAppButton variant="sheet" appName={appName} />
               </div>
             )}
-            <div className="mt-3 border-t border-rule px-4 py-3">
-              <div className="mb-2 text-xs font-medium text-ink-3">Appearance</div>
-              <ThemeToggle variant="labeled" />
-            </div>
-            <div className="border-t border-rule px-2 py-2">
-              <Link href="/account" className="flex min-h-12 items-center gap-3 rounded-lg px-3 hover:bg-sunken">
-                <KeyRound size={20} strokeWidth={1.75} className="text-ink-3" />
-                Account &amp; security
-              </Link>
-              <form action={logoutAction}>
-                <button type="submit" className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-danger hover:bg-danger-soft">
-                  <LogOut size={20} strokeWidth={1.75} />
-                  Sign out
-                </button>
-              </form>
+
+            {/* Theme + Account & Sign Out Footer */}
+            <div className="space-y-3 border-t border-rule/80 bg-canvas/55 px-4 py-3.5 dark:bg-black/20">
+              <div>
+                <div className="mb-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.09em] text-ink-3">Appearance</div>
+                <ThemeToggle variant="labeled" />
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <Link
+                  href="/account"
+                  className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rule bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:border-brand/50 hover:text-brand-strong active:scale-[0.98]"
+                >
+                  <KeyRound size={15} strokeWidth={2} className="shrink-0 text-ink-3" aria-hidden />
+                  <span className="truncate">My account</span>
+                </Link>
+                <form action={logoutAction} className="contents">
+                  <button
+                    type="submit"
+                    className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-danger/25 bg-danger-soft/65 px-3 text-xs font-semibold text-danger transition-colors hover:bg-danger-soft active:scale-[0.98]"
+                  >
+                    <LogOut size={15} strokeWidth={2} className="shrink-0" aria-hidden />
+                    <span className="truncate">Sign out</span>
+                  </button>
+                </form>
+              </div>
             </div>
           </div>
         </div>

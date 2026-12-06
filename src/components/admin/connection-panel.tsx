@@ -300,14 +300,14 @@ export function ConnectionPanel({ current, drivers, thisPc }: { current: PublicC
           </div>
 
           {/* 2. Sign-in & 3. Database side-by-side on wide screens */}
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid gap-4 xl:grid-cols-2">
             <div className="sys-step-box flex flex-col gap-3">
               <div className="flex items-center gap-2.5">
                 <span data-public className="tnum grid size-6 shrink-0 place-items-center rounded-md bg-slate text-[0.7rem] font-bold text-white">02</span>
                 <h3 className="font-display text-sm font-semibold text-ink">Sign in</h3>
               </div>
 
-              <div className="inline-flex w-fit rounded-xl border border-rule bg-surface p-1" role="radiogroup" aria-label="Authentication">
+              <div className="grid w-full grid-cols-2 rounded-xl border border-rule bg-surface p-1 sm:inline-flex sm:w-fit" role="radiogroup" aria-label="Authentication">
                 {(["windows", "sql"] as const).map((a) => (
                   <button
                     key={a}
@@ -315,7 +315,7 @@ export function ConnectionPanel({ current, drivers, thisPc }: { current: PublicC
                     role="radio"
                     aria-checked={form.auth === a}
                     onClick={() => set("auth", a)}
-                    className={`h-8 rounded-lg px-3 text-xs font-medium transition-all ${form.auth === a ? "bg-slate font-semibold text-white shadow-xs" : "text-ink-2 hover:text-ink"}`}
+                    className={`min-h-9 rounded-lg px-3 py-1.5 text-center text-xs font-medium transition-all ${form.auth === a ? "bg-slate font-semibold text-white shadow-xs" : "text-ink-2 hover:text-ink"}`}
                   >
                     {a === "windows" ? "Windows authentication" : "SQL Server login"}
                   </button>

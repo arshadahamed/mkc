@@ -123,7 +123,7 @@ export function PeriodPicker({
                 {h > 0 && <span data-sensitive className={`w-full rounded-t-[3px] transition-colors ${bar}`} style={{ height: `${h}%` }} />}
               </span>
               <span
-                className={`block border-t pt-1 text-center text-xs leading-none ${
+                className={`block border-t pt-1 text-center text-[0.625rem] leading-none sm:text-xs ${
                   m.inPeriod === "none" ? "border-rule text-ink-3" : "border-brand font-semibold text-brand-strong"
                 }`}
               >
@@ -132,7 +132,7 @@ export function PeriodPicker({
             </>
           );
           return (
-            <li key={m.key}>
+            <li key={m.key} className="min-w-0">
               {m.disabled ? (
                 <span aria-disabled="true" title={`${m.name}: not in this year's data yet`} className="block opacity-40">
                   {body}
@@ -199,7 +199,7 @@ export function PeriodPicker({
                     .filter((p) => p.group === g)
                     .map((p) => {
                       const on = !p.disabled && p.from === range.from && p.to === range.to;
-                      const cls = "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm md:h-7 md:px-3 md:text-xs";
+                      const cls = "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full border px-3.5 text-sm lg:h-7 lg:px-3 lg:text-xs";
                       if (p.disabled)
                         return (
                           <span key={p.key} aria-disabled="true" title="Not in this year's data" className={`${cls} border-dashed border-rule text-ink-3/60`}>

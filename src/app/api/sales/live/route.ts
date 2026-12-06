@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { figuresHidden, requireApiUser } from "@/lib/auth/session";
 import { viewingYear } from "@/lib/fy";
 import { getSettings } from "@/lib/store";
+import { isQuietHoursNow } from "@/lib/auth/ip-fence";
 import { triggerVersionRefresh } from "@/lib/db";
 import { getLatestSaleCode, getNewSalesAfter, type LiveSaleRow } from "@/lib/queries/vouchers";
 
@@ -18,6 +19,7 @@ export interface LiveSaleNotification {
   party: string | null;
   lines: number;
   detectedAt: string;
+  highValue?: boolean;
   preview?: boolean;
 }
 
@@ -68,6 +70,8 @@ export async function GET(request: NextRequest) {
   const rawAfter = request.nextUrl.searchParams.get("after");
   const parsedAfter = rawAfter !== null && /^\d+$/.test(rawAfter) ? Number(rawAfter) : null;
   const isPrivate = figuresHidden(auth.user);
+  const quietNow = cfg.quietHoursEnabled && isQuietHoursNow(cfg.quietFrom, cfg.quietTo);
+  const effectiveSound = cfg.sound && !quietNow;
 
   try {
     if (parsedAfter === null || !Number.isSafeInteger(parsedAfter)) {
@@ -75,7 +79,7 @@ export async function GET(request: NextRequest) {
       return Response.json(
         {
           enabled: true,
-          sound: cfg.sound,
+          sound: effectiveSound,
           intervalSeconds: cfg.intervalSeconds,
           latestCode,
           moreCount: 0,
@@ -90,26 +94,35 @@ export async function GET(request: NextRequest) {
     const now = new Date().toISOString();
     const dealerSet = settings.dealerSeries ? new Set(settings.dealerSeries) : null;
 
-    const items: LiveSaleNotification[] = sales.map((r) => {
-      const isDealer = dealerSet ? r.seriesCode !== null && dealerSet.has(r.seriesCode) : /WHOLE/i.test(r.series ?? "");
-      return {
+    const items: LiveSaleNotification[] = sales
+      .map((r) => {
+        const isDealer = dealerSet ? r.seriesCode !== null && dealerSet.has(r.seriesCode) : /WHOLE/i.test(r.series ?? "");
+        const channel: "dealer" | "counter" = isDealer ? "dealer" : "counter";
+        return { r, channel };
+      })
+      .filter(({ r, channel }) => {
+        if (cfg.channelFilter !== "all" && channel !== cfg.channelFilter) return false;
+        if (cfg.minAmount > 0 && r.amount < cfg.minAmount) return false;
+        return true;
+      })
+      .map(({ r, channel }) => ({
         vchCode: r.vchCode,
         invoiceNo: r.vchNo || `#${r.vchCode}`,
         counterType: cleanCounter(r.series),
-        channel: isDealer ? "dealer" : "counter",
+        channel,
         amount: isPrivate ? null : r.amount,
         hidden: isPrivate,
         payment: isPrivate ? null : paymentLabel(r),
         party: r.party?.trim() || null,
         lines: r.lines,
         detectedAt: now,
-      };
-    });
+        highValue: cfg.highValueThreshold > 0 && r.amount >= cfg.highValueThreshold,
+      }));
 
     return Response.json(
       {
         enabled: true,
-        sound: cfg.sound,
+        sound: effectiveSound,
         intervalSeconds: cfg.intervalSeconds,
         latestCode,
         moreCount,

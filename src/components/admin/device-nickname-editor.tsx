@@ -73,11 +73,12 @@ export function DeviceNicknameEditor({
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const width = Math.min(340, vw - 24);
-    const estHeight = 268;
+    const estHeight = Math.min(360, vh - 24);
     const spaceBelow = vh - rect.bottom;
     const placement: "below" | "above" = spaceBelow < estHeight && rect.top > estHeight ? "above" : "below";
     const left = Math.min(Math.max(12, rect.left), vw - width - 12);
-    const top = placement === "below" ? rect.bottom + 8 : Math.max(12, rect.top - estHeight - 8);
+    const rawTop = placement === "below" ? rect.bottom + 8 : rect.top - estHeight - 8;
+    const top = Math.max(12, Math.min(rawTop, vh - estHeight - 12));
     return { top, left, width, placement };
   };
 
@@ -228,7 +229,7 @@ export function DeviceNicknameEditor({
             role="dialog"
             aria-label="Edit device nickname"
             style={{ position: "fixed", top: coords.top, left: coords.left, width: coords.width }}
-            className="dev-nick-popover z-50"
+            className="dev-nick-popover z-50 max-h-[calc(100dvh-1.5rem)] overflow-y-auto"
           >
             <div className="flex items-center justify-between gap-2 border-b border-rule/80 px-3.5 py-2.5">
               <div className="flex items-center gap-2">

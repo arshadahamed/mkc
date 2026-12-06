@@ -218,14 +218,14 @@ export function PaymentsLedger({
                       <td className="whitespace-nowrap">
                         {r.accountName ? (
                           r.accountCode ? (
-                            <Link href={`/accounts/${r.accountCode}`} className="pmt-channel-chip" data-kind={cashKind}>
-                              {cashKind === "cash" ? <Banknote size={12} aria-hidden /> : <Landmark size={12} aria-hidden />}
-                              <span>{r.accountName}</span>
+                            <Link href={`/accounts/${r.accountCode}`} className="pmt-channel-chip max-w-[13rem]" data-kind={cashKind}>
+                              {cashKind === "cash" ? <Banknote size={12} className="shrink-0" aria-hidden /> : <Landmark size={12} className="shrink-0" aria-hidden />}
+                              <span className="truncate">{r.accountName}</span>
                             </Link>
                           ) : (
-                            <span className="pmt-channel-chip" data-kind={cashKind}>
-                              {cashKind === "cash" ? <Banknote size={12} aria-hidden /> : <Landmark size={12} aria-hidden />}
-                              <span>{r.accountName}</span>
+                            <span className="pmt-channel-chip max-w-[13rem]" data-kind={cashKind}>
+                              {cashKind === "cash" ? <Banknote size={12} className="shrink-0" aria-hidden /> : <Landmark size={12} className="shrink-0" aria-hidden />}
+                              <span className="truncate">{r.accountName}</span>
                             </span>
                           )
                         ) : (
@@ -376,19 +376,19 @@ export function PaymentsLedger({
 
                       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-rule pt-2 text-xs">
                         {r.accountName ? (
-                          <span className="pmt-channel-chip" data-kind={cashKind}>
-                            {cashKind === "cash" ? <Banknote size={11} aria-hidden /> : <Landmark size={11} aria-hidden />}
-                            {r.accountName}
+                          <span className="pmt-channel-chip max-w-full" data-kind={cashKind}>
+                            {cashKind === "cash" ? <Banknote size={11} className="shrink-0" aria-hidden /> : <Landmark size={11} className="shrink-0" aria-hidden />}
+                            <span className="truncate">{r.accountName}</span>
                           </span>
                         ) : (
                           <span className="text-ink-3">—</span>
                         )}
 
-                        <div className="flex min-w-0 items-center gap-1.5">
+                        <div className="flex min-w-0 max-w-full items-center gap-1.5">
                           {r.billRef && (
-                            <span data-public className="pmt-ref-chip">
-                              <FileCheck2 size={10} aria-hidden />
-                              {r.billRef}
+                            <span data-public className="pmt-ref-chip max-w-full">
+                              <FileCheck2 size={10} className="shrink-0" aria-hidden />
+                              <span className="truncate">{r.billRef}</span>
                             </span>
                           )}
                           {r.narration && <span className="max-w-[11rem] truncate text-ink-3">{r.narration}</span>}

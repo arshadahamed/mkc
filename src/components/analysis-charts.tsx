@@ -1,6 +1,6 @@
 "use client";
 
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { SERIES } from "@/lib/chart-colors";
 
 /*
@@ -133,6 +133,14 @@ export function DiscountTrend({ data }: { data: { month: string; dealerPct: numb
   );
 }
 
+/** Shorten discount-band axis labels so all 8 bars stay legible on narrow screens; tooltip still shows the full label. */
+function shortBandLabel(label: string): string {
+  if (label === "None") return "0%";
+  if (label.startsWith("Up to ")) return `≤${label.slice(6)}`;
+  if (label.startsWith("Over ")) return `${label.slice(5)}+`;
+  return label.replace(/%/g, "");
+}
+
 /** Share of the list value sold at each discount size. */
 export function DiscountBands({ data }: { data: { label: string; share: number; lines: number; disc: number }[] }) {
   return (
@@ -140,7 +148,7 @@ export function DiscountBands({ data }: { data: { label: string; share: number; 
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap="22%">
           <CartesianGrid stroke={GRID} vertical={false} />
-          <XAxis dataKey="label" tick={{ fill: INK_3, fontSize: 12 }} tickLine={false} axisLine={{ stroke: GRID }} interval={0} />
+          <XAxis dataKey="label" tickFormatter={shortBandLabel} tick={{ fill: INK_3, fontSize: 11 }} tickLine={false} axisLine={{ stroke: GRID }} interval={0} />
           <YAxis tickFormatter={(v) => `${v}%`} tick={{ fill: INK_3, fontSize: 12 }} tickLine={false} axisLine={false} width={38} />
           <Tooltip
             cursor={{ fill: CURSOR }}
@@ -199,6 +207,64 @@ export function SeasonChart({ data, fyLabel }: { data: { label: string; current:
             <Line type="monotone" dataKey="previous" stroke={CONTEXT} strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 4 }} connectNulls isAnimationActive={false} />
             <Line type="monotone" dataKey="current" stroke={SERIES.counter} strokeWidth={2.5} dot={{ r: 3, fill: SERIES.counter, strokeWidth: 0 }} activeDot={{ r: 5, stroke: SURFACE, strokeWidth: 2 }} isAnimationActive={false} />
           </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}
+
+/** Average net sales by day of the week (Mon–Sun) so staffing and dealer outreach match trading rhythm. */
+export function TradingDayChart({
+  data,
+}: {
+  data: { short: string; label: string; avgSales: number; avgBills: number; days: number; isPeak: boolean; isQuiet: boolean }[];
+}) {
+  return (
+    <div>
+      <div className="mb-2 px-1">
+        <ChartLegend
+          items={[
+            { label: "Peak day", color: SERIES.counter, shape: "bar" },
+            { label: "Typical day", color: "#0a706b", shape: "bar" },
+            { label: "Quietest day", color: SERIES.dealer, shape: "bar" },
+          ]}
+        />
+      </div>
+      <div className="h-56 w-full" role="img" aria-label={`Average daily net sales by weekday: ${data.filter((d) => d.days > 0).map((d) => `${d.short} ${compact.format(d.avgSales)}`).join(", ")}.`}>
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap="24%">
+            <CartesianGrid stroke={GRID} vertical={false} />
+            <XAxis dataKey="short" tick={{ fill: INK_3, fontSize: 12 }} tickLine={false} axisLine={{ stroke: GRID }} />
+            <YAxis tickFormatter={(v) => compact.format(v)} tick={{ fill: INK_3, fontSize: 12 }} tickLine={false} axisLine={false} width={46} />
+            <Tooltip
+              cursor={{ fill: CURSOR }}
+              content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const r = payload[0].payload as (typeof data)[number];
+                return (
+                  <TipBox title={`${r.label}${r.isPeak ? " (Peak day)" : r.isQuiet ? " (Quietest)" : ""}`}>
+                    {r.days > 0 ? (
+                      <>
+                        <Row color={r.isPeak ? SERIES.counter : r.isQuiet ? SERIES.dealer : "#0a706b"} label="avg daily sales" value={full.format(r.avgSales)} />
+                        <Row label="avg bills / day" value={r.avgBills.toFixed(1)} />
+                        <Row label="active trading days" value={String(r.days)} />
+                      </>
+                    ) : (
+                      <div className="text-ink-3">Closed / no sales recorded</div>
+                    )}
+                  </TipBox>
+                );
+              }}
+            />
+            <Bar dataKey="avgSales" radius={[5, 5, 0, 0]} isAnimationActive={false}>
+              {data.map((d) => (
+                <Cell
+                  key={d.short}
+                  fill={d.days === 0 ? GRID : d.isPeak ? SERIES.counter : d.isQuiet ? SERIES.dealer : "#0a706b"}
+                />
+              ))}
+            </Bar>
+          </BarChart>
         </ResponsiveContainer>
       </div>
     </div>

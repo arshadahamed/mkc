@@ -273,11 +273,11 @@ export function PriceTimelineModalTrigger({
               onClick={() => setOpen(false)}
               className="absolute inset-0 bg-slate/60 backdrop-blur-[2px]"
             />
-            <div className="relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-rule bg-surface shadow-2xl">
-              <div className="flex items-start justify-between gap-3 border-b border-rule bg-sunken/40 px-5 py-4">
+            <div className="relative z-10 flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-rule bg-surface shadow-2xl">
+              <div className="flex shrink-0 items-start justify-between gap-3 border-b border-rule bg-sunken/40 px-4 py-3 sm:px-5 sm:py-4">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="truncate font-display text-lg font-bold text-ink">{data?.timeline.item.name ?? name}</h3>
+                    <h3 className="line-clamp-2 font-display text-base font-bold text-ink sm:text-lg">{data?.timeline.item.name ?? name}</h3>
                     {data?.timeline.item.alias && (
                       <span className="rounded bg-sunken px-1.5 py-0.5 text-xs font-medium text-ink-3">
                         Code {data.timeline.item.alias}
@@ -293,9 +293,10 @@ export function PriceTimelineModalTrigger({
                   <Link
                     href={`/items/${code}`}
                     onClick={() => setOpen(false)}
+                    aria-label="Open item page"
                     className="inline-flex h-8 items-center gap-1 rounded-md border border-rule bg-surface px-2.5 text-xs font-medium text-ink-2 hover:border-brand hover:text-brand-strong"
                   >
-                    <span>Item page</span>
+                    <span className="hidden sm:inline">Item page</span>
                     <ExternalLink size={12.5} aria-hidden />
                   </Link>
                   <button
@@ -309,7 +310,7 @@ export function PriceTimelineModalTrigger({
                 </div>
               </div>
 
-              <div className="overflow-y-auto pb-5">
+              <div className="min-h-0 flex-1 overflow-y-auto pb-5">
                 {loading && (
                   <div className="flex items-center justify-center gap-2 py-16 text-sm text-ink-3">
                     <Loader2 size={18} className="animate-spin text-brand" />
@@ -395,7 +396,7 @@ export function PriceTimelineModalTrigger({
                                   return (
                                     <span
                                       key={c.field}
-                                      className={`tnum inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium ${
+                                      className={`tnum inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 rounded-md px-2 py-0.5 font-medium ${
                                         up ? "bg-coconut-soft text-coconut-ink" : "bg-brand-soft text-brand-strong"
                                       }`}
                                     >

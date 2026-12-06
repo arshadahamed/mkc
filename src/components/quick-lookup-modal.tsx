@@ -53,9 +53,9 @@ export function QuickLookupTrigger({
         onClick={() => openQuickLookup(partyCode ? { partyCode } : undefined)}
         aria-label="Quick product prices, cost & customer discounts"
         title="Quick product prices & customer discounts"
-        className="grid h-11 w-11 place-items-center rounded-full text-white/90 transition-colors hover:bg-white/10"
+        className="grid h-10 w-10 place-items-center rounded-xl border border-white/12 bg-white/[0.08] text-white/90 transition-all hover:bg-white/15 active:scale-95"
       >
-        <TagIcon size={19} aria-hidden />
+        <TagIcon size={18} strokeWidth={2} aria-hidden />
       </button>
     );
   }
@@ -78,11 +78,12 @@ export function QuickLookupTrigger({
       type="button"
       onClick={() => openQuickLookup(partyCode ? { partyCode } : undefined)}
       title="Quick product prices, hold-to-reveal cost & customer discounts (Alt+P)"
+      aria-label={label}
       className="qlm-header-btn"
     >
       <TagIcon size={14} className="text-brand-strong dark:text-[#6be2a3]" aria-hidden />
-      <span>{label}</span>
-      <kbd className="hidden rounded border border-rule bg-surface px-1.5 py-0.25 font-mono text-[0.65rem] font-semibold text-ink-3 xl:inline-block">
+      <span className="hidden xl:inline">{label}</span>
+      <kbd className="hidden rounded border border-rule bg-surface px-1.5 py-0.25 font-mono text-[0.65rem] font-semibold text-ink-3 2xl:inline-block">
         Alt+P
       </kbd>
     </button>
@@ -485,7 +486,7 @@ export function QuickLookupModal() {
                     </div>
 
                     {custMenuOpen && (
-                      <div className="qlm-cust-dropdown absolute inset-x-0 top-full z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-rule bg-surface p-1 shadow-xl">
+                      <div className="qlm-cust-dropdown absolute inset-x-0 top-full z-30 mt-1.5 max-h-[min(16rem,38dvh)] overflow-y-auto rounded-xl border border-rule bg-surface p-1 shadow-xl">
                         <button
                           type="button"
                           onClick={() => {
@@ -542,7 +543,7 @@ export function QuickLookupModal() {
                       aria-label="Filter by supplier or brand"
                       value={supplier || ""}
                       onChange={(e) => setSupplier(Number(e.target.value) || 0)}
-                      className="h-8 rounded-lg border border-rule bg-canvas px-2.5 text-xs font-medium text-ink-2 focus:border-brand focus:outline-none"
+                      className="h-8 w-full max-w-full rounded-lg border border-rule bg-canvas px-2.5 text-xs font-medium text-ink-2 focus:border-brand focus:outline-none sm:w-auto sm:max-w-56"
                     >
                       <option value="">All brands / suppliers</option>
                       {init.suppliers.map((s) => (
@@ -568,7 +569,7 @@ export function QuickLookupModal() {
                   </button>
 
                   {party > 0 && (
-                    <div className="inline-flex items-center rounded-lg border border-rule bg-canvas p-0.5 text-xs">
+                    <div className="inline-flex flex-wrap items-center rounded-lg border border-rule bg-canvas p-0.5 text-xs">
                       {(
                         [
                           ["all", "All products"],
@@ -645,7 +646,7 @@ export function QuickLookupModal() {
                   )}
 
                   {/* Desktop Precision Product Table */}
-                  <div className="hidden md:block">
+                  <div className="hidden overflow-x-auto lg:block">
                     <table className="ledger qlm-table w-full">
                       <thead className="sticky top-0 z-10">
                         <tr>
@@ -794,7 +795,7 @@ export function QuickLookupModal() {
                   </div>
 
                   {/* Mobile Tactile Product Cards */}
-                  <ul className="space-y-2.5 p-3 md:hidden">
+                  <ul className="space-y-2.5 p-3 lg:hidden">
                     {items.map((r) => {
                       const hasBought = r.lastVchCode !== null;
                       const hasDisc = r.lastDiscPerUnit !== null && Math.abs(r.lastDiscPerUnit) >= 0.005;

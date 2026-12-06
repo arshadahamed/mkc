@@ -311,6 +311,18 @@ try {
 
     const settings = await store.saveSettings({ companyName: "MKC Test" });
     assert.equal(settings.companyName, "MKC Test");
+    assert.equal(settings.maintenance.mode.enabled, false);
+
+    const maintOn = await store.updateSettings((s) => ({
+      ...s,
+      maintenance: {
+        ...s.maintenance,
+        mode: { ...s.maintenance.mode, enabled: true, title: "Nightly Upgrade", expectedBack: "11:00 PM" },
+      },
+    }));
+    assert.equal(maintOn.maintenance.mode.enabled, true);
+    assert.equal(maintOn.maintenance.mode.title, "Nightly Upgrade");
+    assert.equal(maintOn.maintenance.mode.expectedBack, "11:00 PM");
 
     await store.logActivity({ username: "boss", action: "Test action", detail: "isolated" });
     const acts = await store.readActivity(10);
@@ -529,6 +541,146 @@ try {
     }
   });
 
+  await runTest("Application SemVer metadata stays in sync across package.json, version.ts, and CHANGELOG.md", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+    assert.match(String(pkg.version), /^\d+\.\d+\.\d+$/, "package.json version must be valid SemVer x.y.z");
+    const verMod = loadTs("lib/version.ts");
+    assert.ok(Array.isArray(verMod.RELEASE_HISTORY) && verMod.RELEASE_HISTORY.length >= 1);
+    assert.equal(verMod.RELEASE_HISTORY[0].version, pkg.version, "Top RELEASE_HISTORY entry should match package.json version");
+    const changelog = fs.readFileSync(path.join(root, "CHANGELOG.md"), "utf8");
+    assert.ok(changelog.includes(`## [${pkg.version}]`), `CHANGELOG.md must document ## [${pkg.version}]`);
+  });
+
+  await runTest("Strategic Analysis engine computes health scorecard, GMROI, channels, and playbook", () => {
+    const { buildAnalysis } = loadTs("lib/analysis.ts");
+    const res = buildAnalysis(
+      {
+        asOf: "2026-12-06",
+        days: 90,
+        head: [
+          { k: "cur", sales: 12_000_000, returns: 300_000, bills: 420, customers: 85 },
+          { k: "prev", sales: 10_500_000, returns: 150_000, bills: 390, customers: 80 },
+        ],
+        lines: [
+          {
+            k: "cur",
+            list: 13_500_000,
+            disc: 1_500_000,
+            net: 12_000_000,
+            costedNet: 11_400_000,
+            cost: 9_800_000,
+            dealerList: 9_000_000,
+            dealerDisc: 1_260_000,
+            dealerNet: 7_740_000,
+            dealerCostedNet: 7_400_000,
+            dealerCost: 6_600_000,
+            dealerBills: 120,
+            counterList: 4_500_000,
+            counterDisc: 240_000,
+            counterNet: 4_260_000,
+            counterCostedNet: 4_000_000,
+            counterCost: 3_200_000,
+            counterBills: 300,
+          },
+          {
+            k: "prev",
+            list: 11_500_000,
+            disc: 1_000_000,
+            net: 10_500_000,
+            costedNet: 10_000_000,
+            cost: 8_500_000,
+            dealerList: 7_500_000,
+            dealerDisc: 900_000,
+            dealerNet: 6_600_000,
+            dealerCostedNet: 6_300_000,
+            dealerCost: 5_500_000,
+            dealerBills: 110,
+            counterList: 4_000_000,
+            counterDisc: 100_000,
+            counterNet: 3_900_000,
+            counterCostedNet: 3_700_000,
+            counterCost: 3_000_000,
+            counterBills: 280,
+          },
+        ],
+        products: [
+          { code: 1, name: "UREA 50KG", unit: "BAG", supplierCode: 10, supplier: "BAUR", net: 7_000_000, qty: 600, list: 7_700_000, disc: 700_000, costedNet: 7_000_000, cost: 6_580_000, bills: 180, customers: 40 },
+          { code: 2, name: "FOLIAR BOOST", unit: "BTL", supplierCode: 20, supplier: "LANKEM", net: 2_500_000, qty: 900, list: 2_800_000, disc: 300_000, costedNet: 2_500_000, cost: 1_900_000, bills: 120, customers: 35 },
+          { code: 3, name: "SEED PACK", unit: "PKT", supplierCode: 20, supplier: "LANKEM", net: 500_000, qty: 500, list: 550_000, disc: 50_000, costedNet: 500_000, cost: 350_000, bills: 45, customers: 18 },
+        ],
+        discMonths: [{ month: "2026-11", dealer: 1, list: 3_000_000, disc: 420_000, net: 2_580_000 }],
+        discBands: [
+          { band: 2, lines: 120, list: 8_000_000, disc: 640_000 },
+          { band: 5, lines: 45, list: 3_500_000, disc: 860_000 },
+        ],
+        discCustomers: [
+          { code: 101, name: "ALPHA AGRO", bills: 12, list: 2_500_000, disc: 350_000, net: 2_150_000 },
+          { code: 102, name: "SMALL BUYER", bills: 4, list: 600_000, disc: 132_000, net: 468_000 },
+        ],
+        rfm: [
+          { code: 101, name: "ALPHA AGRO", firstBill: new Date("2024-01-10"), lastBill: new Date("2026-12-01"), recency: 5, bills365: 40, sales365: 6_000_000, salesPrev365: 5_000_000, owed: 900_000 },
+          { code: 103, name: "SLIPPING DEALER", firstBill: new Date("2024-03-01"), lastBill: new Date("2026-09-01"), recency: 96, bills365: 15, sales365: 3_000_000, salesPrev365: 3_200_000, owed: 450_000 },
+        ],
+        periodCustomers: [
+          { walkin: 0, code: 101, sales: 7_000_000 },
+          { walkin: 1, code: 999, sales: 4_700_000 },
+        ],
+        debtors: [
+          { code: 101, name: "ALPHA AGRO", owed: 1_500_000, b0: 500_000, b1: 300_000, b2: 200_000, b3: 500_000, oldestDays: 120, lastPayment: new Date("2026-10-15") },
+        ],
+        credit90: 7_500_000,
+        stock: [
+          { code: 1, name: "UREA 50KG", unit: "BAG", supplierCode: 10, supplier: "BAUR", stock: 30, price: 10_000, value: 300_000, qty90: 600, sales90: 7_000_000, lastSale: new Date("2026-12-05") },
+          { code: 4, name: "OLD HERBICIDE", unit: "BTL", supplierCode: 10, supplier: "BAUR", stock: 200, price: 2_500, value: 500_000, qty90: 0, sales90: 0, lastSale: new Date("2025-11-01") },
+        ],
+        months: [{ month: "2026-11", sales: 4_000_000, returns: 100_000 }],
+        daily: [
+          { day: "2026-11-30", sales: 650_000, returns: 0, bills: 24 },
+          { day: "2026-12-01", sales: 420_000, returns: 10_000, bills: 18 },
+          { day: "2026-12-02", sales: 210_000, returns: 0, bills: 9 },
+        ],
+        returnedProducts: [{ code: 1, name: "UREA 50KG", unit: "BAG", amount: 220_000, qty: 20, bills: 3 }],
+      },
+      { restockDays: 14, slowDays: 90 },
+    );
+    assert.ok(res.health.score >= 15 && res.health.score <= 100);
+    assert.equal(res.health.pillars.length, 5);
+    assert.equal(res.levers.length, 4);
+    assert.ok(res.strategies.length >= 5, "Should generate multiple prioritized strategies");
+    assert.ok(res.capital.gmroi !== null && res.capital.gmroi > 0);
+    assert.ok(res.channels.counter.marginPct > res.channels.dealer.marginPct);
+    assert.equal(res.rhythm.tradingDays, 3);
+    assert.equal(res.returns.topItems.length, 1);
+
+    // Also verify new Analysis SQL sections pass read-only guard & MySQL translator
+    const newAnalysisQueries = [
+      `SELECT CONVERT(char(10), t.Date, 23) AS day, ISNULL(SUM(CASE WHEN t.VchType = 9 THEN t.VchAmtBaseCur END), 0) AS sales, ISNULL(SUM(CASE WHEN t.VchType = 3 THEN t.VchAmtBaseCur END), 0) AS returns, ISNULL(SUM(CASE WHEN t.VchType = 9 THEN 1 END), 0) AS bills FROM Tran1 t WHERE t.VchType IN (3, 9) AND t.Date BETWEEN @from AND @to GROUP BY CONVERT(char(10), t.Date, 23) ORDER BY day`,
+      `SELECT TOP 10 i.Code AS code, i.Name AS name, u.Name AS unit, SUM(ABS(l.Value3)) AS amount, SUM(ABS(l.Value1)) AS qty, COUNT(DISTINCT l.VchCode) AS bills FROM Tran2 l JOIN Master1 i ON i.Code = l.MasterCode1 LEFT JOIN Master1 u ON u.Code = i.CM1 WHERE l.RecType = 2 AND l.VchType = 3 AND l.Date BETWEEN @from AND @to GROUP BY i.Code, i.Name, u.Name HAVING SUM(ABS(l.Value3)) > 0.5 ORDER BY SUM(ABS(l.Value3)) DESC`,
+    ];
+    for (const q of newAnalysisQueries) {
+      assertReadOnly(q);
+      const translated = toMySql(q, { from: "2026-04-01", to: "2026-12-06" });
+      assert.ok(translated.sql.length > 20);
+    }
+  });
+
+  await runTest("Viewer IP allowlist fence and quiet-hours matcher enforce rules accurately", () => {
+    const { ipMatchesAllowlist, parseAllowedIps, isQuietHoursNow } = loadTs("lib/auth/ip-fence.ts");
+    const parsed = parseAllowedIps("127.0.0.1, 192.168.1.*, 203.94.10.25\ninvalid ip!@#\n192.168.1.*");
+    assert.deepEqual(parsed, ["127.0.0.1", "192.168.1.", "203.94.10.25"]);
+    assert.equal(ipMatchesAllowlist("192.168.1.44", parsed), true);
+    assert.equal(ipMatchesAllowlist("::ffff:192.168.1.99", parsed), true);
+    assert.equal(ipMatchesAllowlist("::1", parsed), true);
+    assert.equal(ipMatchesAllowlist("direct", parsed), true);
+    assert.equal(ipMatchesAllowlist("203.94.10.25", parsed), true);
+    assert.equal(ipMatchesAllowlist("10.0.0.8", parsed), false);
+    assert.equal(ipMatchesAllowlist("192.168.2.1", parsed), false);
+
+    // Asia/Colombo is UTC+05:30: 16:30 UTC = 22:00 Colombo (inside 20:00 -> 07:00), 06:30 UTC = 12:00 Colombo (outside)
+    assert.equal(isQuietHoursNow("20:00", "07:00", new Date("2026-12-06T16:30:00Z")), true);
+    assert.equal(isQuietHoursNow("20:00", "07:00", new Date("2026-12-06T06:30:00Z")), false);
+  });
+
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----
   const liveIdx = process.argv.indexOf("--live");
   if (liveIdx >= 0) {
@@ -541,9 +693,19 @@ try {
       const body = await res.json();
       assert.equal(body.ok, true);
       assert.equal(body.status, "ready");
+      assert.equal(body.maintenance, false);
+      const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+      assert.equal(body.version, pkg.version, "/api/health version must match package.json");
       assert.equal(res.headers.get("x-powered-by"), null, "X-Powered-By must be disabled");
       assert.equal(res.headers.get("x-frame-options"), "DENY");
       assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+    });
+
+    await runTest(`LIVE GET ${baseUrl}/maintenance recovers cleanly when maintenance mode is off`, async () => {
+      const res = await fetch(`${baseUrl}/maintenance`, { redirect: "manual" });
+      assert.equal(res.status, 307);
+      const loc = res.headers.get("location") || "";
+      assert.ok(loc.endsWith("/login") || loc.endsWith("/dashboard"), `Unexpected Location: ${loc}`);
     });
 
     await runTest(`LIVE GET ${baseUrl}/dashboard unauthenticated redirects to /login?next=%2Fdashboard`, async () => {

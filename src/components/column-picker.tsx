@@ -101,14 +101,14 @@ export function ColumnPicker({
         {!isDefault && <span className="tnum rounded bg-brand-soft px-1 text-xs font-semibold text-brand-strong">{visible.length}</span>}
       </button>
       {open && (
-        <div role="dialog" aria-label="Choose columns" className="absolute right-0 top-full z-30 mt-1.5 w-72 rounded-xl border border-rule bg-surface text-left shadow-lg">
+        <div role="dialog" aria-label="Choose columns" className="absolute right-0 top-full z-30 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-rule bg-surface text-left shadow-lg">
           <div className="border-b border-rule px-3 py-2.5">
             <p className="text-sm font-semibold text-ink">Columns</p>
             <p className="text-xs text-ink-3">
               {count} of {choices.length} shown. {note}
             </p>
           </div>
-          <ul className="max-h-80 overflow-y-auto py-1">
+          <ul className="max-h-[min(20rem,50dvh)] overflow-y-auto py-1">
             {order.map((k, i) => {
               const c = byKey.get(k);
               if (!c) return null;

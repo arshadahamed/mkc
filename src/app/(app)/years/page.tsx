@@ -37,7 +37,7 @@ function YearCard({
   children?: React.ReactNode;
 }) {
   return (
-    <article className={`flex flex-col rounded-xl border bg-surface p-4 ${viewing ? "border-brand ring-2 ring-brand-soft" : "border-rule"}`}>
+    <article className={`flex min-w-0 flex-col rounded-xl border bg-surface p-4 ${viewing ? "border-brand ring-2 ring-brand-soft" : "border-rule"}`}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="font-display text-2xl font-bold tracking-tight text-ink">{label}</div>
@@ -54,7 +54,7 @@ function YearCard({
           <dt className="text-xs text-ink-3">Latest voucher</dt>
           <dd className="font-semibold text-ink">{lastVoucher ? date(lastVoucher) : "–"}</dd>
         </div>
-        <div className="col-span-2">
+        <div className="col-span-2 min-w-0">
           <dt className="text-xs text-ink-3">Database</dt>
           <dd className="truncate font-mono text-xs text-ink-2" title={database}>
             {database}

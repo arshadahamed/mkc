@@ -176,12 +176,12 @@ export default async function CustomerCardPage({ params, searchParams }: { param
       </div>
 
       {/* Identity on the left, the balance band — what they owe right now — on the right (on top on phones). */}
-      <section className="-mx-4 mb-5 grid overflow-hidden border-y border-rule bg-surface sm:mx-0 sm:rounded-xl sm:border lg:grid-cols-[1fr_minmax(20rem,auto)]">
-        <div className={`order-first flex flex-col justify-center gap-1 px-5 py-5 lg:order-last lg:border-l lg:border-rule ${owes ? "bg-coconut-soft" : "bg-credit-soft"}`}>
+      <section className="-mx-4 mb-5 grid overflow-hidden border-y border-rule bg-surface sm:mx-0 sm:rounded-xl sm:border xl:grid-cols-[minmax(0,1fr)_minmax(19rem,24rem)]">
+        <div className={`order-first flex min-w-0 flex-col justify-center gap-1 px-5 py-5 xl:order-last xl:border-l xl:border-rule ${owes ? "bg-coconut-soft" : "bg-credit-soft"}`}>
           <div className={`text-sm font-medium ${owes ? "text-coconut-ink" : "text-credit"}`}>
             {owes ? "Owes the shop now" : settled ? "Fully settled" : "Shop holds in advance"}
           </div>
-          <div data-sensitive className="font-display text-[2.6rem] font-extrabold leading-none tracking-tight text-ink md:text-5xl">{money(Math.abs(c.balance))}</div>
+          <div data-sensitive className="tnum font-display text-3xl font-extrabold leading-none tracking-tight text-ink sm:text-[2.6rem] md:text-5xl">{money(Math.abs(c.balance))}</div>
           <div data-sensitive className="mt-1 text-[0.8125rem] leading-relaxed text-ink-2">
             Ledger balance {drCr(c.balance)}
             {card.pending.count > 0 && (
@@ -198,7 +198,7 @@ export default async function CustomerCardPage({ params, searchParams }: { param
           )}
         </div>
 
-        <div className="px-5 py-5">
+        <div className="min-w-0 px-5 py-5">
           <h1 className="font-display text-[1.7rem] font-bold leading-tight tracking-tight md:text-3xl">{c.name}</h1>
           <p className="mt-1 text-sm text-ink-3">{[c.address1, c.address2].filter(Boolean).join(", ") || c.groupName}</p>
           {phones.length > 0 && (
@@ -214,8 +214,8 @@ export default async function CustomerCardPage({ params, searchParams }: { param
               ))}
             </div>
           )}
-          <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 text-sm md:grid-cols-4">
-            <div>
+          <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 text-sm sm:grid-cols-4 sm:gap-x-6">
+            <div className="min-w-0">
               <dt className="text-xs text-ink-3">Last bill</dt>
               <dd data-sensitive className="font-medium">{card.sales.lastBill ? date(card.sales.lastBill) : "Never bought"}</dd>
             </div>

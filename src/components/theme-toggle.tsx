@@ -189,14 +189,12 @@ export function ThemeToggle({
         onClick={() => setMode(nextMode)}
         aria-label={`Color theme: ${currentLabel}. Tap to switch to ${nextLabel}.`}
         title={`Theme: ${currentLabel} — tap for ${nextLabel}`}
-        className={`theme-compact-btn relative grid h-11 w-11 place-items-center rounded-full text-white transition-colors hover:bg-white/10 ${className}`}
+        className={`theme-compact-btn relative grid h-10 w-10 place-items-center rounded-xl border border-white/12 bg-white/[0.08] text-white/90 transition-all hover:bg-white/15 active:scale-95 ${className}`}
       >
-        <span className="theme-compact-orb grid size-8 place-items-center rounded-full border border-white/15 bg-white/[0.08]">
-          <ModeIcon id={mode} size={17} />
-        </span>
+        <ModeIcon id={mode} size={18} />
         <span
           aria-hidden
-          className={`pointer-events-none absolute bottom-2 right-2 size-2 rounded-full ring-2 ring-slate ${
+          className={`pointer-events-none absolute bottom-1.5 right-1.5 size-2 rounded-full ring-2 ring-slate ${
             mode === "light" ? "bg-[#ffd07a]" : mode === "dark" ? "bg-[#6be2a3]" : "bg-[#5eead4]"
           }`}
         />

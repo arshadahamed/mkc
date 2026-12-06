@@ -456,11 +456,11 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       {/* Audit Trail Panel */}
       <section className="sys-panel" data-admin-reveal>
         <div className="sys-panel-header">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-8 place-items-center rounded-lg bg-brand-soft text-brand-strong">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-strong">
               <Clock size={16} aria-hidden />
             </span>
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-base font-semibold leading-tight text-ink">
                 {kind === "all" ? "Audit trail" : KINDS[kind].label}
               </h2>
@@ -475,7 +475,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         {entries.length ? (
           <>
             {/* Mobile Vertical Connected Timeline */}
-            <div className="print-hide p-4 md:hidden">
+            <div className="print-hide p-4 lg:hidden">
               <ol className="dev-timeline flex flex-col gap-3.5">
                 {entries.map((e, i) => {
                   const uRec = userByName.get(e.username.toLowerCase());
@@ -517,7 +517,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
             </div>
 
             {/* Desktop Ledger */}
-            <DesktopTable>
+            <DesktopTable at="lg">
               <table className="ledger">
                 <thead>
                   <tr>

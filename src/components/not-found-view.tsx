@@ -6,6 +6,7 @@ import type { BrandView } from "@/lib/branding";
 import type { ModuleKey } from "@/lib/store";
 import { BrandMark } from "@/components/brand-mark";
 import { BackButton, RequestedPath } from "@/components/not-found-bits";
+import { SiteFooter } from "@/components/site-footer";
 
 /**
  * The "not found" screen: a shop bill that came back empty, stamped NOT FOUND, beside plain ways back.
@@ -189,7 +190,7 @@ export function NotFoundView({ brand, user, variant }: { brand: BrandView; user:
     <main className="relative min-h-screen overflow-hidden bg-canvas">
       <Furrows />
       {body}
-      {brand.footer && <footer className="relative pb-6 text-center text-xs text-ink-3">{brand.footer}</footer>}
+      <SiteFooter note={brand.footer} variant="standalone" />
     </main>
   );
 }

@@ -190,7 +190,7 @@ export function EventNoteEditor({
   }
 
   return (
-    <div className="mt-1.5 flex items-center gap-1.5">
+    <div className="mt-1.5 flex w-52 items-center gap-1.5 sm:w-60">
       <input
         type="text"
         value={value}
@@ -312,8 +312,8 @@ export function AddWatchlistForm({ isAdmin }: { isAdmin: boolean }) {
         {msg && <span className="text-xs font-medium text-brand-strong">{msg}</span>}
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-        <div className={`relative ${isAdmin ? "md:col-span-5" : "md:col-span-6"}`}>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-12">
+        <div className={`relative sm:col-span-2 ${isAdmin ? "xl:col-span-5" : "xl:col-span-6"}`}>
           <label className="mb-1 block text-xs font-medium text-ink-3">Product name or code</label>
           {selected ? (
             <div className="flex h-10 items-center justify-between gap-2 rounded-md border border-brand bg-brand-soft/60 px-3 text-sm font-medium text-ink">
@@ -382,7 +382,7 @@ export function AddWatchlistForm({ isAdmin }: { isAdmin: boolean }) {
 
         {isAdmin && (
           <>
-            <div className="md:col-span-2">
+            <div className="xl:col-span-2">
               <label className="mb-1 block text-xs font-medium text-ink-3">Min margin %</label>
               <input
                 type="number"
@@ -395,7 +395,7 @@ export function AddWatchlistForm({ isAdmin }: { isAdmin: boolean }) {
                 className="field-input h-10 w-full"
               />
             </div>
-            <div className="md:col-span-2">
+            <div className="xl:col-span-2">
               <label className="mb-1 block text-xs font-medium text-ink-3">Max cost (LKR)</label>
               <input
                 type="number"
@@ -410,7 +410,7 @@ export function AddWatchlistForm({ isAdmin }: { isAdmin: boolean }) {
           </>
         )}
 
-        <div className={isAdmin ? "md:col-span-2" : "md:col-span-4"}>
+        <div className={isAdmin ? "xl:col-span-2" : "xl:col-span-4"}>
           <label className="mb-1 block text-xs font-medium text-ink-3">Note</label>
           <input
             type="text"
@@ -422,7 +422,7 @@ export function AddWatchlistForm({ isAdmin }: { isAdmin: boolean }) {
           />
         </div>
 
-        <div className={`flex items-end ${isAdmin ? "md:col-span-1" : "md:col-span-2"}`}>
+        <div className={`flex items-end ${isAdmin ? "xl:col-span-1" : "xl:col-span-2"}`}>
           <button
             type="submit"
             disabled={!selected || saving}

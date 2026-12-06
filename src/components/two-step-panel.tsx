@@ -190,7 +190,7 @@ function SetupFlow({ current, onCancel, onCodes, onMoved }: { current?: AuthApp 
           </button>
         </p>
       </div>
-      <div className="grid gap-5 md:grid-cols-[auto_1fr]">
+      <div className="grid gap-5 md:grid-cols-[auto_minmax(0,1fr)]">
         <div className="flex flex-col items-center gap-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={setup.qr} alt={`QR code to add this account to ${info.name}`} width={200} height={200} className="rounded-lg border border-rule bg-white p-1.5" />
@@ -198,13 +198,13 @@ function SetupFlow({ current, onCancel, onCodes, onMoved }: { current?: AuthApp 
             Shows as <span className="font-medium text-ink-2">{setup.issuer}</span> ({setup.account})
           </p>
         </div>
-        <div className="flex flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-3">
           <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-2">
             {info.scan.map((s) => (
               <li key={s}>{s}</li>
             ))}
             <li>
-              Can&rsquo;t scan? {info.manual} <span className="tnum select-all whitespace-nowrap rounded bg-sunken px-1.5 py-0.5 font-semibold text-ink">{setup.secret}</span>
+              Can&rsquo;t scan? {info.manual} <span className="tnum select-all break-all rounded bg-sunken px-1.5 py-0.5 font-semibold text-ink">{setup.secret}</span>
             </li>
             <li>Type your password and the 6-digit code {info.name} shows for this account.</li>
           </ol>
@@ -340,11 +340,13 @@ export function TwoStepPanel({ enabled, enabledAt, codesLeft, username, app, pro
           </p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-rule p-3">
-        {app ? <AppMark app={app} size={36} /> : <Smartphone size={22} className="text-ink-3" />}
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">{app ? AUTH_APPS[app].name : "Authenticator app"}</p>
-          <p className="text-xs text-ink-3">{app ? "Codes come from this app on your phone." : "Set up before the app choice was added. Switch to record which app you use."}</p>
+      <div className="flex flex-col gap-3 rounded-lg border border-rule p-3 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          {app ? <AppMark app={app} size={36} /> : <Smartphone size={22} className="shrink-0 text-ink-3" />}
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">{app ? AUTH_APPS[app].name : "Authenticator app"}</p>
+            <p className="text-xs text-ink-3">{app ? "Codes come from this app on your phone." : "Set up before the app choice was added. Switch to record which app you use."}</p>
+          </div>
         </div>
         {!moving && (
           <button
@@ -353,7 +355,7 @@ export function TwoStepPanel({ enabled, enabledAt, codesLeft, username, app, pro
               setMoved(null);
               setMoving(true);
             }}
-            className="inline-flex h-10 items-center gap-2 rounded-md border border-rule bg-surface px-3 text-sm font-medium hover:border-brand md:h-9"
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-rule bg-surface px-3 text-sm font-medium hover:border-brand md:h-9"
           >
             <ArrowLeftRight size={15} /> Change app or phone
           </button>

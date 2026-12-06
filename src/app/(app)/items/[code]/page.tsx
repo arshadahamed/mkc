@@ -449,8 +449,8 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
         <SortSelect sort={moveSort} choices={MOVE_SORT_CHOICES} />
       </FilterBar>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-        <Panel title="Stock movement" aside={`Opening ${qty(d.openingAtFrom)} on ${date(from)}`} className="xl:col-span-2">
+      <div className="grid grid-cols-1 gap-5 2xl:grid-cols-3">
+        <Panel title="Stock movement" aside={`Opening ${qty(d.openingAtFrom)} on ${date(from)}`} className="2xl:col-span-2">
           <div className="flex items-center gap-2 border-b border-rule px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
               <span className="mr-1 text-sm text-ink-2">
@@ -512,7 +512,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           )}
           {moves.length ? (
             <>
-            <MobileList>
+            <MobileList at="lg">
               {moves.map((m, idx) => (
                 <MobileRow
                   key={`${m.vchCode}-${idx}`}
@@ -540,7 +540,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                 />
               ))}
             </MobileList>
-            <DesktopTable className="max-h-[38rem] overflow-auto">
+            <DesktopTable at="lg" className="max-h-[38rem] overflow-auto">
               <table className="ledger">
                 <thead>
                   <tr>
@@ -637,31 +637,33 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           ) : null}
           <Panel title="Top buyers in period">
             {d.topCustomers.length ? (
-              <table className="ledger">
-                <thead>
-                  <tr>
-                    <NoHead />
-                    <th>Customer</th>
-                    <th className="num">Qty{i.unit ? ` (${i.unit})` : ""}</th>
-                    <th className="num">Sales</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.topCustomers.map((c, idx) => (
-                    <tr key={c.code}>
-                      <NoCell n={idx + 1} />
-                      <td>
-                        <Link href={`/accounts/${c.code}`} className="-my-1.5 inline-block py-1.5">
-                          {c.name}
-                        </Link>
-                        <div className="text-xs text-ink-3">{int(c.bills)} bills</div>
-                      </td>
-                      <td className="num">{qty(c.qty)}</td>
-                      <td className="num">{money(c.amount)}</td>
+              <div className="overflow-x-auto">
+                <table className="ledger">
+                  <thead>
+                    <tr>
+                      <NoHead />
+                      <th>Customer</th>
+                      <th className="num">Qty{i.unit ? ` (${i.unit})` : ""}</th>
+                      <th className="num">Sales</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {d.topCustomers.map((c, idx) => (
+                      <tr key={c.code}>
+                        <NoCell n={idx + 1} />
+                        <td>
+                          <Link href={`/accounts/${c.code}`} className="-my-1.5 inline-block py-1.5">
+                            {c.name}
+                          </Link>
+                          <div className="text-xs text-ink-3">{int(c.bills)} bills</div>
+                        </td>
+                        <td className="num">{qty(c.qty)}</td>
+                        <td className="num">{money(c.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <Empty>Not sold in this period.</Empty>
             )}

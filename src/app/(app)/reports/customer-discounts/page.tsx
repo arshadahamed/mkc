@@ -419,7 +419,7 @@ export default async function CustomerDiscountsPage({ searchParams }: { searchPa
           </div>
 
           {/* 4 Live Discount Telemetry Bento Tiles */}
-          <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="mt-5 grid grid-cols-1 gap-3 xs:grid-cols-2 xl:grid-cols-4">
             {/* Tile 1: Matched pairs */}
             <div data-admin-spot data-admin-hero-item className="dsc-stat-tile">
               <div className="flex items-center justify-between gap-2">
@@ -451,7 +451,7 @@ export default async function CustomerDiscountsPage({ searchParams }: { searchPa
 
             {/* Tile 3: Discount band intensity bar */}
             <div data-admin-spot data-admin-hero-item className="dsc-stat-tile">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-medium text-[#b8cbc5]">Intensity spread</span>
                 <span data-sensitive className="tnum shrink-0 whitespace-nowrap rounded-full bg-[#e07b12]/25 px-1.5 py-0.5 text-[0.66rem] font-bold text-[#ffd07a]">
                   Peak {pct(summary.maxDiscPct)}
@@ -709,7 +709,7 @@ export default async function CustomerDiscountsPage({ searchParams }: { searchPa
             </div>
           </div>
 
-          <div className="no-print flex shrink-0 items-center gap-2">
+          <div className="no-print ml-auto flex shrink-0 items-center gap-2">
             <ColumnsButton user={user} screen="customer-discounts" at="lg" />
             <Link
               href={printHref}

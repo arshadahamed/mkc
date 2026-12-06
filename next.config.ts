@@ -1,4 +1,30 @@
 import type { NextConfig } from "next";
+import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+function readPackageVersion(): string {
+  try {
+    const raw = readFileSync(new URL("./package.json", import.meta.url), "utf8");
+    const parsed = JSON.parse(raw) as { version?: string };
+    return typeof parsed.version === "string" && parsed.version.trim() ? parsed.version.trim() : "1.0.0";
+  } catch {
+    return "1.0.0";
+  }
+}
+
+function readGitShortSha(): string {
+  try {
+    return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] })
+      .toString("utf8")
+      .trim();
+  } catch {
+    return "";
+  }
+}
+
+const APP_VERSION = readPackageVersion();
+const APP_BUILD = readGitShortSha();
+const APP_BUILD_DATE = new Date().toISOString().slice(0, 10);
 
 function devOrigins(): string[] {
   const origins = new Set(["127.0.0.1", "192.168.*.*", "busy.mkctc.cc"]);
@@ -15,6 +41,11 @@ function devOrigins(): string[] {
 }
 
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_APP_VERSION: APP_VERSION,
+    NEXT_PUBLIC_APP_BUILD: APP_BUILD,
+    NEXT_PUBLIC_APP_BUILD_DATE: APP_BUILD_DATE,
+  },
   // Every page is per-user and reads live Busy data, so we render at request time
   // instead of using Cache Components.
   serverExternalPackages: ["mssql", "tedious", "msnodesqlv8", "mysql2"],

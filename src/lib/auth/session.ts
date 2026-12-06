@@ -6,6 +6,7 @@ import { getDevice, getSettings, getUserById, hasSuperAdmin, type AppUser, type 
 import { deviceCookieName, pendingCookieName, sessionCookieName, sessionHours, signPending, signSession, verifyPending, verifySession } from "./token";
 import { deviceExpired, hashToken, touchDevice } from "./devices";
 import { withinHours } from "./hours";
+import { ipMatchesAllowlist } from "./ip-fence";
 import { deviceSummary } from "@/lib/device-info";
 import { touchPresence } from "@/lib/presence";
 import { isSuperAdmin } from "./super-admin";
@@ -46,8 +47,9 @@ export async function endSession() {
   (await cookies()).delete(sessionCookieName());
 }
 
-/** Set during a page render when the session belongs to a viewer outside the sign-in hours, so the redirect can say why. */
+/** Set during a page render when the session belongs to a viewer blocked by sign-in hours or network IP fence. */
 const hoursBlock = cache(() => ({ blocked: false }));
+const ipBlock = cache(() => ({ blocked: false }));
 
 /**
  * The signed-in user for this request, re-checked against the user store every time, and against the device list:
@@ -74,12 +76,19 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     if (devices.approval !== "off" && user.role !== "admin") return null;
   }
 
-  // Settings > Security > sign-in hours: outside them a viewer's session doesn't count (administrators are never limited).
+  // Settings > Security > sign-in hours & viewer IP allowlist (administrators are never limited).
   if (user.role !== "admin") {
     const { security } = await getSettings();
     if (!withinHours(security.viewerHours)) {
       hoursBlock().blocked = true;
       return null;
+    }
+    if (security.ipAllowlistEnabled && security.allowedIps.length > 0) {
+      const ip = await clientIp();
+      if (!ipMatchesAllowlist(ip, security.allowedIps)) {
+        ipBlock().blocked = true;
+        return null;
+      }
     }
   }
 
@@ -176,10 +185,13 @@ export async function startPath(user: Pick<SessionUser, "role" | "permissions"> 
 export async function requireUser(module?: ModuleKey, opts: { securitySetup?: boolean } = {}): Promise<SessionUser> {
   if (!(await hasSuperAdmin())) redirect("/setup");
   const user = await getCurrentUser();
-  if (!user) redirect(hoursBlock().blocked ? "/login?reason=hours" : "/login");
+  if (!user) redirect(ipBlock().blocked ? "/login?reason=network" : hoursBlock().blocked ? "/login?reason=hours" : "/login");
+  const settings = await getSettings();
+  if (settings.maintenance.mode.enabled && user.role !== "admin") {
+    redirect("/maintenance");
+  }
   if (!opts.securitySetup && !user.twoFactor) {
-    const { security } = await getSettings();
-    if (twoStepRequired(security.requireTwoStep, user.role)) redirect("/account?twostep=required#two-step");
+    if (twoStepRequired(settings.security.requireTwoStep, user.role)) redirect("/account?twostep=required#two-step");
   }
   if (module && !canAccess(user, module)) redirect("/no-access");
   return user;
@@ -192,9 +204,21 @@ export async function requireUser(module?: ModuleKey, opts: { securitySetup?: bo
 export async function requireApiUser(module?: ModuleKey | "admin"): Promise<{ user: SessionUser } | { error: Response }> {
   const user = await getCurrentUser();
   if (!user) return { error: new Response("Sign in first", { status: 401 }) };
+  const settings = await getSettings();
+  if (settings.maintenance.mode.enabled && user.role !== "admin") {
+    return {
+      error: Response.json(
+        {
+          error: settings.maintenance.mode.message || "System is currently in maintenance mode.",
+          maintenance: true,
+          expectedBack: settings.maintenance.mode.expectedBack || undefined,
+        },
+        { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "300" } },
+      ),
+    };
+  }
   if (!user.twoFactor) {
-    const { security } = await getSettings();
-    if (twoStepRequired(security.requireTwoStep, user.role)) return { error: new Response("Two-step sign-in must be set up first (My account).", { status: 403 }) };
+    if (twoStepRequired(settings.security.requireTwoStep, user.role)) return { error: new Response("Two-step sign-in must be set up first (My account).", { status: 403 }) };
   }
   if (module === "admin" ? user.role !== "admin" || !adminAllowedHere(user) : module && !canAccess(user, module)) {
     return { error: new Response("You don't have access to this.", { status: 403 }) };

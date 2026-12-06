@@ -79,7 +79,7 @@ export function SalesInvoiceView({
             <div data-admin-hero-item className="no-print mb-3 flex flex-wrap items-center gap-2">
               <Link
                 href={backHref}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 text-xs font-semibold text-[#dbeee3] backdrop-blur-sm transition-colors hover:border-[#a9d986]/45 hover:bg-white/14 hover:text-white"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/8 px-3 text-xs font-semibold text-[#dbeee3] backdrop-blur-sm transition-colors hover:border-[#a9d986]/45 hover:bg-white/14 hover:text-white md:h-8"
               >
                 <ArrowLeft size={13} aria-hidden />
                 {backLabel}
@@ -147,8 +147,8 @@ export function SalesInvoiceView({
       </section>
 
       {/* Party & Dispatch Details + Thermal Receipt Settlement Card */}
-      <div className="grid gap-5 lg:grid-cols-3">
-        <section data-admin-reveal className="sls-ledger-card -mx-4 sm:mx-0 lg:col-span-2">
+      <div className="grid gap-5 xl:grid-cols-3">
+        <section data-admin-reveal className="sls-ledger-card -mx-4 sm:mx-0 xl:col-span-2">
           <div className="sls-ledger-head">
             <div className="flex items-center gap-2">
               <User size={15} className="text-brand-strong" aria-hidden />
@@ -181,7 +181,7 @@ export function SalesInvoiceView({
               )}
             </div>
 
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+            <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
               {h.narration1 && (
                 <>
                   <dt className="text-ink-3">Narration</dt>
@@ -230,10 +230,10 @@ export function SalesInvoiceView({
         </section>
 
         {/* Perforated Thermal Receipt Settlement Ticket */}
-        <aside data-admin-reveal className="order-first lg:order-none">
+        <aside data-admin-reveal className="order-first xl:order-none">
           <div className="sls-receipt-card">
             <div className="p-4 sm:p-5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-mono text-[0.7rem] font-bold uppercase tracking-widest text-ink-3">
                   <Receipt size={13} className="text-brand-strong" aria-hidden />
                   Settlement slip

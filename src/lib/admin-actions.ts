@@ -26,7 +26,20 @@ import {
 import { clearQueryCache, resetPerformanceMetrics, trimQueryCache } from "@/lib/db";
 import { clearDataRangeCache, getDataRange } from "@/lib/queries/common";
 import { planRestore } from "@/lib/settings-restore";
-import { copySettingsAside, CSV_EXPORT_POLICIES, HIDE_ON_SIGN_IN, type CsvExportPolicy, type HideOnSignIn } from "@/lib/store";
+import {
+  copySettingsAside,
+  CSV_EXPORT_POLICIES,
+  HIDE_ON_SIGN_IN,
+  LIVE_SALES_CHANNELS,
+  PRINT_POLICIES,
+  SCREEN_WATERMARK_MODES,
+  type CsvExportPolicy,
+  type HideOnSignIn,
+  type LiveSalesChannel,
+  type PrintPolicy,
+  type ScreenWatermarkMode,
+} from "@/lib/store";
+import { parseAllowedIps } from "@/lib/auth/ip-fence";
 import { COST_IDLE_DISPLAY, COST_REVEAL_MODES, COST_VIEWER_ACCESS, duplicateCostCodeSymbols, type CostCodeDigits, type CostIdleDisplay, type CostRevealMode, type CostViewerAccess } from "@/lib/cost-code";
 import { hoursText, TIME } from "@/lib/auth/hours";
 import { clearAllLockouts } from "@/lib/auth/lockouts";
@@ -381,11 +394,39 @@ export async function saveThresholdsAction(_prev: FormState, form: FormData): Pr
   const admin = await requireAdmin();
   const restockDays = intIn(form, "restockDays", 1, 90);
   const slowDays = intIn(form, "slowDays", 7, 730);
+  const minMarginRaw = Number(String(form.get("minMarginPct") ?? "8").trim());
+  const overdueAlertDays = intIn(form, "overdueAlertDays", 15, 365);
+  const creditRaw = Number(String(form.get("creditExposureLimit") ?? "0").replace(/,/g, "").trim() || "0");
+  const priceDriftRaw = Number(String(form.get("priceChangeAlertPct") ?? "5").trim());
+
   if (restockDays === null) return { error: "Restock warning: a whole number of days from 1 to 90." };
   if (slowDays === null) return { error: "Slow stock: a whole number of days from 7 to 730." };
-  await saveSettings({ thresholds: { restockDays, slowDays } });
-  await done(admin, "Changed settings", `Alerts: restock under ${restockDays} days, slow after ${slowDays} days`);
-  return { ok: "Alert thresholds saved." };
+  if (!Number.isFinite(minMarginRaw) || minMarginRaw < 0 || minMarginRaw > 60) return { error: "Minimum margin warning: 0% to 60%." };
+  if (overdueAlertDays === null) return { error: "Overdue credit warning: 15 to 365 days." };
+  if (!Number.isFinite(creditRaw) || creditRaw < 0 || creditRaw > 1e10) return { error: "Customer credit watch limit: 0 (off) or a valid LKR amount." };
+  if (!Number.isFinite(priceDriftRaw) || priceDriftRaw < 0.5 || priceDriftRaw > 50) return { error: "Price/cost change alert: 0.5% to 50%." };
+
+  const minMarginPct = Math.round(minMarginRaw * 10) / 10;
+  const creditExposureLimit = Math.round(creditRaw);
+  const priceChangeAlertPct = Math.round(priceDriftRaw * 10) / 10;
+
+  await saveSettings({
+    thresholds: {
+      restockDays,
+      slowDays,
+      minMarginPct,
+      overdueAlertDays,
+      creditExposureLimit,
+      priceChangeAlertPct,
+    },
+  });
+  await done(
+    admin,
+    "Changed settings",
+    `Risk guardrails: restock <${restockDays}d, slow >${slowDays}d, min margin ${minMarginPct}%, overdue >${overdueAlertDays}d, price drift >=${priceChangeAlertPct}%${creditExposureLimit ? `, credit watch Rs ${creditExposureLimit.toLocaleString("en-LK")}` : ""}`,
+    true,
+  );
+  return { ok: "Stock, margin, credit, and price drift guardrails saved." };
 }
 
 const LIVE_SALES_INTERVALS = [5, 10, 15, 30, 60];
@@ -397,19 +438,51 @@ export async function saveLiveSalesAction(_prev: FormState, form: FormData): Pro
   const sound = form.get("sound") === "on";
   const intervalSeconds = Number(form.get("intervalSeconds") ?? 10);
   const audienceRaw = String(form.get("audience") ?? "everyone");
+  const channelRaw = String(form.get("channelFilter") ?? "all");
+  const minRaw = Number(String(form.get("minAmount") ?? "0").replace(/,/g, "").trim() || "0");
+  const highRaw = Number(String(form.get("highValueThreshold") ?? "100000").replace(/,/g, "").trim() || "0");
+  const quietHoursEnabled = form.get("quietHoursEnabled") === "on";
+  const quietFrom = String(form.get("quietFrom") ?? "20:00").trim();
+  const quietTo = String(form.get("quietTo") ?? "07:00").trim();
+
   if (!LIVE_SALES_INTERVALS.includes(intervalSeconds)) return { error: "Choose one of the listed check intervals." };
   if (audienceRaw !== "everyone" && audienceRaw !== "admins") return { error: "Choose who receives live sales notifications." };
+  if (!LIVE_SALES_CHANNELS.includes(channelRaw as LiveSalesChannel)) return { error: "Choose a valid sales channel filter." };
+  if (!Number.isFinite(minRaw) || minRaw < 0 || minRaw > 1e9) return { error: "Minimum bill amount must be 0 or a positive LKR value." };
+  if (!Number.isFinite(highRaw) || highRaw < 0 || highRaw > 1e9) return { error: "High-value VIP threshold must be 0 (off) or a positive LKR value." };
+  if (quietHoursEnabled && (!TIME.test(quietFrom) || !TIME.test(quietTo))) return { error: "Enter quiet hours as HH:MM, e.g. 20:00 and 07:00." };
+
   const audience = audienceRaw as "everyone" | "admins";
-  await updateSettings((s) => ({ ...s, liveSales: { enabled, sound, intervalSeconds, audience } }));
+  const channelFilter = channelRaw as LiveSalesChannel;
+  const minAmount = Math.round(minRaw);
+  const highValueThreshold = Math.round(highRaw);
+
+  await updateSettings((s) => ({
+    ...s,
+    liveSales: {
+      enabled,
+      sound,
+      intervalSeconds,
+      audience,
+      minAmount,
+      channelFilter,
+      highValueThreshold,
+      quietHoursEnabled,
+      quietFrom,
+      quietTo,
+    },
+  }));
   await done(
     admin,
     "Changed settings",
-    enabled ? `Live sales notifications: on (every ${intervalSeconds}s, ${audience}, sound ${sound ? "on" : "off"})` : "Live sales notifications: off",
+    enabled
+      ? `Live sales alerts: on (${intervalSeconds}s, ${audience}, channel=${channelFilter}, min=Rs ${minAmount.toLocaleString("en-LK")}, VIP>=Rs ${highValueThreshold.toLocaleString("en-LK")}, quiet=${quietHoursEnabled ? `${quietFrom}-${quietTo}` : "off"})`
+      : "Live sales notifications: off",
     true,
   );
   return {
     ok: enabled
-      ? `Live sales notifications are on (checking every ${intervalSeconds}s for ${audience === "admins" ? "administrators" : "everyone with Sales access"}).`
+      ? `Live sales alerts saved (${intervalSeconds}s · ${channelFilter} channels${minAmount ? ` · bills ≥ Rs ${minAmount.toLocaleString("en-LK")}` : ""}).`
       : "Live sales notifications turned off.",
   };
 }
@@ -554,6 +627,88 @@ export async function saveRetentionAction(_prev: FormState, form: FormData): Pro
     ok: activityKeepDays
       ? `Saved. Activity older than ${activityKeepDays} days is deleted automatically${removed ? `; ${removed.toLocaleString("en-LK")} entries were deleted now` : ""}.`
       : "Saved. The activity log keeps everything.",
+  };
+}
+
+/** Settings > Maintenance: configure and toggle whole-system Maintenance Mode (admins always retain access). */
+export async function saveMaintenanceModeAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const enabled = form.get("enabled") === "on";
+  const title = text(form, "title", 100) || "Scheduled System Maintenance";
+  const message =
+    String(form.get("message") ?? "")
+      .trim()
+      .slice(0, 400) ||
+    "MKC Trade Center POS System is currently undergoing scheduled maintenance to keep your data fast and reliable. Please check back shortly.";
+  const expectedBack = text(form, "expectedBack", 80);
+
+  let wasEnabled = false;
+  await updateSettings((s) => {
+    wasEnabled = Boolean(s.maintenance.mode?.enabled);
+    return {
+      ...s,
+      maintenance: {
+        ...s.maintenance,
+        mode: {
+          enabled,
+          title,
+          message,
+          expectedBack,
+          enabledAt: enabled ? (wasEnabled && s.maintenance.mode?.enabledAt ? s.maintenance.mode.enabledAt : new Date().toISOString()) : undefined,
+          enabledBy: enabled ? (wasEnabled && s.maintenance.mode?.enabledBy ? s.maintenance.mode.enabledBy : admin.username) : undefined,
+        },
+      },
+    };
+  });
+
+  const action =
+    enabled !== wasEnabled
+      ? enabled
+        ? "Enabled maintenance mode"
+        : "Disabled maintenance mode"
+      : "Updated maintenance mode settings";
+  const detail = enabled
+    ? `${title}${expectedBack ? ` · expected back: ${expectedBack}` : ""}`
+    : "System returned to normal live operation";
+  await done(admin, action, detail);
+  revalidatePath("/", "layout");
+  revalidatePath("/maintenance");
+  revalidatePath("/login");
+  return {
+    ok: enabled
+      ? "Maintenance mode is ON. Viewers and non-admin API requests now see the maintenance screen; administrators retain full access."
+      : "Maintenance mode is OFF. The system is back online for all users.",
+  };
+}
+
+/** Quick 1-click toggle for whole-system Maintenance Mode while preserving the saved title, message, and ETA. */
+export async function toggleMaintenanceModeAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const nextEnabled = String(form.get("next") ?? "") === "on";
+  await updateSettings((s) => ({
+    ...s,
+    maintenance: {
+      ...s.maintenance,
+      mode: {
+        ...s.maintenance.mode,
+        enabled: nextEnabled,
+        enabledAt: nextEnabled ? new Date().toISOString() : undefined,
+        enabledBy: nextEnabled ? admin.username : undefined,
+      },
+    },
+  }));
+  await done(
+    admin,
+    nextEnabled ? "Enabled maintenance mode" : "Disabled maintenance mode",
+    nextEnabled ? "Activated whole-system maintenance mode" : "System returned to normal live operation",
+  );
+  revalidatePath("/", "layout");
+  revalidatePath("/maintenance");
+  revalidatePath("/login");
+  return {
+    ok: nextEnabled
+      ? "Maintenance mode turned ON. Viewers now see the maintenance screen while administrators keep access."
+      : "Maintenance mode turned OFF. The system is back online for everyone.",
   };
 }
 
@@ -1007,25 +1162,155 @@ export async function resetPerfStatsAction(): Promise<FormState> {
 
 // Enhanced Security Controls (Settings > Security)
 
+const PASSWORD_AGE_CHOICES = [0, 90, 180, 365];
+
 export async function saveDataSecurityAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
   const csvRaw = String(form.get("csvExports") ?? "everyone");
+  const printRaw = String(form.get("printPolicy") ?? "everyone");
+  const watermarkRaw = String(form.get("screenWatermark") ?? "off");
   if (!CSV_EXPORT_POLICIES.includes(csvRaw as CsvExportPolicy)) return { error: "Choose who may export CSV files." };
+  if (!PRINT_POLICIES.includes(printRaw as PrintPolicy)) return { error: "Choose who may print screens and reports." };
+  if (!SCREEN_WATERMARK_MODES.includes(watermarkRaw as ScreenWatermarkMode)) return { error: "Choose the screen watermark mode." };
   const csvExports = csvRaw as CsvExportPolicy;
+  const printPolicy = printRaw as PrintPolicy;
+  const screenWatermark = watermarkRaw as ScreenWatermarkMode;
   const singleSession = form.get("singleSession") === "on";
   const minPasswordLength = intIn(form, "minPasswordLength", 10, 24);
+  const passwordMaxAgeDays = Number(form.get("passwordMaxAgeDays") ?? 0);
   if (minPasswordLength === null) return { error: "Minimum password length must be between 10 and 24 characters." };
+  if (!PASSWORD_AGE_CHOICES.includes(passwordMaxAgeDays)) return { error: "Choose a valid password rotation period." };
 
   await updateSettings((s) => ({
     ...s,
-    security: { ...s.security, csvExports, singleSession, minPasswordLength },
+    security: {
+      ...s.security,
+      csvExports,
+      printPolicy,
+      screenWatermark,
+      singleSession,
+      minPasswordLength,
+      passwordMaxAgeDays,
+    },
   }));
   await done(
     admin,
     "Changed settings",
-    `Data & session hardening: CSV exports=${csvExports}, single-session=${singleSession ? "on" : "off"}, min password=${minPasswordLength} chars`,
+    `Data & DLP hardening: CSV=${csvExports}, print=${printPolicy}, watermark=${screenWatermark}, single-session=${singleSession ? "on" : "off"}, minPwd=${minPasswordLength}, rotate=${passwordMaxAgeDays || "off"}d`,
+    true,
   );
-  return { ok: "Data protection and session rules saved." };
+  return { ok: "Data protection, watermark, print, and password rules saved." };
+}
+
+/** Settings > Security: Viewer IP allowlist fence (administrators always bypass so they can never be locked out). */
+export async function saveIpAllowlistAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const ipAllowlistEnabled = form.get("ipAllowlistEnabled") === "on";
+  const rawIps = String(form.get("allowedIps") ?? "");
+  const allowedIps = parseAllowedIps(rawIps);
+  if (ipAllowlistEnabled && allowedIps.length === 0) {
+    return { error: "Enter at least one valid IP address or prefix (e.g. 192.168.1. or 127.0.0.1) before enabling the network fence." };
+  }
+  await updateSettings((s) => ({
+    ...s,
+    security: { ...s.security, ipAllowlistEnabled, allowedIps },
+  }));
+  await done(
+    admin,
+    "Changed settings",
+    ipAllowlistEnabled
+      ? `Viewer IP allowlist: on (${allowedIps.length} rule${allowedIps.length === 1 ? "" : "s"}: ${allowedIps.slice(0, 4).join(", ")})`
+      : "Viewer IP allowlist: off",
+  );
+  return {
+    ok: ipAllowlistEnabled
+      ? `Network fence enabled for viewers (${allowedIps.length} allowed IP/prefix rule${allowedIps.length === 1 ? "" : "s"}). Administrators always retain access from any network.`
+      : "Viewer network fence turned off.",
+  };
+}
+
+/** Settings > Security: 1-click security posture presets (never enforces compulsory 2FA unless the active admin has 2FA). */
+export async function applySecurityPresetAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const preset = String(form.get("preset") ?? "");
+  if (preset !== "balanced" && preset !== "strict" && preset !== "lockdown") {
+    return { error: "Choose one of the listed security presets." };
+  }
+  let skippedTwoStep = false;
+  await updateSettings((s) => {
+    if (preset === "balanced") {
+      return {
+        ...s,
+        security: {
+          ...s.security,
+          requireTwoStep: "none",
+          sessionHours: 12,
+          lockAttempts: 5,
+          lockMinutes: 5,
+          hideOnSignIn: "viewers",
+          idleHideMinutes: 30,
+          idleSignOutMinutes: 0,
+          csvExports: "everyone",
+          printPolicy: "everyone",
+          screenWatermark: "off",
+          singleSession: false,
+          minPasswordLength: 10,
+          passwordMaxAgeDays: 0,
+        },
+      };
+    }
+    if (preset === "strict") {
+      const wantTwoStep = admin.twoFactor ? "admins" : s.security.requireTwoStep;
+      if (!admin.twoFactor && s.security.requireTwoStep === "none") skippedTwoStep = true;
+      return {
+        ...s,
+        security: {
+          ...s.security,
+          requireTwoStep: wantTwoStep,
+          sessionHours: 12,
+          lockAttempts: 5,
+          lockMinutes: 10,
+          hideOnSignIn: "viewers",
+          idleHideMinutes: 15,
+          idleSignOutMinutes: 60,
+          csvExports: "admins",
+          printPolicy: "everyone",
+          screenWatermark: "viewers",
+          singleSession: true,
+          minPasswordLength: 12,
+          passwordMaxAgeDays: 180,
+        },
+      };
+    }
+    // lockdown
+    const wantTwoStep = admin.twoFactor ? "everyone" : s.security.requireTwoStep;
+    if (!admin.twoFactor) skippedTwoStep = true;
+    return {
+      ...s,
+      security: {
+        ...s.security,
+        requireTwoStep: wantTwoStep,
+        sessionHours: 8,
+        lockAttempts: 3,
+        lockMinutes: 15,
+        hideOnSignIn: "everyone",
+        idleHideMinutes: 10,
+        idleSignOutMinutes: 30,
+        csvExports: "disabled",
+        printPolicy: "admins",
+        screenWatermark: "everyone",
+        singleSession: true,
+        minPasswordLength: 14,
+        passwordMaxAgeDays: 90,
+      },
+    };
+  });
+
+  const label = preset === "balanced" ? "Balanced Shop" : preset === "strict" ? "Strict Counter" : "Maximum Lockdown";
+  await done(admin, "Applied security preset", label, true);
+  return {
+    ok: `Applied "${label}" security profile.${skippedTwoStep ? " Compulsory two-step sign-in was left unchanged until you enable two-step on your own account." : ""}`,
+  };
 }
 
 export async function clearLockoutsAction(): Promise<FormState> {

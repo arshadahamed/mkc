@@ -353,7 +353,7 @@ export default async function PriceMonitorPage({ searchParams }: { searchParams:
             {int(eventsData.last30DaysCount)}
             <span className="ml-1.5 text-xs font-normal text-ink-3">last 30d</span>
           </div>
-          <div data-sensitive className="mt-1 flex items-center gap-2 text-xs text-ink-3">
+          <div data-sensitive className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-3">
             <span>{int(store.events.length)} total</span>
             {eventsData.increasesCount > 0 && (
               <span className="inline-flex items-center gap-0.5 text-brand-strong">
@@ -756,7 +756,7 @@ export default async function PriceMonitorPage({ searchParams }: { searchParams:
                   >
                     <ul className="divide-y divide-rule">
                       {driftData.rows.slice(0, 6).map((r) => (
-                        <li key={r.code} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                        <li key={r.code} className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <SeverityTag severity={r.severity} />
@@ -791,7 +791,7 @@ export default async function PriceMonitorPage({ searchParams }: { searchParams:
                   >
                     <ul className="divide-y divide-rule">
                       {historyData.rows.slice(0, 6).map((r) => (
-                        <li key={`${r.kind}-${r.code}`} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                        <li key={`${r.kind}-${r.code}`} className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Tag tone={r.kind === "purchase" ? "amber" : "teal"}>

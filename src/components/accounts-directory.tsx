@@ -104,7 +104,7 @@ export function AccountsDirectory({
       ) : (
         <>
           {/* Desktop Double-Entry Ledger Table */}
-          <DesktopTable>
+          <DesktopTable at="lg">
             <table className="ledger acc-table">
               <thead>
                 <tr>
@@ -231,7 +231,7 @@ export function AccountsDirectory({
           </DesktopTable>
 
           {/* Mobile & Small Tablet Folio Cards */}
-          <div className="print-hide md:hidden">
+          <div className="print-hide lg:hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule bg-sunken/55 px-4 py-2 text-xs">
               <span data-public className="font-medium text-ink-2">
                 {int(total)} account{total === 1 ? "" : "s"}

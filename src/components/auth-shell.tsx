@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { LockKeyhole, Phone, ShieldCheck, Sprout, Wheat } from "lucide-react";
+import { LockKeyhole, MapPin, Phone, ShieldCheck, Sprout, Wheat } from "lucide-react";
 import { LottieIcon } from "@/components/lottie/lottie-icon";
 import { BrandMark } from "@/components/brand-mark";
 import { AuthFeatures } from "@/components/auth-features";
-import { AuthAtmosphereMotes, AuthStageMotion } from "@/components/auth-motion";
+import { AuthAtmosphereMotes, AuthShowcaseButton, AuthShowcasePlaque, AuthStageMotion } from "@/components/auth-motion";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { SiteFooter } from "@/components/site-footer";
 import type { BrandView } from "@/lib/branding";
 
 /**
@@ -24,121 +25,148 @@ export function AuthShell({ brand, title, lead, children }: { brand: BrandView; 
 
   return (
     <AuthStageMotion className="min-h-screen bg-[#eef2ec] dark:bg-canvas lg:grid lg:grid-cols-[1.16fr_1fr] lg:p-4 lg:gap-0">
-      {/* ==================== LEFT EDITORIAL PHOTOGRAPHY STAGE ==================== */}
+      {/* ==================== LEFT EDITORIAL SHOPFRONT PHOTOGRAPHY STAGE ==================== */}
       <section
-        className="auth-hero-stage relative h-[13.75rem] overflow-hidden bg-[#0b1815] text-white sm:h-64 lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] lg:rounded-[1.75rem] lg:ring-1 lg:ring-black/10 lg:shadow-[0_32px_72px_-28px_rgba(9,24,20,0.55)] dark:lg:ring-white/10"
+        className="auth-hero-stage relative h-[15rem] overflow-hidden bg-[#0b1815] text-white sm:h-68 lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] lg:rounded-[1.75rem] lg:ring-1 lg:ring-black/10 lg:shadow-[0_32px_72px_-28px_rgba(9,24,20,0.55)] dark:lg:ring-white/10"
         style={{ paddingTop: "env(safe-area-inset-top)" }}
         aria-label={brand.full}
       >
-        {/* Full-bleed Sri Lankan dawn terraced paddy photograph (self-hosted, GSAP mouse parallax + Ken Burns) */}
+        {/* Layer 1: Full-bleed MKC Trade Center real shopfront photograph (cinematic aperture reveal + GSAP parallax + Ken Burns) */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/images/login-hero-paddy.jpg"
+          src="/images/mkc-shopfront.jpg"
           alt=""
           aria-hidden="true"
-          className="auth-hero-img pointer-events-none absolute -inset-5 h-[calc(100%+2.5rem)] w-[calc(100%+2.5rem)] max-w-none object-cover object-[50%_58%] brightness-[0.86] contrast-[1.06] saturate-[1.08]"
+          className="auth-hero-img auth-hero-base pointer-events-none absolute -inset-5 h-[calc(100%+2.5rem)] w-[calc(100%+2.5rem)] max-w-none object-cover object-[50%_38%] brightness-[0.84] contrast-[1.06] saturate-[1.08] transition-[filter] duration-500 lg:object-[50%_36%]"
         />
 
-        {/* Editorial monsoon-slate + emerald atmospheric grading scrims for razor-sharp typography contrast */}
+        {/* Layer 2: Editorial split-depth atmospheric scrim — keeps top-center shopfront signage vivid while anchoring razor-sharp text below */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(7,19,17,0.88)_0%,rgba(10,27,24,0.58)_34%,rgba(13,34,27,0.34)_60%,rgba(7,18,15,0.88)_100%)]"
+          className="auth-hero-scrim pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(7,19,17,0.78)_0%,rgba(9,24,20,0.28)_24%,rgba(10,27,23,0.18)_42%,rgba(8,21,18,0.76)_66%,rgba(6,16,14,0.94)_100%)] transition-opacity duration-500 lg:bg-[linear-gradient(180deg,rgba(7,19,17,0.76)_0%,rgba(10,27,24,0.22)_26%,rgba(10,27,24,0.20)_44%,rgba(8,21,18,0.82)_66%,rgba(6,16,14,0.95)_100%)]"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(85%_65%_at_18%_16%,rgba(8,22,19,0.72),transparent_68%)]"
+          className="auth-hero-scrim pointer-events-none absolute inset-0 bg-[radial-gradient(80%_55%_at_18%_12%,rgba(8,22,19,0.55),transparent_68%)] transition-opacity duration-500"
         />
 
-        {/* Warm golden-amber horizon dawn bloom + oblique morning sun shafts */}
+        {/* Layer 3: Interactive cursor-tracking daylight spotlight lens — reveals full-vibrancy storefront wherever pointer moves */}
         <div
           aria-hidden="true"
-          className="auth-horizon-glow pointer-events-none absolute -right-16 top-[32%] h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(255,208,122,0.38)_0%,rgba(224,123,18,0.16)_42%,transparent_72%)] opacity-75 blur-2xl mix-blend-screen"
-        />
-        <div aria-hidden="true" className="auth-light-beams pointer-events-none absolute inset-0 opacity-60" />
+          className="auth-spotlight-photo pointer-events-none absolute inset-0 hidden lg:block"
+          style={{ opacity: 0 }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/mkc-shopfront.jpg"
+            alt=""
+            aria-hidden="true"
+            className="auth-hero-img pointer-events-none absolute -inset-5 h-[calc(100%+2.5rem)] w-[calc(100%+2.5rem)] max-w-none object-cover object-[50%_36%] brightness-[1.05] contrast-[1.08] saturate-[1.18]"
+          />
+        </div>
 
-        {/* Fine organic film-grain texture & floating morning-dew golden motes */}
+        {/* Layer 4: Warm sunlight bloom, diagonal glass glint sweep, organic grain & floating motes */}
+        <div
+          aria-hidden="true"
+          className="auth-horizon-glow auth-hero-scrim pointer-events-none absolute -right-16 top-[22%] h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(255,212,130,0.34)_0%,rgba(224,123,18,0.14)_42%,transparent_72%)] opacity-70 blur-2xl mix-blend-screen transition-opacity duration-500"
+        />
+        <div aria-hidden="true" className="auth-light-beams auth-hero-scrim pointer-events-none absolute inset-0 opacity-50 transition-opacity duration-500" />
+        <div aria-hidden="true" className="auth-glass-glint pointer-events-none absolute inset-0" />
         <div aria-hidden="true" className="auth-film-grain pointer-events-none absolute inset-0" />
         <AuthAtmosphereMotes />
 
-        {/* Subtle inner architectural hairline border on desktop */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden rounded-[1.75rem] ring-1 ring-inset ring-white/12 lg:block" />
+        {/* Subtle architectural inner frame & precision corner ticks on desktop */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden rounded-[1.75rem] ring-1 ring-inset ring-white/15 lg:block" />
+        <span aria-hidden="true" className="pointer-events-none absolute left-5 top-5 hidden h-5 w-5 rounded-tl-md border-l border-t border-white/25 lg:block" />
+        <span aria-hidden="true" className="pointer-events-none absolute bottom-5 right-5 hidden h-5 w-5 rounded-br-md border-b border-r border-white/25 lg:block" />
+
+        {/* Unobstructed full-photo showcase location plaque */}
+        <AuthShowcasePlaque />
 
         {/* Foreground Editorial Layout */}
         <div className="relative z-10 flex h-full flex-col px-5 pt-5 sm:px-9 sm:pt-7 lg:px-11 lg:py-9">
           {/* Top bar: Exact FLIP dock target (.brand-nav-shell + #nav-brand-svg — zero vertical transform offset) */}
           <div className="flex items-center justify-between gap-3">
-            <div className="brand-nav-shell relative inline-flex w-fit items-center gap-3 overflow-hidden rounded-2xl bg-[#091714]/55 py-1.5 pl-2 pr-4 ring-1 ring-white/15 backdrop-blur-md">
+            <div className="brand-nav-shell relative inline-flex min-w-0 max-w-full w-fit items-center gap-3 overflow-hidden rounded-2xl bg-[#091714]/65 py-1.5 pl-2 pr-4 ring-1 ring-white/20 backdrop-blur-md">
               <BrandMark logo={brand.logo} size={44} svgId="nav-brand-svg" navTarget />
               <span className="min-w-0 leading-tight">
                 <span className="block truncate font-display text-[1.06rem] font-bold tracking-tight text-white">{brand.company}</span>
-                {brand.system && <span className="block text-[0.76rem] font-medium text-[#b9e29c]/85">{brand.system}</span>}
+                {brand.system && <span className="block truncate text-[0.76rem] font-medium text-[#b9e29c]/90">{brand.system}</span>}
               </span>
             </div>
 
-            <span className="auth-reveal hidden items-center gap-2 rounded-full border border-white/15 bg-[#091714]/50 px-3 py-1.5 text-[0.72rem] font-medium tracking-wide text-white/80 backdrop-blur-md sm:inline-flex">
-              <span className="relative flex h-2 w-2" aria-hidden="true">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#7bb752] opacity-75 motion-reduce:animate-none" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#8fd15f]" />
+            <div className="flex shrink-0 items-center gap-2">
+              <AuthShowcaseButton />
+              <span className="auth-reveal hidden shrink-0 items-center gap-2 rounded-full border border-white/18 bg-[#091714]/60 px-3 py-1.5 text-[0.72rem] font-medium tracking-wide text-white/85 backdrop-blur-md sm:inline-flex">
+                <span className="relative flex h-2 w-2" aria-hidden="true">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#7bb752] opacity-75 motion-reduce:animate-none" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-[#8fd15f]" />
+                </span>
+                BUSY Read-Only Mirror
               </span>
-              BUSY Read-Only Mirror
-            </span>
+            </div>
 
-            <div className="lg:hidden">
+            <div className="shrink-0 lg:hidden">
               <ThemeToggle variant="compact" />
             </div>
           </div>
 
-          {/* Mobile subtle heritage subtitle on banner */}
-          <p className="auth-reveal mt-3 text-[0.72rem] font-medium uppercase tracking-[0.14em] text-[#ffd58a]/85 sm:hidden">
-            Improving Agriculture · Improving Lives
-          </p>
-
-          {/* Desktop monumental editorial headline */}
-          <div className="mt-auto hidden lg:block lg:my-auto lg:max-w-[34rem] lg:py-4">
-            <div className="auth-reveal mb-4 inline-flex items-center gap-2.5 text-[0.72rem] font-semibold uppercase tracking-[0.16em] text-[#ffd58a]/90">
-              <span className="h-px w-7 bg-gradient-to-r from-[#7bb752] to-[#ffd58a]" aria-hidden="true" />
-              Improving Agriculture · Improving Lives
-            </div>
-
-            <h2 className="auth-reveal font-display text-[clamp(2.35rem,3.4vw,3.35rem)] font-bold leading-[1.03] tracking-[-0.03em] text-balance text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.35)]">
-              {useDefaultSplit ? (
-                <>
-                  Every bill, bag and balance from the shop,{" "}
-                  <span className="bg-gradient-to-r from-[#ffe5ad] via-[#ffd07a] to-[#a9df85] bg-clip-text text-transparent">
-                    in one place.
-                  </span>
-                </>
-              ) : (
-                customTagline
-              )}
-            </h2>
-
-            <p className="auth-reveal mt-4 max-w-[44ch] text-[0.94rem] leading-relaxed text-white/74">
-              Live customer balances, invoice net rates, and bag-to-kilo stock figures directly from BUSY — organized for fast counter and back-office lookups.
-            </p>
+          {/* Mobile subtle location badge pinned cleanly over the shopfront banner */}
+          <div className="auth-reveal mt-auto pb-12 sm:pb-16 lg:hidden">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-[#091714]/65 px-3 py-1 text-[0.68rem] font-medium text-[#ffe5ad] backdrop-blur-md">
+              <MapPin size={11} className="text-[#8fd15f]" aria-hidden="true" />
+              No. 69, Kurunegala Rd, Galgamuwa
+            </span>
           </div>
 
-          {/* Bottom desktop frosted spotlight bento grid + heritage strip */}
-          <div className="hidden lg:mt-auto lg:block">
-            <div className="[@media(max-height:740px)]:hidden">
-              <AuthFeatures />
+          {/* Desktop editorial stack anchored smoothly in the lower half so the shopfront signage shines clearly above */}
+          <div className="auth-showcase-fade mt-auto hidden transition-all duration-500 lg:flex lg:flex-col lg:gap-5">
+            <div className="max-w-[34rem]">
+              <div className="auth-reveal mb-3 inline-flex items-center gap-2.5 rounded-full border border-white/15 bg-[#091714]/55 px-3 py-1 text-[0.7rem] font-semibold uppercase tracking-[0.15em] text-[#ffd58a]/95 backdrop-blur-md">
+                <span className="h-px w-5 bg-gradient-to-r from-[#7bb752] to-[#ffd58a]" aria-hidden="true" />
+                Galgamuwa · Improving Agriculture
+              </div>
+
+              <h2 className="auth-reveal font-display text-[clamp(2.05rem,3vw,3.05rem)] font-bold leading-[1.04] tracking-[-0.03em] text-balance text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.55)]">
+                {useDefaultSplit ? (
+                  <>
+                    Every bill, bag and balance from the shop,{" "}
+                    <span className="bg-gradient-to-r from-[#ffe5ad] via-[#ffd07a] to-[#a9df85] bg-clip-text text-transparent">
+                      in one place.
+                    </span>
+                  </>
+                ) : (
+                  customTagline
+                )}
+              </h2>
+
+              <p className="auth-reveal mt-3 max-w-[46ch] text-[0.9rem] leading-relaxed text-white/80 drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
+                Live customer balances, invoice net rates, and bag-to-kilo stock figures directly from BUSY — organized for fast counter and back-office lookups.
+              </p>
             </div>
-            <div className="auth-reveal mt-4 flex items-center justify-between border-t border-white/10 pt-3.5 text-[0.72rem] text-white/55">
-              <span className="inline-flex items-center gap-1.5">
-                <Sprout size={13} className="text-[#8fd15f]" aria-hidden="true" />
-                MKC Trade Center · Kurunegala, Sri Lanka
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-white/65">
-                <ShieldCheck size={13} className="text-[#ffd58a]" aria-hidden="true" />
-                Zero write access to BUSY
-              </span>
+
+            {/* Bottom desktop frosted spotlight bento grid + authentic storefront location strip */}
+            <div>
+              <div className="[@media(max-height:760px)]:hidden">
+                <AuthFeatures />
+              </div>
+              <div className="auth-reveal mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-white/12 pt-3.5 text-[0.72rem] text-white/65">
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin size={13} className="text-[#8fd15f]" aria-hidden="true" />
+                  No. 69, Kurunegala Rd, Galgamuwa · 037 225 3023
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-white/70">
+                  <ShieldCheck size={13} className="text-[#ffd58a]" aria-hidden="true" />
+                  Zero write access to BUSY
+                </span>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
       {/* ==================== RIGHT INTERACTIVE AUTH SANCTUARY ==================== */}
-      <main className="auth-contour-bg relative z-10 -mt-11 flex flex-col items-center px-4 pb-10 sm:-mt-16 sm:px-6 lg:mt-0 lg:min-h-[calc(100vh-2rem)] lg:justify-center lg:px-10 lg:py-8">
+      <main className="auth-contour-bg relative z-10 -mt-11 flex flex-col items-center px-4 pb-10 sm:-mt-16 sm:px-6 lg:mt-0 lg:min-h-[calc(100vh-2rem)] lg:justify-center lg:px-10 lg:pb-8 lg:pt-16">
         {/* Desktop theme switcher floating cleanly in the sanctuary top-right */}
         <div className="absolute right-6 top-5 z-20 hidden lg:block">
           <ThemeToggle variant="auth" />
@@ -198,6 +226,8 @@ export function AuthShell({ brand, title, lead, children }: { brand: BrandView; 
             <span>{brand.loginFooter}</span>
           </div>
         )}
+
+        <SiteFooter variant="auth" />
       </main>
     </AuthStageMotion>
   );

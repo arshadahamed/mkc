@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Eye, EyeOff, MapPin, Phone } from "lucide-react";
 import gsap from "gsap";
 
 const MOTES: Array<{ left: string; bottom: string; size: number; delay: number; dur: number; drift: number }> = [
@@ -14,15 +15,25 @@ const MOTES: Array<{ left: string; bottom: string; size: number; delay: number; 
   { left: "44%", bottom: "34%", size: 2.5, delay: 3.0, dur: 6.6, drift: 15 },
 ];
 
+interface ShowcaseCtx {
+  showcase: boolean;
+  toggle: () => void;
+}
+
+const ShowcaseContext = createContext<ShowcaseCtx>({ showcase: false, toggle: () => {} });
+
 /**
  * Interactive GSAP stage wrapper for AuthShell:
- * - Coordinates the editorial reveal right as the fullscreen brand intro lifts (never shifting #nav-brand-svg).
- * - Adds smooth desktop pointer parallax (gsap.quickTo) on the dawn paddy photograph & golden horizon glow.
- * - Floats delicate morning-dew light motes over the terraces and powers spotlight hover on bento cards.
+ * - Coordinates the editorial reveal + cinematic aperture focus-in on the MKC shopfront photo
+ *   right as the fullscreen brand intro lifts (never shifting #nav-brand-svg).
+ * - Powers synchronized desktop pointer parallax + an interactive cursor-tracking daylight
+ *   spotlight lens that reveals the full-color shopfront beneath the editorial scrim.
+ * - Provides a one-click "Storefront" showcase mode to admire the unobstructed shop photo.
  * - Completely bypasses motion when prefers-reduced-motion: reduce is active.
  */
 export function AuthStageMotion({ children, className }: { children: ReactNode; className?: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const [showcase, setShowcase] = useState(false);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -36,19 +47,37 @@ export function AuthStageMotion({ children, className }: { children: ReactNode; 
     const cleanups: Array<() => void> = [];
 
     const ctx = gsap.context(() => {
-      // Gentle living Ken Burns breath on the dawn paddy hero image
-      const heroImg = root.querySelector<HTMLElement>(".auth-hero-img");
-      if (heroImg) {
-        gsap.fromTo(heroImg, { scale: 1.07 }, { scale: 1.12, duration: 18, ease: "sine.inOut", yoyo: true, repeat: -1 });
+      // Synchronized living Ken Burns motion across both base photo and daylight spotlight layer
+      const heroImgs = root.querySelectorAll<HTMLElement>(".auth-hero-img");
+      if (heroImgs.length) {
+        gsap.fromTo(
+          heroImgs,
+          { scale: 1.13, filter: "blur(5px)" },
+          {
+            scale: 1.04,
+            filter: "blur(0px)",
+            duration: 1.35,
+            ease: "power3.out",
+            onComplete: () => {
+              gsap.to(heroImgs, {
+                scale: 1.095,
+                duration: 20,
+                ease: "sine.inOut",
+                yoyo: true,
+                repeat: -1,
+              });
+            },
+          },
+        );
       }
 
-      // Subtle breathing warm dawn glow on the horizon
+      // Subtle breathing warm golden horizon bloom
       const sunGlow = root.querySelector<HTMLElement>(".auth-horizon-glow");
       if (sunGlow) {
-        gsap.to(sunGlow, { opacity: 0.95, scale: 1.08, duration: 5.5, ease: "sine.inOut", yoyo: true, repeat: -1 });
+        gsap.to(sunGlow, { opacity: 0.9, scale: 1.08, duration: 5.5, ease: "sine.inOut", yoyo: true, repeat: -1 });
       }
 
-      // Floating morning-dew golden pollen motes rising softly over the paddy mist
+      // Floating warm golden motes rising softly over the stage
       const motes = root.querySelectorAll<HTMLElement>(".auth-mote");
       motes.forEach((m, idx) => {
         const cfg = MOTES[idx];
@@ -60,8 +89,8 @@ export function AuthStageMotion({ children, className }: { children: ReactNode; 
             y: -95 - idx * 8,
             x: cfg.drift,
             keyframes: [
-              { opacity: 0.72, scale: 1, duration: cfg.dur * 0.35 },
-              { opacity: 0.45, scale: 0.9, duration: cfg.dur * 0.35 },
+              { opacity: 0.68, scale: 1, duration: cfg.dur * 0.35 },
+              { opacity: 0.4, scale: 0.9, duration: cfg.dur * 0.35 },
               { opacity: 0, scale: 0.5, duration: cfg.dur * 0.3 },
             ],
             duration: cfg.dur,
@@ -72,34 +101,64 @@ export function AuthStageMotion({ children, className }: { children: ReactNode; 
         );
       });
 
-      // Desktop pointer depth parallax (hero photo & horizon flare) + bento spotlight coordinates
+      // Desktop pointer depth parallax + smooth cursor-tracking daylight spotlight lens
       const finePointer = window.matchMedia("(pointer: fine) and (min-width: 1024px)").matches;
       const heroSection = root.querySelector<HTMLElement>(".auth-hero-stage");
-      if (finePointer && heroSection && heroImg) {
-        const xImg = gsap.quickTo(heroImg, "x", { duration: 0.9, ease: "power3.out" });
-        const yImg = gsap.quickTo(heroImg, "y", { duration: 0.9, ease: "power3.out" });
+      const lensLayer = root.querySelector<HTMLElement>(".auth-spotlight-photo");
+      if (finePointer && heroSection && heroImgs.length) {
+        const xImg = gsap.quickTo(heroImgs, "x", { duration: 0.9, ease: "power3.out" });
+        const yImg = gsap.quickTo(heroImgs, "y", { duration: 0.9, ease: "power3.out" });
         const xGlow = sunGlow ? gsap.quickTo(sunGlow, "x", { duration: 1.1, ease: "power3.out" }) : null;
         const yGlow = sunGlow ? gsap.quickTo(sunGlow, "y", { duration: 1.1, ease: "power3.out" }) : null;
+
+        const lensPos = { x: 50, y: 40, op: 0 };
+        const updateLensVars = () => {
+          if (!lensLayer) return;
+          lensLayer.style.setProperty("--lens-x", `${lensPos.x.toFixed(1)}px`);
+          lensLayer.style.setProperty("--lens-y", `${lensPos.y.toFixed(1)}px`);
+          lensLayer.style.opacity = String(lensPos.op);
+        };
+        const qLensX = gsap.quickTo(lensPos, "x", { duration: 0.45, ease: "power3.out", onUpdate: updateLensVars });
+        const qLensY = gsap.quickTo(lensPos, "y", { duration: 0.45, ease: "power3.out", onUpdate: updateLensVars });
+        const qLensOp = gsap.quickTo(lensPos, "op", { duration: 0.35, ease: "power2.out", onUpdate: updateLensVars });
+
+        const onEnter = (e: PointerEvent) => {
+          const rect = heroSection.getBoundingClientRect();
+          lensPos.x = e.clientX - rect.left;
+          lensPos.y = e.clientY - rect.top;
+          updateLensVars();
+          qLensOp(1);
+        };
 
         const onMove = (e: PointerEvent) => {
           const rect = heroSection.getBoundingClientRect();
           if (!rect.width || !rect.height) return;
-          const nx = (e.clientX - rect.left) / rect.width - 0.5;
-          const ny = (e.clientY - rect.top) / rect.height - 0.5;
+          const px = e.clientX - rect.left;
+          const py = e.clientY - rect.top;
+          const nx = px / rect.width - 0.5;
+          const ny = py / rect.height - 0.5;
           xImg(-nx * 18);
           yImg(-ny * 14);
           xGlow?.(nx * 24);
           yGlow?.(ny * 18);
+          qLensX(px);
+          qLensY(py);
+          qLensOp(1);
         };
+
         const onLeave = () => {
           xImg(0);
           yImg(0);
           xGlow?.(0);
           yGlow?.(0);
+          qLensOp(0);
         };
+
+        heroSection.addEventListener("pointerenter", onEnter);
         heroSection.addEventListener("pointermove", onMove);
         heroSection.addEventListener("pointerleave", onLeave);
         cleanups.push(() => {
+          heroSection.removeEventListener("pointerenter", onEnter);
           heroSection.removeEventListener("pointermove", onMove);
           heroSection.removeEventListener("pointerleave", onLeave);
         });
@@ -149,7 +208,6 @@ export function AuthStageMotion({ children, className }: { children: ReactNode; 
 
       const bodyClasses = document.body.classList;
       if (bodyClasses.contains("is-intro-active") && !bodyClasses.contains("is-intro-docking")) {
-        // Hold softly invisible behind the splash curtain, then unveil smoothly as the logo docks
         gsap.set(revealEls, { opacity: 0, y: 20 });
         if (cardEl) gsap.set(cardEl, { opacity: 0, y: 18, scale: 0.985 });
 
@@ -160,7 +218,6 @@ export function AuthStageMotion({ children, className }: { children: ReactNode; 
         });
         observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
-        // Safety fallback so content is never hidden even if intro finishes unexpectedly
         const safeId = window.setTimeout(() => runReveal(0), 3400);
         cleanups.push(() => window.clearTimeout(safeId));
       } else {
@@ -175,14 +232,73 @@ export function AuthStageMotion({ children, className }: { children: ReactNode; 
     };
   }, []);
 
+  // Allow Escape key to exit clear-photo showcase mode cleanly
+  useEffect(() => {
+    if (!showcase) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowcase(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showcase]);
+
   return (
-    <div ref={rootRef} className={className}>
-      {children}
+    <ShowcaseContext.Provider value={{ showcase, toggle: () => setShowcase((v) => !v) }}>
+      <div ref={rootRef} data-showcase={showcase ? "true" : undefined} className={className}>
+        {children}
+      </div>
+    </ShowcaseContext.Provider>
+  );
+}
+
+/** Frosted pill button on the login photo stage to toggle unobstructed full-photo showcase mode. */
+export function AuthShowcaseButton() {
+  const { showcase, toggle } = useContext(ShowcaseContext);
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      aria-pressed={showcase}
+      title={showcase ? "Return to editorial view" : "View full shopfront photograph"}
+      className="auth-reveal hidden shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-[#091714]/60 px-3 py-1.5 text-[0.72rem] font-medium text-white/90 backdrop-blur-md transition-all hover:border-[#ffd58a]/50 hover:bg-[#091714]/80 hover:text-white active:scale-95 lg:inline-flex"
+    >
+      {showcase ? <EyeOff size={13} className="text-[#ffd58a]" aria-hidden /> : <Eye size={13} className="text-[#8fd15f]" aria-hidden />}
+      <span>{showcase ? "Show info" : "View shop"}</span>
+    </button>
+  );
+}
+
+/** Floating glass location plaque revealed cleanly at the bottom when inspecting the full shopfront photo. */
+export function AuthShowcasePlaque() {
+  const { showcase } = useContext(ShowcaseContext);
+  return (
+    <div
+      aria-hidden={!showcase}
+      className={`pointer-events-none absolute inset-x-8 bottom-7 z-20 hidden items-center justify-between gap-4 rounded-2xl border border-white/20 bg-[#091714]/72 px-5 py-3.5 text-white shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-all duration-500 lg:flex ${
+        showcase ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"
+      }`}
+    >
+      <div className="min-w-0">
+        <div className="font-display text-sm font-bold tracking-tight text-white">M.K.C. Trade Center — Storefront</div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-white/75">
+          <span className="inline-flex items-center gap-1">
+            <MapPin size={12} className="text-[#8fd15f]" aria-hidden />
+            No. 69, Kurunegala Road, Galgamuwa
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Phone size={12} className="text-[#ffd58a]" aria-hidden />
+            037 225 3023 · 071 122 0003
+          </span>
+        </div>
+      </div>
+      <span className="shrink-0 rounded-full border border-[#8fd15f]/35 bg-[#1f6b47]/40 px-3 py-1 text-[0.68rem] font-semibold uppercase tracking-wider text-[#d7f9e6]">
+        Main Distributor · Lankem · Baurs · DIMO
+      </span>
     </div>
   );
 }
 
-/** Delicate morning-dew golden pollen motes layered over the dawn paddy stage. */
+/** Delicate floating golden-emerald atmospheric motes layered over the storefront stage. */
 export function AuthAtmosphereMotes() {
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">

@@ -110,7 +110,7 @@ function Tile({
 }) {
   const body = (
     <>
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
         <div className="flex min-w-0 items-center gap-2">
           {icon && (
             <span className={`grid size-7 shrink-0 place-items-center rounded-lg ${iconClass}`} aria-hidden>
@@ -523,7 +523,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </div>
         </section>
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:col-span-7">
+        <div className="grid grid-cols-1 gap-3 xs:grid-cols-2 lg:grid-cols-3 xl:col-span-7 xl:grid-cols-2 2xl:grid-cols-3">
           <Tile
             label="Gross margin (estimate)"
             icon={<Percent size={14} />}
@@ -621,7 +621,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       {/* Chapter 2: Money in and out */}
       <div id="cashflow" className="scroll-mt-20">
         <div className="dash-chapter">Receivables, collections &amp; counters</div>
-        <div className="mb-6 grid gap-5 lg:grid-cols-3">
+        <div className="mb-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           <DashCard title="Owed by customers, by age" aside="as of today" icon={<Hourglass size={15} />} iconClass="bg-coconut-soft text-coconut-ink">
             {owed ? (
               <>
@@ -727,35 +727,37 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             className="xl:col-span-4"
             aside={<RankSwitch label="Rank customers by" param="cust" value={customerRank} sp={sp} options={[["amount", "By value"], ["bills", "By bills"]]} />}
           >
-            <table className="ledger">
-              <thead>
-                <tr>
-                  <NoHead />
-                  <th>Customer</th>
-                  <th className="num">Sales</th>
-                </tr>
-              </thead>
-              <tbody>
-                {d.topCustomers.map((c, idx) => (
-                  <tr key={c.code}>
-                    <RankBadge n={idx + 1} />
-                    <td>
-                      {canCustomers ? (
-                        <Link href={`/customers/${c.code}`} className="-my-1.5 inline-block py-1.5 font-medium">
-                          {c.name}
-                        </Link>
-                      ) : (
-                        <span className="font-medium text-ink">{c.name}</span>
-                      )}
-                      <div className="text-xs text-ink-3">
-                        {int(c.bills)} bill{c.bills === 1 ? "" : "s"}
-                      </div>
-                    </td>
-                    <td className="num font-semibold text-ink">{money(c.amount)}</td>
+            <div className="overflow-x-auto">
+              <table className="ledger">
+                <thead>
+                  <tr>
+                    <NoHead />
+                    <th>Customer</th>
+                    <th className="num">Sales</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {d.topCustomers.map((c, idx) => (
+                    <tr key={c.code}>
+                      <RankBadge n={idx + 1} />
+                      <td>
+                        {canCustomers ? (
+                          <Link href={`/customers/${c.code}`} className="-my-1.5 inline-block py-1.5 font-medium">
+                            {c.name}
+                          </Link>
+                        ) : (
+                          <span className="font-medium text-ink">{c.name}</span>
+                        )}
+                        <div className="text-xs text-ink-3">
+                          {int(c.bills)} bill{c.bills === 1 ? "" : "s"}
+                        </div>
+                      </td>
+                      <td className="num font-semibold text-ink">{money(c.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <p className="border-t border-rule/80 bg-[#f7faf6] px-4 py-2.5 text-xs text-ink-3 dark:bg-sunken/45">Walk-in cash sales are left out.</p>
           </DashCard>
         </div>
@@ -764,7 +766,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       {/* Chapter 4: What needs attention + Stock health */}
       <div id="attention" className="scroll-mt-20">
         <div className="dash-chapter">Attention &amp; stock health</div>
-        <div className="mb-5 grid gap-5 lg:grid-cols-3">
+        <div className="mb-5 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           <DashCard title="Rising and falling" aside="vs previous period" icon={<TrendingUp size={15} />}>
             {d.movers.length ? (
               <ul className="divide-y divide-rule/80">
@@ -790,7 +792,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-sunken">
                           <div className="h-1.5 rounded-full bg-[#a9b3ac]" style={{ width: `${(Math.abs(m.delta) / moverMax) * 100}%` }} />
                         </div>
-                        <span data-sensitive className="tnum w-28 shrink-0 text-right text-xs text-ink-3">
+                        <span data-sensitive className="tnum shrink-0 whitespace-nowrap text-right text-xs text-ink-3">
                           {compact(m.prev)} to {compact(m.cur)}
                         </span>
                       </div>

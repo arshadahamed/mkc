@@ -7,8 +7,8 @@ import { resolveRequestOrigin, safeNextPath } from "@/lib/app-url";
  * Pages still call requireUser(), which re-checks the user, role, device, and permissions.
  */
 // /brand serves the uploaded logo and favicon, /api/health is the zero-secret readiness check,
-// and /manifest.webmanifest + /sw.js enable PWA app installability.
-const PUBLIC = ["/login", "/setup", "/brand", "/api/health", "/manifest.webmanifest", "/sw.js"];
+// /maintenance is the whole-system maintenance notice screen, and /manifest.webmanifest + /sw.js enable PWA installability.
+const PUBLIC = ["/login", "/setup", "/maintenance", "/brand", "/api/health", "/manifest.webmanifest", "/sw.js"];
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

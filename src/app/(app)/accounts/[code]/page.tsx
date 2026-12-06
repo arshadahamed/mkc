@@ -159,7 +159,7 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
           </div>
 
           {/* 5 Frosted Passbook KPI Tiles */}
-          <div data-admin-hero-item className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div data-admin-hero-item className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-5">
             <div data-admin-spot data-tone={nowSide === "zero" ? undefined : nowSide} className="acc-hero-tile">
               <div className="text-xs font-medium text-[#b7cdc4]">Balance today</div>
               <div data-sensitive className="tnum mt-2 font-display text-xl font-bold tracking-tight text-white sm:text-[1.35rem]">
@@ -336,9 +336,9 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
       </FilterBar>
 
       {/* 2-Column Passbook Ledger + Pending Bills / Profile Sidebar */}
-      <div className="grid gap-5 xl:grid-cols-3">
+      <div className="grid gap-5 2xl:grid-cols-3">
         {/* Main Account Passbook */}
-        <section data-admin-reveal className="acc-ledger-card -mx-4 sm:mx-0 xl:col-span-2">
+        <section data-admin-reveal className="acc-ledger-card -mx-4 sm:mx-0 2xl:col-span-2">
           <div className="acc-ledger-head">
             <div className="flex items-center gap-2.5">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-brand/20 bg-brand-soft text-brand-strong">
@@ -360,7 +360,7 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
           {d.entries.length ? (
             <>
               {/* Mobile Passbook Cards */}
-              <div className="print-hide md:hidden">
+              <div className="print-hide lg:hidden">
                 <ul className="space-y-2.5 p-3">
                   {showOpening && (
                     <li className="rounded-xl border border-dashed border-rule bg-sunken/40 px-3.5 py-2.5">
@@ -421,7 +421,7 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
               </div>
 
               {/* Desktop Passbook Table */}
-              <DesktopTable>
+              <DesktopTable at="lg">
                 <table className="ledger acc-table">
                   <thead>
                     <tr>

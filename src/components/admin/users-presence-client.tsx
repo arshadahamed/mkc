@@ -388,12 +388,12 @@ export function UserCardShell({
       data-open={open ? "true" : undefined}
     >
       {/* Card Header Row (left side toggles inspector; right side holds sibling quick actions + Edit button) */}
-      <div className="flex flex-col gap-3 py-3.5 pl-5 pr-4 transition-colors hover:bg-[#f9fbf8] dark:hover:bg-sunken/40 sm:flex-row sm:items-center sm:gap-4 sm:py-4 sm:pl-6 sm:pr-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 py-3.5 pl-5 pr-4 transition-colors hover:bg-[#f9fbf8] dark:hover:bg-sunken/40 sm:gap-4 sm:py-4 sm:pl-6 sm:pr-5">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 cursor-pointer items-start gap-3.5 text-left focus-visible:outline-none sm:items-center"
+          className="flex min-w-[min(100%,15rem)] flex-1 cursor-pointer items-start gap-3.5 text-left focus-visible:outline-none sm:items-center"
         >
           <span className={`usr-avatar ${avatarTone}`}>
             {initialsText}
@@ -461,7 +461,7 @@ export function UserCardShell({
         </button>
 
         {/* Right: Role / 2FA tags + Logs + Direct Sign out & Block/Unblock actions + Edit toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pl-[3.6rem] sm:justify-end sm:pl-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 pl-[3.6rem] sm:ml-auto sm:justify-end sm:pl-0">
           <div className="flex flex-wrap items-center gap-1.5">
             {isSuper ? (
               <span className="super-admin-badge">
@@ -634,7 +634,7 @@ export function UserLiveSessionPanel({
             : "border-rule bg-surface"
       }`}
     >
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-ink">
           <span
             className={`grid size-6 place-items-center rounded-md ${

@@ -90,7 +90,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               key={s.key}
               href={hrefWith("/search", sp, { in: s.key === "all" ? null : s.key })}
               aria-current={scope === s.key ? "page" : undefined}
-              className={`inline-flex h-10 shrink-0 items-center rounded-full border px-4 text-sm md:h-8 md:text-xs ${
+              className={`inline-flex h-10 shrink-0 items-center rounded-full border px-4 text-sm lg:h-8 lg:text-xs ${
                 scope === s.key ? "border-brand bg-brand-soft font-semibold text-brand-strong" : "border-rule text-ink-2 hover:border-brand"
               }`}
             >
@@ -119,7 +119,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
       {sales && period && span && products.length > 0 && <ProductSalesSummary q={q} sp={sp} period={period} span={span} data={sales} />}
 
-      <div className={`grid gap-5 ${scope === "all" ? "lg:grid-cols-3" : sales ? "grid-cols-1" : "max-w-3xl"}`}>
+      <div className={`grid gap-5 ${scope === "all" ? "md:grid-cols-2 xl:grid-cols-3" : sales ? "grid-cols-1" : "max-w-3xl"}`}>
         {customers.length > 0 && (
           <Panel title="Customers" aside={capped(customers.length, "customers") ? <MoreLink scope={scope} k="customers" n={customers.length} sp={sp} /> : undefined}>
             <ul className="divide-y divide-rule">
@@ -153,7 +153,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                       href={hrefWith("/search", sp, { order: k === "name" ? null : k })}
                       scroll={false}
                       aria-current={order === k ? "true" : undefined}
-                      className={`inline-flex h-9 items-center whitespace-nowrap rounded-full border px-3 text-sm md:h-7 md:text-xs ${
+                      className={`inline-flex h-9 items-center whitespace-nowrap rounded-full border px-3 text-sm lg:h-7 lg:text-xs ${
                         order === k ? "border-brand bg-brand-soft font-semibold text-brand-strong" : "border-rule text-ink-2 hover:border-brand"
                       }`}
                     >

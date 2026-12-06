@@ -124,7 +124,7 @@ export function ProductSalesSummary({
                   <span className="flex h-10 items-end md:h-14">
                     {h > 0 && <span data-sensitive className="w-full rounded-t-[2px] bg-brand group-hover:bg-brand-strong" style={{ height: `${h}%` }} />}
                   </span>
-                  <span className={`block border-t border-rule pt-1 text-center text-xs leading-none text-ink-3 ${showLabel ? "" : "invisible md:visible"}`}>
+                  <span className={`flex justify-center whitespace-nowrap border-t border-rule pt-1 text-center text-[10px] leading-none text-ink-3 sm:text-xs ${showLabel ? "" : "invisible md:visible"}`}>
                     {b.label}
                   </span>
                 </>

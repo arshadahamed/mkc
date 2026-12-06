@@ -11,6 +11,7 @@ import { matchRecoveryCode, newRecoveryCodes, newTotpSecret, otpauthUri, verifyT
 import { authAppName, isAuthApp, type AuthApp } from "./auth-apps";
 import { clientIp, endPending, endSession, getCurrentUser, readPending, startPath, startPending, startSession, twoStepRequired } from "./session";
 import { hoursText, withinHours } from "./hours";
+import { ipMatchesAllowlist } from "./ip-fence";
 import { currentDevice, deviceCode, endDeviceWait, readDeviceWait, registerSignIn, startDeviceWait } from "./devices";
 import { deviceSummary, readClientHints, type ClientHints } from "@/lib/device-info";
 import { clearUserPresence, leavePresence, touchPresence } from "@/lib/presence";
@@ -181,9 +182,18 @@ export async function loginAction(_prev: FormState, form: FormData): Promise<For
   }
 
   clearLockoutFor(key);
-  // Settings > Security > sign-in hours (viewers only; checked after the password so the hours aren't shown to strangers).
+  // Settings > Maintenance Mode & Sign-in hours (viewers only; administrators can always sign in).
   if (user.role !== "admin") {
-    const { security } = await getSettings();
+    const { security, maintenance } = await getSettings();
+    if (maintenance.mode.enabled) {
+      await logActivity({ username: user.username, action: "Login blocked (maintenance mode)", ip });
+      const eta = maintenance.mode.expectedBack ? ` Expected back: ${maintenance.mode.expectedBack}.` : "";
+      return { error: `The system is currently in maintenance mode. Only administrators can sign in until maintenance finishes.${eta}` };
+    }
+    if (security.ipAllowlistEnabled && security.allowedIps.length > 0 && !ipMatchesAllowlist(ip, security.allowedIps)) {
+      await logActivity({ username: user.username, action: "Login blocked (network IP fence)", detail: `Blocked IP ${ip}`, ip });
+      return { error: "Viewer accounts can only sign in from approved shop network addresses. Ask an administrator if you are on a new connection." };
+    }
     if (!withinHours(security.viewerHours)) {
       await logActivity({ username: user.username, action: "Login blocked (outside sign-in hours)", detail: hoursText(security.viewerHours), ip });
       return { error: `Viewer accounts can sign in ${hoursText(security.viewerHours)}. Ask an administrator if you need access now.` };
@@ -204,6 +214,14 @@ export async function secondStepAction(_prev: FormState, form: FormData): Promis
   const pending = await readPending();
   if (!pending) return { error: "That sign-in has expired. Enter your username and password again." };
   const { user, next } = pending;
+  if (user.role !== "admin") {
+    const { maintenance } = await getSettings();
+    if (maintenance.mode.enabled) {
+      await endPending();
+      await logActivity({ username: user.username, action: "Login blocked (maintenance mode)", ip });
+      return { error: "The system is currently in maintenance mode. Only administrators can sign in until maintenance finishes." };
+    }
+  }
   const key = user.username.toLowerCase();
   const locked = lockedFor(key);
   if (locked) {

@@ -365,16 +365,16 @@ export function MysqlPanel({ initial }: { initial: MysqlStatus }) {
 
                 {latest ? (
                   <div className="flex flex-col gap-3">
-                    <dl className="grid grid-cols-3 gap-2 text-xs">
-                      <div className="dev-spec-tile">
+                    <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+                      <div className="dev-spec-tile min-w-0">
                         <dt className="text-[0.68rem] text-ink-3">Total rows</dt>
-                        <dd className="tnum mt-0.5 font-display text-sm font-bold text-ink">{n(latest.totalRows)}</dd>
+                        <dd className="tnum mt-0.5 truncate font-display text-sm font-bold text-ink">{n(latest.totalRows)}</dd>
                       </div>
-                      <div className="dev-spec-tile">
+                      <div className="dev-spec-tile min-w-0">
                         <dt className="text-[0.68rem] text-ink-3">Copy time</dt>
-                        <dd className="tnum mt-0.5 font-display text-sm font-bold text-ink">{latest.seconds}s</dd>
+                        <dd className="tnum mt-0.5 truncate font-display text-sm font-bold text-ink">{latest.seconds}s</dd>
                       </div>
-                      <div className="dev-spec-tile">
+                      <div className="dev-spec-tile col-span-2 min-w-0 sm:col-span-1">
                         <dt className="text-[0.68rem] text-ink-3">Triggered by</dt>
                         <dd className="mt-0.5 truncate font-semibold text-ink">{latest.by === "schedule" ? "Scheduled" : latest.by || "Manual"}</dd>
                       </div>
@@ -387,11 +387,11 @@ export function MysqlPanel({ initial }: { initial: MysqlStatus }) {
                         <span>Copied tables ({latest.tables.length})</span>
                         <ChevronDown size={13} className="transition-transform duration-150 group-open/tbl:rotate-180" aria-hidden />
                       </summary>
-                      <ul className="grid grid-cols-2 gap-x-4 gap-y-1 border-t border-rule/70 px-3 py-2 text-xs sm:grid-cols-3">
+                      <ul className="grid grid-cols-1 gap-x-4 gap-y-1 border-t border-rule/70 px-3 py-2 text-xs sm:grid-cols-2 xl:grid-cols-3">
                         {latest.tables.map((t) => (
-                          <li key={t.name} className="flex justify-between gap-2">
-                            <span className="font-mono text-ink-2">{t.name}</span>
-                            <span className="tnum text-ink-3">{n(t.rows)}</span>
+                          <li key={t.name} className="flex min-w-0 justify-between gap-2">
+                            <span className="truncate font-mono text-ink-2">{t.name}</span>
+                            <span className="tnum shrink-0 text-ink-3">{n(t.rows)}</span>
                           </li>
                         ))}
                       </ul>

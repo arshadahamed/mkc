@@ -9,13 +9,15 @@ import { PresencePing } from "@/components/presence-ping";
 import { LiveSalesNotifier } from "@/components/live-sales-notifier";
 import { QuickLookupModal } from "@/components/quick-lookup-modal";
 import { PrintStamp } from "@/components/print-stamp";
+import { SiteFooter } from "@/components/site-footer";
+import { PrintRestrictionGuard, ScreenWatermark } from "@/components/security-watermark";
 import { adminAllowedHere, canAccess, figuresHidden, requireUser } from "@/lib/auth/session";
 import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { getSettings, listDevices, listYears, type ModuleKey } from "@/lib/store";
 import { getDataRange } from "@/lib/queries/common";
 import { date, localDay } from "@/lib/format";
 import Link from "next/link";
-import { CalendarRange } from "lucide-react";
+import { CalendarRange, KeyRound, Wrench } from "lucide-react";
 import { viewingYear } from "@/lib/fy";
 import { activeYear } from "@/lib/years";
 import { BackToCurrentYear } from "@/components/year-switcher";
@@ -46,8 +48,8 @@ const RECORDS: Entry[] = [
   { href: "/years", label: "Financial years", short: "Years", icon: "history", module: "history" },
 ];
 
-/** Phone tab bar: the screens people use on the go, in this order, then "More". */
-const TAB_ORDER: ModuleKey[] = ["customers", "pricelist", "sales", "items", "dashboard", "accounts", "vouchers", "reports", "analysis", "history"];
+/** Phone tab bar: Dashboard first, then everyday counter screens, followed by "More". */
+const TAB_ORDER: ModuleKey[] = ["dashboard", "customers", "pricelist", "sales", "items", "accounts", "vouchers", "reports", "analysis", "history"];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // The layout wraps the account page too, so compulsory two-step is enforced by each page, not here (no redirect loop).
@@ -134,6 +136,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     canAccess(user, "items") ||
     canAccess(user, "customers") ||
     canAccess(user, "reports");
+  const showWatermark =
+    settings.security.screenWatermark === "everyone" ||
+    (settings.security.screenWatermark === "viewers" && user.role !== "admin");
+  const blockPrinting =
+    settings.security.printPolicy === "disabled" ||
+    (settings.security.printPolicy === "admins" && user.role !== "admin");
+  const passwordDate = user.passwordChangedAt || user.createdAt;
+  const todayMs = Date.parse(`${today}T23:59:59Z`);
+  const passwordAgeDays = passwordDate ? Math.max(0, Math.floor((todayMs - Date.parse(passwordDate)) / 86_400_000)) : 0;
+  const passwordExpired =
+    settings.security.passwordMaxAgeDays > 0 && passwordAgeDays >= settings.security.passwordMaxAgeDays;
 
   return (
     <div className="lg:flex">
@@ -142,7 +155,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </Suspense>
       <Rail brand={shellBrand} groups={visibleGroups} user={shellUser} collapsed={collapsed} />
       <div className="min-w-0 flex-1">
-        <MobileTopBar brand={shellBrand} privacy={isPrivate} canQuickLookup={canQuickLookup} />
+        <MobileTopBar brand={shellBrand} dataTo={dataTo} privacy={isPrivate} canQuickLookup={canQuickLookup} />
         <HeaderSearch dataTo={dataTo} copiedAt={copiedAt} privacy={isPrivate} years={yearSwitch} canQuickLookup={canQuickLookup} />
         <main className="mx-auto w-full max-w-[1500px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
           {/* Settings > Branding > Printouts: company heading on every printed page (paper only). */}
@@ -155,25 +168,77 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </div>
             </header>
           )}
+          {blockPrinting && <PrintRestrictionGuard />}
+          {passwordExpired && (
+            <div
+              role="status"
+              className="no-print mb-4 flex flex-col gap-2 rounded-xl border border-coconut/45 bg-coconut-soft/80 px-4 py-2.5 text-xs text-coconut-ink sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <KeyRound size={15} className="shrink-0" aria-hidden />
+                <p className="min-w-0 flex-1">
+                  <b>Password rotation due:</b> Your password was last updated {passwordAgeDays} days ago (policy: every {settings.security.passwordMaxAgeDays} days).
+                </p>
+              </div>
+              <Link
+                href="/account#password"
+                className="inline-flex h-8 shrink-0 items-center rounded-lg bg-coconut-ink px-3 text-xs font-semibold text-white hover:opacity-90"
+              >
+                Update password
+              </Link>
+            </div>
+          )}
+          {settings.maintenance.mode.enabled && (
+            <div
+              role="status"
+              className="no-print mb-4 flex flex-col gap-3 rounded-xl border border-danger/40 bg-danger-soft/85 px-4 py-3 text-sm text-danger sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <Wrench size={18} className="mt-0.5 shrink-0" aria-hidden />
+                <p className="min-w-0 flex-1">
+                  <b>Maintenance mode is active</b> — viewers and non-admin API requests are currently seeing the maintenance screen.
+                  {settings.maintenance.mode.expectedBack ? ` Expected back: ${settings.maintenance.mode.expectedBack}.` : ""}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Link
+                  href="/maintenance?preview=1"
+                  className="inline-flex h-8 items-center rounded-lg border border-danger/35 bg-surface px-3 text-xs font-semibold text-danger hover:bg-danger-soft"
+                >
+                  Preview
+                </Link>
+                <Link
+                  href="/admin/settings?tab=maintenance"
+                  className="inline-flex h-8 items-center rounded-lg bg-danger px-3 text-xs font-semibold text-white hover:opacity-90"
+                >
+                  Manage / Turn off
+                </Link>
+              </div>
+            </div>
+          )}
           {viewing && (
             <>
-              <div role="status" className="no-print mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-coconut/50 bg-coconut-soft px-4 py-3 text-sm text-coconut-ink">
-                <CalendarRange size={18} className="shrink-0" aria-hidden />
-                <p className="min-w-0 flex-1">
-                  <b>Viewing financial year {viewing.label}</b> ({date(viewing.fyStart)} to {date(viewing.fyEnd)}), a previous year. Every screen shows that year&rsquo;s records;
-                  nothing in any year is changed.{" "}
-                  <Link href="/years" className="font-medium underline">
-                    Other years
-                  </Link>
-                </p>
-                <BackToCurrentYear label={currentLabel || "the current year"} />
+              <div role="status" className="no-print mb-4 flex flex-col gap-3 rounded-xl border border-coconut/50 bg-coconut-soft px-4 py-3 text-sm text-coconut-ink sm:flex-row sm:items-center">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <CalendarRange size={18} className="mt-0.5 shrink-0" aria-hidden />
+                  <p className="min-w-0 flex-1">
+                    <b>Viewing financial year {viewing.label}</b> ({date(viewing.fyStart)} to {date(viewing.fyEnd)}), a previous year. Every screen shows that year&rsquo;s records;
+                    nothing in any year is changed.{" "}
+                    <Link href="/years" className="font-medium underline">
+                      Other years
+                    </Link>
+                  </p>
+                </div>
+                <div className="shrink-0 self-start sm:self-center">
+                  <BackToCurrentYear label={currentLabel || "the current year"} />
+                </div>
               </div>
               <p className="mb-2 hidden text-xs font-semibold print:block">Financial year {viewing.label} ({date(viewing.fyStart)} to {date(viewing.fyEnd)})</p>
             </>
           )}
           {notices.length > 0 && <NoticeBanners notices={notices.map(({ id, message, tone, updatedAt }) => ({ id, message, tone, updatedAt }))} />}
           {children}
-          {brand.footer && <footer className="no-print mt-10 border-t border-rule pt-4 text-center text-xs text-ink-3">{brand.footer}</footer>}
+          <SiteFooter note={brand.footer} />
           {(brand.printFooter || settings.branding.printStamp) && (
             <footer className="mt-6 hidden border-t border-rule pt-2 print:block">
               {brand.printFooter && <p className="text-center text-[0.7rem] text-ink-2">{brand.printFooter}</p>}
@@ -182,7 +247,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           )}
         </main>
       </div>
-      <BottomTabs tabs={tabs} groups={visibleGroups} user={shellUser} appName={brand.full} />
+      <BottomTabs
+        tabs={tabs}
+        groups={visibleGroups}
+        user={shellUser}
+        appName={brand.full}
+        dataTo={dataTo}
+        copiedAt={copiedAt}
+        years={yearSwitch}
+      />
       <PrivacyShortcut initial={isPrivate} user={{ name: user.displayName, username: user.username }} />
       <IdleWatch hideAfter={settings.security.idleHideMinutes} signOutAfter={settings.security.idleSignOutMinutes} />
       <PresencePing />
@@ -193,6 +266,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         initialPrivacyHidden={isPrivate}
       />
       {canQuickLookup && <QuickLookupModal />}
+      {showWatermark && <ScreenWatermark username={user.username} company={brand.company} date={today} />}
     </div>
   );
 }

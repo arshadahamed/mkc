@@ -34,10 +34,10 @@ export function VoucherView({ v, backHref, backLabel }: { v: VoucherDetail; back
         actions={<PrintButton />}
       />
 
-      <div className="mb-5 grid gap-5 lg:grid-cols-3">
-        <Panel title={h.partyType === 2 ? "Party" : "Location"} className="lg:col-span-2">
+      <div className="mb-5 grid gap-5 xl:grid-cols-3">
+        <Panel title={h.partyType === 2 ? "Party" : "Location"} className="xl:col-span-2">
           <div className="grid gap-4 p-4 sm:grid-cols-2">
-            <div>
+            <div className="min-w-0">
               <div className="font-display text-lg font-semibold">
                 {h.partyCode && h.partyType === 2 ? <Link href={`/accounts/${h.partyCode}`} className="-my-1.5 inline-block py-1.5 hover:underline">{h.party}</Link> : h.party}
               </div>
@@ -47,7 +47,7 @@ export function VoucherView({ v, backHref, backLabel }: { v: VoucherDetail; back
                 {(h.mobile || h.telNo) && <div>{[h.mobile, h.telNo].filter(Boolean).join(", ")}</div>}
               </div>
             </div>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
               {h.narration1 && (
                 <>
                   <dt className="text-ink-3">Narration</dt>
@@ -87,9 +87,9 @@ export function VoucherView({ v, backHref, backLabel }: { v: VoucherDetail; back
           {h.notes && <p className="border-t border-rule px-4 py-2 text-sm text-ink-2">{h.notes}</p>}
         </Panel>
 
-        <Panel title="Total" className="order-first lg:order-none">
+        <Panel title="Total" className="order-first xl:order-none">
           <div className="p-4">
-            <div data-sensitive className="font-display text-4xl font-bold tracking-tight">{money(h.amount)}</div>
+            <div data-sensitive className="tnum font-display text-3xl font-bold tracking-tight sm:text-4xl xl:text-3xl 2xl:text-4xl">{money(h.amount)}</div>
             {discountTotal > 0.004 && (
               <div className="mt-1 text-sm text-ink-3">
                 List value {money(listTotal)}, discount <span className="font-semibold text-coconut-ink">{money(discountTotal)}</span> ({((discountTotal / (listTotal || 1)) * 100).toFixed(1)}%)
@@ -240,32 +240,34 @@ export function VoucherView({ v, backHref, backLabel }: { v: VoucherDetail; back
         </Panel>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-5 xl:grid-cols-2">
         <Panel title="Accounting entries" aside="Debit is money in to that account">
           {v.accounts.length ? (
-            <table className="ledger">
-              <thead>
-                <tr>
-                  <NoHead />
-                  <th>Account</th>
-                  <th className="num">Debit</th>
-                  <th className="num">Credit</th>
-                </tr>
-              </thead>
-              <tbody>
-                {v.accounts.map((a, idx) => (
-                  <tr key={a.srNo}>
-                    <NoCell n={idx + 1} />
-                    <td>
-                      <Link href={`/accounts/${a.accountCode}`} className="-my-1.5 inline-block py-1.5">{a.account}</Link>
-                      {a.narration && <div className="text-xs text-ink-3">{a.narration}</div>}
-                    </td>
-                    <td className="num">{a.amount < 0 ? money(-a.amount) : ""}</td>
-                    <td className="num">{a.amount > 0 ? money(a.amount) : ""}</td>
+            <div className="overflow-x-auto">
+              <table className="ledger">
+                <thead>
+                  <tr>
+                    <NoHead />
+                    <th>Account</th>
+                    <th className="num">Debit</th>
+                    <th className="num">Credit</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {v.accounts.map((a, idx) => (
+                    <tr key={a.srNo}>
+                      <NoCell n={idx + 1} />
+                      <td>
+                        <Link href={`/accounts/${a.accountCode}`} className="-my-1.5 inline-block py-1.5">{a.account}</Link>
+                        {a.narration && <div className="text-xs text-ink-3">{a.narration}</div>}
+                      </td>
+                      <td className="num">{a.amount < 0 ? money(-a.amount) : ""}</td>
+                      <td className="num">{a.amount > 0 ? money(a.amount) : ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <Empty>This voucher only moves stock.</Empty>
           )}
@@ -273,30 +275,32 @@ export function VoucherView({ v, backHref, backLabel }: { v: VoucherDetail; back
 
         {v.billRefs.length > 0 && (
           <Panel title="Bill references">
-            <table className="ledger">
-              <thead>
-                <tr>
-                  <NoHead />
-                  <th>Reference</th>
-                  <th>Type</th>
-                  <th>Due</th>
-                  <th className="num">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {v.billRefs.map((r, idx) => (
-                  <tr key={idx}>
-                    <NoCell n={idx + 1} />
-                    <td>{r.refNo}</td>
-                    <td>{r.method === 1 ? "New bill" : "Against bill"}</td>
-                    <td>{date(r.dueDate)}</td>
-                    <td className="num">
-                      <DrCr value={r.amount} />
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="ledger">
+                <thead>
+                  <tr>
+                    <NoHead />
+                    <th>Reference</th>
+                    <th>Type</th>
+                    <th>Due</th>
+                    <th className="num">Amount</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {v.billRefs.map((r, idx) => (
+                    <tr key={idx}>
+                      <NoCell n={idx + 1} />
+                      <td>{r.refNo}</td>
+                      <td>{r.method === 1 ? "New bill" : "Against bill"}</td>
+                      <td>{date(r.dueDate)}</td>
+                      <td className="num">
+                        <DrCr value={r.amount} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Panel>
         )}
       </div>

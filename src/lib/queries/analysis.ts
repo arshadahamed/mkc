@@ -30,8 +30,28 @@ grp AS (
 
 export interface RawAnalysis {
   asOf: string;
+  days: number;
   head: { k: "cur" | "prev"; sales: number; returns: number; bills: number; customers: number }[];
-  lines: { k: "cur" | "prev"; list: number; disc: number; net: number; costedNet: number; cost: number; dealerList: number; dealerDisc: number; counterList: number; counterDisc: number }[];
+  lines: {
+    k: "cur" | "prev";
+    list: number;
+    disc: number;
+    net: number;
+    costedNet: number;
+    cost: number;
+    dealerList: number;
+    dealerDisc: number;
+    dealerNet: number;
+    dealerCostedNet: number;
+    dealerCost: number;
+    dealerBills: number;
+    counterList: number;
+    counterDisc: number;
+    counterNet: number;
+    counterCostedNet: number;
+    counterCost: number;
+    counterBills: number;
+  }[];
   products: { code: number; name: string; unit: string | null; supplierCode: number | null; supplier: string | null; net: number; qty: number; list: number; disc: number; costedNet: number | null; cost: number | null; bills: number; customers: number }[];
   discMonths: { month: string; dealer: number; list: number; disc: number; net: number }[];
   discBands: { band: number; lines: number; list: number; disc: number }[];
@@ -42,6 +62,8 @@ export interface RawAnalysis {
   credit90: number;
   stock: { code: number; name: string; unit: string | null; supplierCode: number | null; supplier: string | null; stock: number; price: number; value: number; qty90: number; sales90: number; lastSale: Date | null }[];
   months: { month: string; sales: number; returns: number }[];
+  daily: { day: string; sales: number; returns: number; bills: number }[];
+  returnedProducts: { code: number; name: string; unit: string | null; amount: number; qty: number; bills: number }[];
 }
 
 export async function getAnalysisRaw(from: string, to: string, opts: { dealerSeries?: number[] | null } = {}): Promise<RawAnalysis & { prevFrom: string; prevTo: string }> {
@@ -74,9 +96,9 @@ FROM Tran1 t LEFT JOIN Master1 a ON a.Code = t.MasterCode1
 WHERE t.VchType IN (3, 9) AND t.Date BETWEEN @pf AND @t
 GROUP BY CASE WHEN t.Date >= @f THEN 'cur' ELSE 'prev' END;
 
--- 2. Line totals per period: list value, discount, net, cost; dealer and counter discount.
+-- 2. Line totals per period: list value, discount, net, cost; dealer and counter economics.
 WITH x AS (
-  SELECT CASE WHEN l.Date >= @f THEN 'cur' ELSE 'prev' END AS k, l.D4 * ABS(l.D1) AS list, l.D10 * ABS(l.D1) AS disc, -l.Value3 AS net,
+  SELECT CASE WHEN l.Date >= @f THEN 'cur' ELSE 'prev' END AS k, l.VchCode AS vch, l.D4 * ABS(l.D1) AS list, l.D10 * ABS(l.D1) AS disc, -l.Value3 AS net,
          (${COST_QTY}) * COALESCE(pc.rate, NULLIF(i.D4, 0)) AS cost, CASE WHEN ${dealer} THEN 1 ELSE 0 END AS dealer
   FROM Tran2 l JOIN Master1 i ON i.Code = l.MasterCode1 JOIN Tran1 h ON h.VchCode = l.VchCode
   LEFT JOIN Master1 s ON s.Code = h.VchSeriesCode LEFT JOIN @pc pc ON pc.code = l.MasterCode1
@@ -85,7 +107,15 @@ WITH x AS (
 SELECT k, ISNULL(SUM(list), 0) AS list, ISNULL(SUM(disc), 0) AS disc, ISNULL(SUM(net), 0) AS net,
   ISNULL(SUM(CASE WHEN cost IS NOT NULL THEN net END), 0) AS costedNet, ISNULL(SUM(cost), 0) AS cost,
   ISNULL(SUM(CASE WHEN dealer = 1 THEN list END), 0) AS dealerList, ISNULL(SUM(CASE WHEN dealer = 1 THEN disc END), 0) AS dealerDisc,
-  ISNULL(SUM(CASE WHEN dealer = 0 THEN list END), 0) AS counterList, ISNULL(SUM(CASE WHEN dealer = 0 THEN disc END), 0) AS counterDisc
+  ISNULL(SUM(CASE WHEN dealer = 1 THEN net END), 0) AS dealerNet,
+  ISNULL(SUM(CASE WHEN dealer = 1 AND cost IS NOT NULL THEN net END), 0) AS dealerCostedNet,
+  ISNULL(SUM(CASE WHEN dealer = 1 THEN cost END), 0) AS dealerCost,
+  COUNT(DISTINCT CASE WHEN dealer = 1 THEN vch END) AS dealerBills,
+  ISNULL(SUM(CASE WHEN dealer = 0 THEN list END), 0) AS counterList, ISNULL(SUM(CASE WHEN dealer = 0 THEN disc END), 0) AS counterDisc,
+  ISNULL(SUM(CASE WHEN dealer = 0 THEN net END), 0) AS counterNet,
+  ISNULL(SUM(CASE WHEN dealer = 0 AND cost IS NOT NULL THEN net END), 0) AS counterCostedNet,
+  ISNULL(SUM(CASE WHEN dealer = 0 THEN cost END), 0) AS counterCost,
+  COUNT(DISTINCT CASE WHEN dealer = 0 THEN vch END) AS counterBills
 FROM x GROUP BY k;
 
 -- 3. Every product sold in the period: sales, quantity, discount, cost (costable lines), bills and customers.
@@ -203,6 +233,25 @@ WHERE t.VchType IN (3, 9) AND t.Date <= @t
   AND t.Date >= DATEADD(year, -1, CAST(CAST(CASE WHEN MONTH(@t) >= 4 THEN YEAR(@t) ELSE YEAR(@t) - 1 END AS char(4)) + '-04-01' AS datetime))
 GROUP BY CONVERT(char(7), t.Date, 23)
 ORDER BY month;
+
+-- 13. Daily sales rhythm in the chosen period (used for weekday averages and run-rate).
+SELECT CONVERT(char(10), t.Date, 23) AS day,
+  ISNULL(SUM(CASE WHEN t.VchType = 9 THEN t.VchAmtBaseCur END), 0) AS sales,
+  ISNULL(SUM(CASE WHEN t.VchType = 3 THEN t.VchAmtBaseCur END), 0) AS returns,
+  ISNULL(SUM(CASE WHEN t.VchType = 9 THEN 1 END), 0) AS bills
+FROM Tran1 t
+WHERE t.VchType IN (3, 9) AND t.Date BETWEEN @f AND @t
+GROUP BY CONVERT(char(10), t.Date, 23)
+ORDER BY day;
+
+-- 14. Top returned products in the chosen period (identifies quality, damage or billing friction).
+SELECT TOP 10 i.Code AS code, i.Name AS name, u.Name AS unit,
+  SUM(ABS(l.Value3)) AS amount, SUM(ABS(l.Value1)) AS qty, COUNT(DISTINCT l.VchCode) AS bills
+FROM Tran2 l JOIN Master1 i ON i.Code = l.MasterCode1 LEFT JOIN Master1 u ON u.Code = i.CM1
+WHERE l.RecType = 2 AND l.VchType = 3 AND l.Date BETWEEN @f AND @t
+GROUP BY i.Code, i.Name, u.Name
+HAVING SUM(ABS(l.Value3)) > 0.5
+ORDER BY SUM(ABS(l.Value3)) DESC;
 `;
   const params = { from, to, prevFrom, prevTo };
 
@@ -216,7 +265,7 @@ ORDER BY month;
     { ids: [4, 5, 6, 8], cost: false },
     { ids: [7], cost: false },
     { ids: [9, 10], cost: false },
-    { ids: [11, 12], cost: false },
+    { ids: [11, 12, 13, 14], cost: false },
   ];
   const results = await Promise.all(GROUPS.map((g) => queryMany((g.cost ? head : headNoCost) + g.ids.map((id) => section.get(id)).join("\n"), params)));
   const byId = new Map<number, Record<string, unknown>[]>();
@@ -291,6 +340,7 @@ ORDER BY month;
   return {
     prevFrom,
     prevTo,
+    days: Math.max(1, days),
     asOf: String((set<{ asOf: string }>(0)[0] ?? { asOf: to }).asOf),
     head: set(1),
     lines: set(2),
@@ -304,5 +354,7 @@ ORDER BY month;
     credit90: Number((set<{ credit90: number }>(10)[0] ?? { credit90: 0 }).credit90) || 0,
     stock: set(11),
     months: set(12),
+    daily: set(13),
+    returnedProducts: set(14),
   };
 }

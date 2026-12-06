@@ -69,7 +69,7 @@ function RoleCards({ defaultRole, compact = false }: { defaultRole: Role; compac
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-3">Role</legend>
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 gap-2.5 xs:grid-cols-2">
         <label className="usr-role-card" data-role-opt="viewer" data-usr-spot>
           <input type="radio" name="role" value="viewer" defaultChecked={defaultRole === "viewer"} className="sr-only" />
           <span className="dev-radio-ring mt-0.5" aria-hidden />
@@ -183,9 +183,9 @@ function UserCard({
       moduleDots={MODULES.map((m) => ({ key: m.key, has: u.role === "admin" || u.permissions.includes(m.key) }))}
       twoStepBadge={twoStepBadge}
     >
-      <div className="usr-inspector grid gap-4 border-t border-rule/80 bg-[#f4f7f3] p-4 dark:bg-canvas/75 sm:p-5 lg:grid-cols-12">
+      <div className="usr-inspector grid gap-4 border-t border-rule/80 bg-[#f4f7f3] p-4 dark:bg-canvas/75 sm:p-5 xl:grid-cols-12">
         {/* Left: Profile, Role, Status & Screen Permissions */}
-        <section className="rounded-xl border border-rule bg-surface p-4 sm:p-5 lg:col-span-7">
+        <section className="rounded-xl border border-rule bg-surface p-4 sm:p-5 xl:col-span-7">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-rule/75 pb-3">
             <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-ink">
               <span className="grid size-6 place-items-center rounded-md bg-brand-soft text-brand-strong">
@@ -272,7 +272,7 @@ function UserCard({
         </section>
 
         {/* Right: Live session, Recent Activity Preview, Security & Lifecycle Controls */}
-        <div className="flex flex-col gap-4 lg:col-span-5">
+        <div className="flex flex-col gap-4 xl:col-span-5">
           <UserLiveSessionPanel
             userId={u.id}
             username={u.username}
@@ -286,7 +286,7 @@ function UserCard({
           {/* Recent Activity & Direct Dossier Link */}
           {canViewLogs && (
             <section className="rounded-xl border border-rule bg-surface p-4">
-              <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-ink">
                   <span className="grid size-6 place-items-center rounded-md bg-brand-soft text-brand-strong">
                     <Activity size={14} aria-hidden />
@@ -323,7 +323,7 @@ function UserCard({
           {/* Password Reset */}
           {!protectedFromMe && (
             <section className="rounded-xl border border-rule bg-surface p-4">
-              <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-ink">
                   <span className="grid size-6 place-items-center rounded-md bg-sunken text-ink-2">
                     <KeyRound size={14} aria-hidden />
@@ -362,7 +362,7 @@ function UserCard({
                   : "border-rule bg-surface"
             }`}
           >
-            <div className="mb-2.5 flex items-center justify-between gap-2">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-ink">
                 <span
                   className={`grid size-6 place-items-center rounded-md ${
@@ -584,7 +584,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
           </div>
 
           {/* 5 Interactive Glassmorphic KPI Cards (Online now + Directory Totals) */}
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-5">
             <OnlineKpiCard
               href={hrefWith("/admin/users", sp, { status: status === "online" ? null : "online" })}
               active={status === "online"}
@@ -670,7 +670,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       </header>
 
       {/* Main 2-Column Workspace: Directory + Sticky Onboarding Studio */}
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_23.5rem]">
+      <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_23.5rem]">
         <div className="min-w-0">
           {/* Unified Role Pills, Search & Filter Toolbar */}
           <div className="usr-toolbar no-print mb-4 flex flex-col gap-3.5 p-3.5 sm:p-4">

@@ -129,12 +129,12 @@ function SearchSelectInner({ name, options, defaultValue = "", emptyLabel, searc
   }
 
   return (
-    <div className={`flex flex-col gap-1 ${className}`}>
+    <div className={`flex min-w-0 flex-col gap-1 ${className}`}>
       {/* Its own label rather than <Field>: a list inside a <label> would re-trigger the input on every click. */}
       <label htmlFor={`${id}-input`} className="text-xs font-medium text-ink-3">
         {label}
       </label>
-      <div className="relative md:w-64">
+      <div className={`relative w-full ${/\bw-/.test(className) ? "" : "md:w-64"}`}>
       <input type="hidden" name={name} value={value} />
       <input
         ref={inputRef}
@@ -166,7 +166,7 @@ function SearchSelectInner({ name, options, defaultValue = "", emptyLabel, searc
           else closeList();
         }}
         onKeyDown={onKeyDown}
-        className="field-input pr-9"
+        className="field-input w-full pr-9"
       />
       {value ? (
         <button
@@ -187,7 +187,7 @@ function SearchSelectInner({ name, options, defaultValue = "", emptyLabel, searc
 
       {open && (
         <div
-          className="absolute left-0 top-full z-30 mt-1 w-full overflow-hidden rounded-lg border border-rule bg-surface shadow-[0_10px_28px_-10px_rgba(23,32,27,0.3)] md:w-80"
+          className="absolute left-0 top-full z-30 mt-1 w-full max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-rule bg-surface shadow-[0_10px_28px_-10px_rgba(23,32,27,0.3)] md:w-80"
           onMouseDown={(e) => e.preventDefault()}
         >
           <ul ref={listRef} id={listId} role="listbox" aria-label={label} className="max-h-[min(18rem,50vh)] overflow-y-auto py-1">

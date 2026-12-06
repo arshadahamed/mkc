@@ -169,8 +169,8 @@ function DeviceRow({ d, current }: { d: DeviceRecord; current: boolean }) {
       data-expired={expired ? "true" : undefined}
       open={d.status === "pending"}
     >
-      <summary className="flex cursor-pointer list-none flex-col gap-3 py-3.5 pl-5 pr-4 transition-colors hover:bg-[#f9fbf8] dark:hover:bg-sunken/50 sm:flex-row sm:items-center sm:gap-4 sm:py-4 sm:pl-6 sm:pr-5">
-        <span className="flex min-w-0 flex-1 items-start gap-3.5 sm:items-center">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 py-3.5 pl-5 pr-4 transition-colors hover:bg-[#f9fbf8] dark:hover:bg-sunken/50 sm:gap-4 sm:py-4 sm:pl-6 sm:pr-5">
+        <span className="flex min-w-[min(100%,15rem)] flex-1 items-start gap-3.5 sm:items-center">
           <span className={`dev-icon-badge ${iconTone}`}>
             <Icon size={20} aria-hidden />
             {d.status === "pending" ? (
@@ -215,7 +215,7 @@ function DeviceRow({ d, current }: { d: DeviceRecord; current: boolean }) {
           </span>
         </span>
 
-        <span className="flex flex-wrap items-center justify-between gap-2 pl-[3.6rem] sm:justify-end sm:pl-0">
+        <span className="flex flex-wrap items-center justify-between gap-2 pl-[3.6rem] sm:ml-auto sm:justify-end sm:pl-0">
           <span className="flex flex-wrap items-center gap-1.5">
             <Tag tone={expired ? "red" : st.tone}>{expired ? `Ended ${d.expiresAt}` : st.label}</Tag>
             {d.permissions && <Tag>{d.permissions.length} screens</Tag>}
@@ -729,11 +729,11 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
       {/* Approval Gate Policy Deck */}
       <section className="dev-policy-deck no-print mb-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule/80 px-4 py-3.5 sm:px-5">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-8 place-items-center rounded-lg bg-brand-soft text-brand-strong">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-strong">
               <ShieldCheck size={17} aria-hidden />
             </span>
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-[0.95rem] font-semibold leading-tight text-ink">Who needs approval for a new device</h2>
               <p className="text-xs text-ink-3">Choose how strict the sign-in gate is for unfamiliar browsers and phones.</p>
             </div>
@@ -744,7 +744,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
         </div>
 
         <ActionForm action={saveDevicePolicyAction} submit="Save policy" className="p-4 sm:p-5">
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 xl:grid-cols-3">
             {RULES.map((r) => {
               const TierIcon = r.Icon;
               return (
@@ -778,10 +778,10 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
       </section>
 
       {/* Unified Status Tabs & Search Command Toolbar */}
-      <div className="dev-toolbar no-print mb-5 flex flex-col gap-3 p-3 sm:p-3.5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="dev-toolbar no-print mb-5 flex flex-col gap-3 p-3 sm:p-3.5 xl:flex-row xl:items-center xl:justify-between">
         <nav
           aria-label="Device status"
-          className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:pb-0"
+          className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:pb-0"
         >
           {TABS.map((t) => {
             const active = tab === t.key;
@@ -829,7 +829,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
           )}
         </nav>
 
-        <form method="get" className="flex flex-col gap-2 sm:flex-row sm:items-center lg:w-full lg:max-w-md">
+        <form method="get" className="flex flex-col gap-2 sm:flex-row sm:items-center xl:w-full xl:max-w-md">
           <input type="hidden" name="status" value={tab} />
           {unnamedOnly && <input type="hidden" name="unnamed" value="1" />}
           <label className="dev-search-wrap min-w-0 flex-1">

@@ -5,6 +5,8 @@ import {
   BarChart3,
   Boxes,
   CalendarRange,
+  Compass,
+  Layers,
   Package,
   Percent,
   Sparkles,
@@ -21,8 +23,10 @@ export interface AnalysisNavItem {
 }
 
 const ICONS = {
+  strategy: Compass,
   findings: Sparkles,
   summary: BarChart3,
+  channels: Layers,
   products: Package,
   suppliers: Truck,
   discounts: Percent,

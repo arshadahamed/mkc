@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "0.1.0",
+  "version": "1.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3002",
@@ -10,7 +10,10 @@
     "icons": "node scripts/generate-lottie-icons.mjs",
     "setup": "node scripts/setup-windows.mjs",
     "verify": "node scripts/verify-setup.mjs",
-    "test": "node scripts/test-app.mjs"
+    "test": "node scripts/test-app.mjs",
+    "version:patch": "node scripts/bump-version.mjs patch",
+    "version:minor": "node scripts/bump-version.mjs minor",
+    "version:major": "node scripts/bump-version.mjs major"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

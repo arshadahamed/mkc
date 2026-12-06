@@ -101,7 +101,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
 
       {/* Profile header */}
       <section className="-mx-4 mb-5 border-y border-rule bg-surface sm:mx-0 sm:rounded-xl sm:border">
-        <div className="flex flex-col gap-5 p-5 md:flex-row md:items-center">
+        <div className="flex flex-col gap-5 p-5 xl:flex-row xl:items-center">
           <div className="flex min-w-0 items-center gap-4">
             <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-brand font-display text-xl font-bold text-white ring-4 ring-brand-soft">{initials(user.displayName)}</span>
             <div className="min-w-0">
@@ -120,7 +120,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               </div>
             </div>
           </div>
-          <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-3 border-t border-rule pt-4 md:ml-auto md:max-w-xl md:grid-cols-3 md:border-l md:border-t-0 md:pl-6 md:pt-0">
+          <dl className="grid flex-1 grid-cols-2 gap-x-4 gap-y-3 border-t border-rule pt-4 sm:grid-cols-3 sm:gap-x-6 xl:ml-auto xl:max-w-xl xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0">
             <Fact label="Last sign-in">{user.lastLoginAt ? appTime(user.lastLoginAt) : "Not recorded"}</Fact>
             <Fact label="Password changed">{passwordDate ? ago(passwordDate) : "Not recorded"}</Fact>
             <Fact label="Account created">{full?.createdAt ? appTime(full.createdAt).split(",")[0] : "Not recorded"}</Fact>

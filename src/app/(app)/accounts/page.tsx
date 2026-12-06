@@ -184,7 +184,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           </div>
 
           {/* 4 Frosted Ledger Spotlight KPI Tiles */}
-          <div data-admin-hero-item className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div data-admin-hero-item className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
             {/* Tile 1: Accounts Count */}
             <div data-admin-spot className="acc-hero-tile">
               <div className="flex items-center justify-between gap-2 text-xs text-[#b7cdc4]">

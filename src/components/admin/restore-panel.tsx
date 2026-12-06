@@ -191,14 +191,14 @@ export function RestorePanel({
         {dbs.length ? (
           <ul className="divide-y divide-rule/80">
             {dbs.map(([name, r]) => (
-              <li key={name} className="flex flex-col gap-3 px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:gap-5">
-                <div className="flex min-w-56 items-center gap-2.5">
+              <li key={name} className="flex flex-col gap-3 px-4 py-3.5 sm:px-5 xl:flex-row xl:items-center xl:gap-5">
+                <div className="flex min-w-0 items-center gap-2.5 xl:min-w-56">
                   <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${r.ok ? "bg-brand-soft text-brand-strong" : "bg-danger-soft text-danger"}`}>
                     {r.ok ? <CircleCheck size={16} /> : <CircleX size={16} />}
                   </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-semibold text-ink">{name}</span>
+                      <span className="break-all font-mono text-sm font-semibold text-ink">{name}</span>
                       {name === appDatabase && (
                         <span className="rounded-full border border-brand/25 bg-brand-soft px-2 py-0.5 text-[0.68rem] font-semibold text-brand-strong">
                           used by the website
@@ -209,7 +209,7 @@ export function RestorePanel({
                 </div>
 
                 {r.ok ? (
-                  <dl className="grid flex-1 grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                  <dl className="grid flex-1 grid-cols-2 gap-2 text-xs xl:grid-cols-4">
                     <div className="dev-spec-tile">
                       <dt className="text-[0.68rem] text-ink-3">Restored</dt>
                       <dd className="mt-0.5 font-semibold text-ink">{when(r.restoredAt)}</dd>
@@ -393,11 +393,11 @@ export function RestorePanel({
                         </dl>
                         {h.backupSets > 1 && <p className="mt-2.5 text-xs text-ink-3">The file holds {h.backupSets} backups; the newest one will be used.</p>}
 
-                        <div className="mt-4 grid gap-3 rounded-xl border border-danger/20 bg-surface p-3.5 md:grid-cols-[1fr_1fr_auto] md:items-end">
-                          <label className="flex flex-col gap-1.5 text-xs font-medium text-ink-3">
+                        <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-danger/20 bg-surface p-3.5 md:grid-cols-2 md:items-end xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                          <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-ink-3">
                             Restore into
                             <select
-                              className="field-input md:w-full"
+                              className="field-input max-w-full md:w-full"
                               value={target}
                               onChange={(e) => {
                                 setTarget(e.target.value);
@@ -413,10 +413,10 @@ export function RestorePanel({
                               ))}
                             </select>
                           </label>
-                          <label className="flex flex-col gap-1.5 text-xs font-medium text-ink-3">
+                          <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-ink-3">
                             Type the database name to confirm
                             <input
-                              className="field-input md:w-full"
+                              className="field-input max-w-full md:w-full"
                               value={confirm}
                               onChange={(e) => setConfirm(e.target.value)}
                               placeholder={target}
@@ -425,21 +425,21 @@ export function RestorePanel({
                               disabled={busy}
                             />
                           </label>
-                          <div className="flex gap-2">
+                          <div className="flex gap-2 md:col-span-2 xl:col-span-1">
                             <button
                               type="button"
                               disabled={busy || confirm !== target || !target}
                               onClick={() => post({ action: "restore-upload", id: u.id, target, confirm })}
-                              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-danger px-4 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40 md:h-9 md:text-xs"
+                              className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-danger px-4 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40 md:h-9 md:text-xs"
                             >
-                              {h.existingDatabases.includes(target) ? `Replace ${target}` : `Restore as new ${target || "database"}`}
+                              <span className="truncate">{h.existingDatabases.includes(target) ? `Replace ${target}` : `Restore as new ${target || "database"}`}</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => remove(u.id)}
                               disabled={busy}
                               aria-label={`Remove ${u.fileName}`}
-                              className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-rule bg-surface text-ink-3 transition-colors hover:border-danger hover:bg-danger-soft/40 hover:text-danger md:h-9 md:w-9"
+                              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-rule bg-surface text-ink-3 transition-colors hover:border-danger hover:bg-danger-soft/40 hover:text-danger md:h-9 md:w-9"
                             >
                               <Trash2 size={15} />
                             </button>
@@ -471,9 +471,9 @@ export function RestorePanel({
       {job && (
         <section data-sys-panel className="sys-panel" aria-live="polite">
           <div className="sys-panel-header">
-            <div className="flex items-center gap-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
               <span
-                className={`grid size-8 place-items-center rounded-lg ${
+                className={`grid size-8 shrink-0 place-items-center rounded-lg ${
                   job.state === "running"
                     ? "bg-brand-soft text-brand-strong"
                     : job.state === "done"
@@ -485,8 +485,8 @@ export function RestorePanel({
                 {job.state === "done" && <CircleCheck size={16} />}
                 {job.state === "failed" && <CircleX size={16} />}
               </span>
-              <div>
-                <h2 className="font-display text-sm font-semibold text-ink">
+              <div className="min-w-0">
+                <h2 className="break-words font-display text-sm font-semibold text-ink">
                   {job.state === "running" ? "Restoring" : job.state === "done" ? "Restore finished" : "Restore failed"}: {job.label}
                 </h2>
                 <p className="text-xs text-ink-3">

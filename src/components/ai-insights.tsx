@@ -252,7 +252,7 @@ export function AiInsights({ isAdmin }: { isAdmin: boolean }) {
         <button
           type="button"
           onClick={() => setHidden(false)}
-          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-rule bg-surface px-3 text-xs font-semibold text-ink-2 hover:border-brand md:h-8"
+          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-rule bg-surface px-3 text-xs font-semibold text-ink-2 hover:border-brand lg:h-8"
         >
           <Eye size={14} aria-hidden /> Show
         </button>
@@ -262,68 +262,72 @@ export function AiInsights({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <section className="-mx-4 mb-5 border-y border-rule bg-surface sm:mx-0 sm:rounded-xl sm:border" aria-labelledby="ai-title">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-4 py-3">
-        <span className="grid size-8 place-items-center rounded-lg bg-slate text-coconut">
-          <Sparkles size={16} aria-hidden />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 id="ai-title" className="font-display text-base font-semibold text-ink">
-            BusyPos insights
-          </h2>
-          <p className="text-xs text-ink-3">{e ? `Last 30 days to ${dayName(e.period.to)}, made ${isToday ? "today" : dayName(e.date)} at ${timeOf(e.generatedAt)}` : "A daily strategic briefing from the last 30 days"}</p>
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2.5 border-b border-rule px-4 py-3">
+        <div className="flex min-w-0 flex-1 basis-52 items-center gap-3">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate text-coconut">
+            <Sparkles size={16} aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="ai-title" className="font-display text-base font-semibold text-ink">
+              BusyPos insights
+            </h2>
+            <p className="text-xs text-ink-3">{e ? `Last 30 days to ${dayName(e.period.to)}, made ${isToday ? "today" : dayName(e.date)} at ${timeOf(e.generatedAt)}` : "A daily strategic briefing from the last 30 days"}</p>
+          </div>
         </div>
-        {view && view.days.length > 1 && (
-          <label className="flex items-center gap-1.5 text-xs text-ink-3">
-            <span className="sr-only">Show the briefing for</span>
-            <select
-              value={day}
-              onChange={(ev) => {
-                setDay(ev.target.value);
-                void load(ev.target.value);
-              }}
-              disabled={busy !== null}
-              className="h-9 rounded-md border border-rule bg-surface px-2 text-xs text-ink-2 md:h-8"
+        <div className="flex flex-wrap items-center gap-2">
+          {view && view.days.length > 1 && (
+            <label className="flex items-center gap-1.5 text-xs text-ink-3">
+              <span className="sr-only">Show the briefing for</span>
+              <select
+                value={day}
+                onChange={(ev) => {
+                  setDay(ev.target.value);
+                  void load(ev.target.value);
+                }}
+                disabled={busy !== null}
+                className="h-9 rounded-md border border-rule bg-surface px-2 text-xs text-ink-2 lg:h-8"
+              >
+                <option value="">Today</option>
+                {view.days
+                  .filter((d) => d !== new Date().toLocaleDateString("en-CA"))
+                  .map((d) => (
+                    <option key={d} value={d}>
+                      {dayName(d)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          {view?.enabled && view.configured && (
+            <button
+              type="button"
+              onClick={regenerate}
+              disabled={busy !== null || view.manualLeft <= 0}
+              title={view.manualLeft <= 0 ? "Today's regenerations are used up" : `${view.manualLeft} of ${view.maxPerDay} left today`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-rule bg-surface px-3 text-xs font-semibold text-ink-2 hover:border-brand disabled:opacity-50 lg:h-8"
             >
-              <option value="">Today</option>
-              {view.days
-                .filter((d) => d !== new Date().toLocaleDateString("en-CA"))
-                .map((d) => (
-                  <option key={d} value={d}>
-                    {dayName(d)}
-                  </option>
-                ))}
-            </select>
-          </label>
-        )}
-        {view?.enabled && view.configured && (
+              <RefreshCw size={14} className={busy === "regen" ? "animate-spin" : ""} aria-hidden />
+              {busy === "regen" ? "Thinking…" : e ? "Regenerate" : "Make insights"}
+              {view.manualLeft > 0 && <span className="font-normal text-ink-3">({view.manualLeft} left)</span>}
+            </button>
+          )}
           <button
             type="button"
-            onClick={regenerate}
-            disabled={busy !== null || view.manualLeft <= 0}
-            title={view.manualLeft <= 0 ? "Today's regenerations are used up" : `${view.manualLeft} of ${view.maxPerDay} left today`}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-rule bg-surface px-3 text-xs font-semibold text-ink-2 hover:border-brand disabled:opacity-50 md:h-8"
+            onClick={() => setHidden(true)}
+            aria-label="Hide BusyPos insights"
+            title="Hide BusyPos insights (you can show them again)"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-ink-3 hover:bg-sunken hover:text-ink lg:h-8"
           >
-            <RefreshCw size={14} className={busy === "regen" ? "animate-spin" : ""} aria-hidden />
-            {busy === "regen" ? "Thinking…" : e ? "Regenerate" : "Make insights"}
-            {view.manualLeft > 0 && <span className="font-normal text-ink-3">({view.manualLeft} left)</span>}
+            <EyeOff size={14} aria-hidden /> Hide
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setHidden(true)}
-          aria-label="Hide BusyPos insights"
-          title="Hide BusyPos insights (you can show them again)"
-          className="inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-ink-3 hover:bg-sunken hover:text-ink md:h-8"
-        >
-          <EyeOff size={14} aria-hidden /> Hide
-        </button>
+        </div>
       </header>
 
       {error && (
         <div className="flex items-start gap-2 border-b border-rule bg-danger-soft/50 px-4 py-2.5 text-sm text-danger" role="alert">
           <CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
           <span className="flex-1">{error}</span>
-          <button type="button" onClick={() => void load(day)} className="text-xs font-semibold underline">
+          <button type="button" onClick={() => void load(day)} className="inline-flex min-h-9 shrink-0 items-center px-2 text-xs font-semibold underline lg:min-h-0">
             Try again
           </button>
         </div>

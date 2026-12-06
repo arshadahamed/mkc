@@ -10,12 +10,19 @@ import {
   CircleAlert,
   CircleCheck,
   Clock,
+  Compass,
   Eye,
   Flame,
+  Gauge,
+  Layers,
   Package,
   Percent,
   PhoneCall,
+  RotateCcw,
+  ShieldCheck,
   Sparkles,
+  Store,
+  Target,
   TrendingDown,
   TrendingUp,
   Truck,
@@ -25,7 +32,7 @@ import {
 import { canAccess, requireUser } from "@/lib/auth/session";
 import { dateRange, str, type SearchParams } from "@/lib/queries/common";
 import { getAnalysisRaw } from "@/lib/queries/analysis";
-import { buildAnalysis, type Analysis, type Finding, type Segment } from "@/lib/analysis";
+import { buildAnalysis, type Analysis, type Finding, type Segment, type SupplierTier } from "@/lib/analysis";
 import { getSettings } from "@/lib/store";
 import { AGE_RAMP, SERIES } from "@/lib/chart-colors";
 import { Empty, NoCell, NoHead, Tag } from "@/components/ui";
@@ -34,7 +41,8 @@ import { InfoTip } from "@/components/tip";
 import { PrintButton } from "@/components/print-button";
 import { AdminSurfaceMotion } from "@/components/admin/admin-surface-motion";
 import { AnalysisSectionNav, type AnalysisNavItem } from "@/components/analysis-section-nav";
-import { ConcentrationCurve, DiscountBands, DiscountTrend, SeasonChart } from "@/components/analysis-charts";
+import { ConcentrationCurve, DiscountBands, DiscountTrend, SeasonChart, TradingDayChart } from "@/components/analysis-charts";
+import { StrategicPlaybook } from "@/components/analysis-strategy";
 import { discountTone } from "@/components/discount-cells";
 import { compact, date, int, money, qty } from "@/lib/format";
 
@@ -105,7 +113,7 @@ function Stat({
 }) {
   return (
     <div data-admin-spot data-tone={tone} className="anl-kpi min-w-0">
-      <div className="flex items-start justify-between gap-2 text-xs text-ink-3">
+      <div className="flex flex-wrap items-start justify-between gap-1.5 text-xs text-ink-3">
         <span className="inline-flex items-center gap-1 font-medium leading-snug">
           {label}
           {tip && <InfoTip text={tip} />}
@@ -140,7 +148,7 @@ function BentoGrid({ children, cols = 3 }: { children: ReactNode; cols?: 2 | 3 |
     2: "grid-cols-1 sm:grid-cols-2",
     3: "grid-cols-1 sm:grid-cols-3",
     4: "grid-cols-2 lg:grid-cols-4",
-    6: "grid-cols-2 sm:grid-cols-3 xl:grid-cols-6",
+    6: "grid-cols-2 sm:grid-cols-3 2xl:grid-cols-6",
   }[cols];
   return <div className={`grid gap-3 ${cls}`}>{children}</div>;
 }
@@ -334,6 +342,69 @@ const STOCK_COLOR: Record<string, string> = {
   out: "#6f3a04",
 };
 
+const SUPPLIER_TIER_TONE: Record<SupplierTier, "green" | "amber" | "red" | "teal" | "grey"> = {
+  "Core Profit Engine": "green",
+  "Volume Driver": "amber",
+  "Capital Heavy": "red",
+  "High-Margin Growth": "teal",
+  "Steady Partner": "grey",
+};
+
+/** Specialist takeaway strip placed inside every chapter to translate data into management direction. */
+function SpecialistTakeaway({ label = "Specialist takeaway", text }: { label?: string; text: string }) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-brand/25 bg-brand-soft/45 px-4 py-3 text-xs leading-relaxed text-ink-2 dark:bg-brand/15">
+      <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg bg-brand text-white" aria-hidden>
+        <Compass size={13} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <span className="mr-1.5 font-display text-[0.72rem] font-bold uppercase tracking-wider text-brand-strong">
+          {label}:
+        </span>
+        <span data-sensitive>{text}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Circular executive health gauge (0–100) rendered in crisp SVG without heavy dependencies. */
+function HealthGauge({ score, grade, tone }: { score: number; grade: string; tone: "good" | "watch" | "act" }) {
+  const r = 42;
+  const circ = 2 * Math.PI * r;
+  const dash = (Math.max(0, Math.min(100, score)) / 100) * circ;
+  const stroke = tone === "good" ? "#1f6b47" : tone === "watch" ? "#e07b12" : "#b42318";
+  const badgeCls =
+    tone === "good"
+      ? "bg-brand-soft text-brand-strong"
+      : tone === "watch"
+        ? "bg-coconut-soft text-coconut-ink"
+        : "bg-danger-soft text-danger";
+
+  return (
+    <div className="relative grid size-28 shrink-0 place-items-center">
+      <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden>
+        <circle cx="50" cy="50" r={r} fill="none" stroke="var(--color-sunken)" strokeWidth="8.5" />
+        <circle
+          cx="50"
+          cy="50"
+          r={r}
+          fill="none"
+          stroke={stroke}
+          strokeWidth="8.5"
+          strokeLinecap="round"
+          strokeDasharray={`${dash} ${circ}`}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span data-sensitive className="tnum font-display text-2xl font-extrabold leading-none text-ink">
+          {score}
+        </span>
+        <span className={`mt-1 rounded-full px-2 py-px text-[0.65rem] font-bold ${badgeCls}`}>Grade {grade}</span>
+      </div>
+    </div>
+  );
+}
+
 export default async function AnalysisPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requireUser("analysis");
   const sp = await searchParams;
@@ -347,6 +418,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const a: Analysis = buildAnalysis(raw, {
     restockDays: settings.thresholds.restockDays,
     slowDays: settings.thresholds.slowDays,
+    minMarginPct: settings.thresholds.minMarginPct,
   });
 
   const hasPrev = a.prev.bills > 0;
@@ -371,11 +443,13 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
 
   const actCount = a.findings.filter((f) => f.tone === "act").length;
   const watchCount = a.findings.filter((f) => f.tone === "watch").length;
+  const urgentStrategyCount = a.strategies.filter((s) => s.priority === "critical" || s.priority === "high").length;
   const over90Share = a.owed.total > 0 ? (a.owed.buckets[3] / a.owed.total) * 100 : 0;
 
   const navItems: AnalysisNavItem[] = [
+    { id: "strategy", label: "Strategy & Health", badge: urgentStrategyCount || undefined, badgeTone: urgentStrategyCount > 0 ? "danger" : "brand" },
     { id: "findings", label: "Key findings", badge: actCount || undefined, badgeTone: "danger" },
-    { id: "summary", label: "Summary" },
+    { id: "summary", label: "Summary & Cash" },
     { id: "products", label: "Products", badge: a.lowMarginStars.length || undefined, badgeTone: "amber" },
     { id: "suppliers", label: "Suppliers" },
     { id: "discounts", label: "Discounts" },
@@ -415,14 +489,29 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
               </div>
 
               <h1 className="font-display text-[1.75rem] font-bold leading-tight tracking-tight text-white md:text-[2.1rem]">
-                Analysis
+                Strategic Business Analysis
               </h1>
-              <p className="mt-1.5 max-w-[70ch] text-sm leading-relaxed text-[#bdd0c9]">
-                What sells, what earns, where discounts go, who to call, money to collect, and stock to act on &mdash; distilled from live BUSY records.
+              <p className="mt-1.5 max-w-[72ch] text-sm leading-relaxed text-[#bdd0c9]">
+                Executive health scorecard, channel profitability, working-capital efficiency, and prioritized manager recommendations distilled from live BUSY records.
               </p>
             </div>
 
             <div className="no-print flex flex-wrap items-center gap-2">
+              <a
+                href="#strategy"
+                className={`inline-flex h-9 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold backdrop-blur-xs transition-colors ${
+                  a.health.tone === "good"
+                    ? "border-[#7fe0a5]/40 bg-[#1f6b47]/40 text-[#d7f9e6] hover:bg-[#1f6b47]/60"
+                    : a.health.tone === "watch"
+                      ? "border-[#ffbe6b]/40 bg-[#e07b12]/25 text-[#ffe0b2] hover:bg-[#e07b12]/40"
+                      : "border-[#fca5a5]/45 bg-[#b42318]/40 text-[#fecaca] hover:bg-[#b42318]/60"
+                }`}
+              >
+                <Gauge size={14} aria-hidden />
+                <span data-sensitive className="tnum">
+                  Health {a.health.score}/100 ({a.health.grade})
+                </span>
+              </a>
               {actCount > 0 && (
                 <a
                   href="#findings"
@@ -448,10 +537,10 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
           </div>
 
           {/* 4 Frosted Hero Executive Spotlight Tiles */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 xs:grid-cols-2 xl:grid-cols-4">
             {/* 1. Net Sales */}
             <a href="#summary" data-admin-spot data-admin-hero-item className="anl-hero-tile group">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-medium text-[#b8cbc5] group-hover:text-white">Net sales</span>
                 <Delta hasBefore={hasPrev} now={a.cur.net} before={a.prev.net} onDark />
               </div>
@@ -465,7 +554,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
 
             {/* 2. Gross Margin */}
             <a href="#products" data-admin-spot data-admin-hero-item className="anl-hero-tile group">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-medium text-[#b8cbc5] group-hover:text-white">Gross margin</span>
                 <Delta hasBefore={hasPrev} now={a.cur.marginPct} before={a.prev.marginPct} points onDark />
               </div>
@@ -479,7 +568,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
 
             {/* 3. Discount Impact */}
             <a href="#discounts" data-admin-spot data-admin-hero-item data-tone="amber" className="anl-hero-tile group">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-medium text-[#b8cbc5] group-hover:text-white">Discounts given</span>
                 <Delta hasBefore={hasPrev} now={a.cur.disc} before={a.prev.disc} invert onDark />
               </div>
@@ -499,7 +588,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
               data-tone={over90Share >= 20 ? "danger" : undefined}
               className="anl-hero-tile group"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-medium text-[#b8cbc5] group-hover:text-white">Owed by customers</span>
                 <Wallet size={14} className={over90Share >= 20 ? "text-[#fca5a5]" : "text-[#5eead4]"} aria-hidden />
               </div>
@@ -527,6 +616,192 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
 
       {/* ==================== STICKY SCROLL-SPY SECTION RIBBON ==================== */}
       <AnalysisSectionNav items={navItems} />
+
+      {/* ==================== 00 · EXECUTIVE HEALTH & STRATEGIC MANAGER PLAYBOOK ==================== */}
+      <section id="strategy" className="mb-10 scroll-mt-32" data-admin-reveal>
+        <div className="anl-sec-head">
+          <span className="anl-sec-badge" aria-hidden>
+            <Compass size={17} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="tnum rounded-md bg-brand-soft px-1.5 py-0.5 font-mono text-[0.66rem] font-bold tracking-wider text-brand-strong">
+                ADVISORY
+              </span>
+              <h2 className="font-display text-xl font-bold tracking-tight text-ink sm:text-[1.35rem]">
+                Business Health &amp; Strategic Playbook
+              </h2>
+            </div>
+            <p className="mt-1 max-w-[82ch] text-sm leading-relaxed text-ink-3">
+              Weighted 5-pillar diagnostic scorecard, quantified LKR profit &amp; cash opportunity levers, and prioritized action plans tailored to your current trading numbers.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          {/* Composite Health Gauge + 5 Strategic Pillars */}
+          <div className="grid gap-4 xl:grid-cols-12">
+            {/* Composite Health Card */}
+            <div className="anl-card -mx-4 flex flex-col justify-between p-5 sm:mx-0 xl:col-span-4">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-3">
+                    <ShieldCheck size={14} className="text-brand-strong" aria-hidden />
+                    Executive Health Index
+                  </span>
+                  <InfoTip text="Weighted score across Profitability (25%), Pricing & Discounts (20%), Cash & Receivables (20%), Inventory & Capital (20%), and Growth & Customers (15%)." />
+                </div>
+
+                <div className="mt-4 flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left xl:flex-col xl:text-center 2xl:flex-row 2xl:text-left">
+                  <HealthGauge score={a.health.score} grade={a.health.grade} tone={a.health.tone} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-ink-3">Specialist verdict</div>
+                    <p data-sensitive className="mt-1 text-sm font-medium leading-relaxed text-ink">
+                      {a.health.verdict}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-2 border-t border-rule pt-3.5 text-xs">
+                <a
+                  href={a.health.strongest.href}
+                  className="rounded-xl border border-brand/25 bg-brand-soft/45 px-3 py-2 transition-colors hover:border-brand/50"
+                >
+                  <div className="text-[0.65rem] font-bold uppercase tracking-wider text-brand-strong">Strongest pillar</div>
+                  <div className="mt-0.5 truncate font-semibold text-ink">{a.health.strongest.label}</div>
+                  <div data-sensitive className="tnum text-[0.72rem] font-bold text-brand-strong">
+                    {a.health.strongest.score}/100 ({a.health.strongest.grade})
+                  </div>
+                </a>
+                <a
+                  href={a.health.weakest.href}
+                  className="rounded-xl border border-coconut/35 bg-coconut-soft/45 px-3 py-2 transition-colors hover:border-coconut/60"
+                >
+                  <div className="text-[0.65rem] font-bold uppercase tracking-wider text-coconut-ink">Focus first</div>
+                  <div className="mt-0.5 truncate font-semibold text-ink">{a.health.weakest.label}</div>
+                  <div data-sensitive className="tnum text-[0.72rem] font-bold text-coconut-ink">
+                    {a.health.weakest.score}/100 ({a.health.weakest.grade})
+                  </div>
+                </a>
+              </div>
+            </div>
+
+            {/* 5 Weighted Strategic Pillar Cards */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:col-span-8 2xl:grid-cols-3">
+              {a.health.pillars.map((p) => {
+                const barColor =
+                  p.tone === "good" ? "var(--color-brand)" : p.tone === "watch" ? "var(--color-coconut)" : "var(--color-danger)";
+                const pillTone =
+                  p.tone === "good"
+                    ? "bg-brand-soft text-brand-strong"
+                    : p.tone === "watch"
+                      ? "bg-coconut-soft text-coconut-ink"
+                      : "bg-danger-soft text-danger";
+                return (
+                  <a
+                    key={p.key}
+                    href={p.href}
+                    className="group flex min-w-0 flex-col justify-between rounded-2xl border border-rule bg-surface p-4 shadow-2xs transition-all hover:border-brand/45"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold leading-snug text-ink group-hover:text-brand-strong">{p.label}</div>
+                          <div className="text-[0.68rem] text-ink-3">Weight {p.weight}%</div>
+                        </div>
+                        <span data-sensitive className={`tnum shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${pillTone}`}>
+                          {p.score} · {p.grade}
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-sunken" aria-hidden>
+                        <span className="block h-full rounded-full" style={{ width: `${p.score}%`, background: barColor }} />
+                      </div>
+
+                      <div data-sensitive className="tnum mt-2 text-xs font-semibold text-ink-2">
+                        {p.headline}
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-rule/70 pt-2 text-[0.72rem] text-ink-3">
+                      <span data-sensitive className="truncate">
+                        {p.topLever}
+                      </span>
+                      <ArrowUpRight size={13} className="shrink-0 opacity-60 group-hover:text-brand-strong group-hover:opacity-100" aria-hidden />
+                    </div>
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Quantified What-If Financial Opportunity Levers */}
+          <Card
+            icon={<Target size={14} />}
+            title="Quantified Financial Levers (What-If Opportunity)"
+            aside={
+              <span data-sensitive className="tnum">
+                +{compact(a.totalProfitUpside)} profit · +{compact(a.totalCashUnlock)} cash potential
+              </span>
+            }
+          >
+            <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
+              {a.levers.map((lv) => (
+                <a
+                  key={lv.id}
+                  href={lv.href}
+                  className="group flex min-w-0 flex-col justify-between rounded-xl border border-rule/85 bg-canvas/60 p-3.5 transition-all hover:border-brand/45 hover:bg-surface"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wider ${
+                          lv.kind === "profit" ? "bg-brand-soft text-brand-strong" : "bg-credit-soft text-credit"
+                        }`}
+                      >
+                        {lv.kind === "profit" ? "Profit lift" : "Cash unlock"}
+                      </span>
+                      <ArrowUpRight size={13} className="text-ink-3/60 group-hover:text-brand-strong" aria-hidden />
+                    </div>
+                    <div className="mt-2 text-xs font-semibold text-ink">{lv.label}</div>
+                    <div
+                      data-sensitive
+                      className={`tnum mt-1 font-display text-xl font-extrabold leading-tight ${
+                        lv.value > 0 ? (lv.kind === "profit" ? "text-brand-strong" : "text-credit") : "text-ink-3"
+                      }`}
+                    >
+                      {lv.value > 0 ? `+${compact(lv.value)}` : "Captured"}
+                    </div>
+                    <div data-sensitive className="mt-0.5 text-[0.7rem] font-medium text-ink-3">
+                      {lv.assumption}
+                    </div>
+                  </div>
+                  <p data-sensitive className="mt-2 border-t border-rule/70 pt-2 text-[0.72rem] leading-relaxed text-ink-2">
+                    {lv.detail}
+                  </p>
+                </a>
+              ))}
+            </div>
+          </Card>
+
+          {/* Interactive Prioritized Strategic Manager Playbook */}
+          <div>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-base font-bold text-ink">Strategic Manager Action Playbook</h3>
+                <p className="text-xs text-ink-3">
+                  Prioritized commercial initiatives ranked by urgency and LKR impact — filter by discipline to assign weekly actions.
+                </p>
+              </div>
+              <span data-public className="tnum rounded-full border border-rule bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink-2">
+                {a.strategies.length} recommendation{a.strategies.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            <StrategicPlaybook items={a.strategies} />
+          </div>
+        </div>
+      </section>
 
       {/* ==================== EXECUTIVE FINDINGS DECK ==================== */}
       <FindingsDeck items={a.findings} />
@@ -590,6 +865,366 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
             tone="teal"
           />
         </BentoGrid>
+
+        {/* Profit Waterfall + Working Capital & CFO Efficiency */}
+        <div className="grid gap-4 xl:grid-cols-2">
+          {/* Profit Bridge Waterfall */}
+          <Card
+            icon={<Layers size={14} />}
+            title="Profit Bridge (List Value → Gross Profit)"
+            aside={`${pct(a.capital.waterfall.costedShare, 0)} costed`}
+          >
+            <div className="space-y-3 p-4">
+              {[
+                {
+                  label: "List price value",
+                  value: a.capital.waterfall.list,
+                  share: 100,
+                  color: "#475569",
+                  sign: "",
+                },
+                {
+                  label: "Less: Discounts given",
+                  value: a.capital.waterfall.disc,
+                  share: a.capital.waterfall.list > 0 ? (a.capital.waterfall.disc / a.capital.waterfall.list) * 100 : 0,
+                  color: "#e07b12",
+                  sign: "−",
+                },
+                {
+                  label: "Less: Sales returns",
+                  value: a.capital.waterfall.returns,
+                  share: a.capital.waterfall.list > 0 ? (a.capital.waterfall.returns / a.capital.waterfall.list) * 100 : 0,
+                  color: "#b42318",
+                  sign: "−",
+                },
+                {
+                  label: "Net realised sales",
+                  value: a.capital.waterfall.netSales,
+                  share: a.capital.waterfall.list > 0 ? (a.capital.waterfall.netSales / a.capital.waterfall.list) * 100 : 0,
+                  color: "#0a706b",
+                  sign: "",
+                  bold: true,
+                },
+                {
+                  label: "Less: Cost of goods (costed lines)",
+                  value: a.capital.waterfall.cost,
+                  share: a.capital.waterfall.list > 0 ? (a.capital.waterfall.cost / a.capital.waterfall.list) * 100 : 0,
+                  color: "#64748b",
+                  sign: "−",
+                },
+                {
+                  label: "Gross profit earned",
+                  value: a.capital.waterfall.grossProfit,
+                  share: a.capital.waterfall.list > 0 ? (a.capital.waterfall.grossProfit / a.capital.waterfall.list) * 100 : 0,
+                  color: "#1f6b47",
+                  sign: "",
+                  bold: true,
+                },
+              ].map((step) => (
+                <div key={step.label} className="space-y-1">
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className={step.bold ? "font-semibold text-ink" : "text-ink-2"}>{step.label}</span>
+                    <span data-sensitive className={`tnum ${step.bold ? "font-display text-sm font-bold text-ink" : "font-medium text-ink-2"}`}>
+                      {step.sign}
+                      {compact(step.value)}{" "}
+                      <span className="text-[0.7rem] font-normal text-ink-3">({pct(step.share)})</span>
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-sunken" aria-hidden>
+                    <span
+                      className="block h-full rounded-full"
+                      style={{ width: `${Math.max(step.value > 0 ? 2 : 0, Math.min(100, step.share))}%`, background: step.color }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {/* Working Capital & CFO Efficiency */}
+          <Card
+            icon={<Wallet size={14} />}
+            title="Working Capital & Inventory Efficiency"
+            aside={a.capital.shortWindow ? `${a.periodDays}d window` : "Annualized"}
+          >
+            <div className="grid grid-cols-1 gap-3 p-4 xs:grid-cols-2">
+              <div className="rounded-xl border border-rule/85 bg-canvas/60 p-3.5">
+                <div className="flex items-center justify-between gap-1 text-xs text-ink-3">
+                  <span className="font-medium">GMROI</span>
+                  <InfoTip text="Gross Margin Return on Inventory = Annualized Gross Profit ÷ Current Stock Value. Above 1.5× is strong; below 1.0× means too much cash is tied up in slow stock." />
+                </div>
+                <div
+                  data-sensitive
+                  className={`tnum mt-1.5 font-display text-2xl font-bold leading-none ${
+                    a.capital.gmroi !== null && a.capital.gmroi >= 1.5
+                      ? "text-brand-strong"
+                      : a.capital.gmroi !== null && a.capital.gmroi < 1
+                        ? "text-danger"
+                        : "text-ink"
+                  }`}
+                >
+                  {a.capital.gmroi !== null ? `${a.capital.gmroi.toFixed(2)}×` : "–"}
+                </div>
+                <div className="mt-1 text-[0.72rem] text-ink-3">
+                  {a.capital.stockTurnover !== null ? `${a.capital.stockTurnover.toFixed(1)}× annual stock turns` : "Gross profit per Rs 1 stock"}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-rule/85 bg-canvas/60 p-3.5">
+                <div className="flex items-center justify-between gap-1 text-xs text-ink-3">
+                  <span className="font-medium">Operating Cash Cycle</span>
+                  <InfoTip text="Days Inventory Outstanding (DIO) + Days Sales Outstanding (DSO). Shows total days from paying for stock until customer cash arrives." />
+                </div>
+                <div
+                  data-sensitive
+                  className={`tnum mt-1.5 font-display text-2xl font-bold leading-none ${
+                    a.capital.cashCycleDays !== null && a.capital.cashCycleDays > 120 ? "text-coconut-ink" : "text-ink"
+                  }`}
+                >
+                  {a.capital.cashCycleDays !== null ? `${Math.round(a.capital.cashCycleDays)} days` : "–"}
+                </div>
+                <div data-sensitive className="mt-1 text-[0.72rem] text-ink-3">
+                  {a.capital.dio !== null ? `${Math.round(a.capital.dio)}d stock` : "–"} +{" "}
+                  {a.capital.dso !== null ? `${Math.round(a.capital.dso)}d credit` : "–"}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-rule/85 bg-canvas/60 p-3.5">
+                <div className="flex items-center justify-between gap-1 text-xs text-ink-3">
+                  <span className="font-medium">Working Capital Employed</span>
+                  <InfoTip text="Current Customer Receivables + Inventory at purchase cost — total cash invested in day-to-day shop operations." />
+                </div>
+                <div data-sensitive className="tnum mt-1.5 font-display text-2xl font-bold leading-none text-ink">
+                  {compact(a.capital.totalWorkingCapital)}
+                </div>
+                <div data-sensitive className="mt-1 text-[0.72rem] text-ink-3">
+                  {pct(a.capital.inventorySharePct, 0)} stock &middot; {pct(a.capital.receivablesSharePct, 0)} receivables
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-rule/85 bg-canvas/60 p-3.5">
+                <div className="flex items-center justify-between gap-1 text-xs text-ink-3">
+                  <span className="font-medium">Trapped Capital</span>
+                  <InfoTip text="Cash stuck in >90-day overdue receivables + dead stock + 6+ month overstock. Releasing this funds growth without borrowing." />
+                </div>
+                <div
+                  data-sensitive
+                  className={`tnum mt-1.5 font-display text-2xl font-bold leading-none ${
+                    a.capital.trappedSharePct >= 30 ? "text-danger" : a.capital.trappedSharePct >= 15 ? "text-coconut-ink" : "text-brand-strong"
+                  }`}
+                >
+                  {compact(a.capital.trappedCapital)}
+                </div>
+                <div data-sensitive className="mt-1 text-[0.72rem] text-ink-3">
+                  {pct(a.capital.trappedSharePct, 0)} of working capital
+                </div>
+              </div>
+            </div>
+          </Card>
+        </div>
+
+        {/* Channel Economics: Wholesale Dealers vs. Retail Counter */}
+        <Card
+          icon={<Store size={14} />}
+          title="Channel Economics: Wholesale Dealers vs. Retail Counter"
+          aside={
+            <span data-sensitive className="tnum">
+              {Math.abs(a.channels.marginSpreadPts).toFixed(1)} pt margin spread
+            </span>
+          }
+        >
+          <div className="grid gap-3 p-4 md:grid-cols-2">
+            {[
+              {
+                key: "dealer",
+                name: "Wholesale Dealers",
+                sub: "Wholesale invoice series",
+                color: SERIES.dealer,
+                data: a.channels.dealer,
+              },
+              {
+                key: "counter",
+                name: "Retail Counter",
+                sub: "Counter & cash/card invoices",
+                color: SERIES.counter,
+                data: a.channels.counter,
+              },
+            ].map((ch) => (
+              <div key={ch.key} className="rounded-xl border border-rule/85 bg-canvas/60 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span aria-hidden className="size-2.5 rounded-full" style={{ background: ch.color }} />
+                      <span className="font-display text-sm font-bold text-ink">{ch.name}</span>
+                    </div>
+                    <div className="text-xs text-ink-3">{ch.sub}</div>
+                  </div>
+                  <Delta hasBefore={hasPrev && ch.data.prevNet > 0} now={ch.data.net} before={ch.data.prevNet} />
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div>
+                    <div className="text-[0.68rem] text-ink-3">Net sales</div>
+                    <div data-sensitive className="tnum font-display text-base font-bold text-ink">
+                      {compact(ch.data.net)}
+                    </div>
+                    <div data-sensitive className="tnum text-[0.68rem] text-ink-3">
+                      {pct(ch.data.salesShare, 0)} of sales
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[0.68rem] text-ink-3">Gross margin</div>
+                    <div data-sensitive className="tnum font-display text-base font-bold text-brand-strong">
+                      {pct(ch.data.marginPct)}
+                    </div>
+                    <div data-sensitive className="tnum text-[0.68rem] text-ink-3">
+                      {pct(ch.data.profitShare, 0)} of profit
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[0.68rem] text-ink-3">Avg discount</div>
+                    <div data-sensitive className="tnum font-display text-base font-bold text-coconut-ink">
+                      {pct(ch.data.discPct)}
+                    </div>
+                    <div data-sensitive className="tnum text-[0.68rem] text-ink-3">
+                      {compact(ch.data.disc)} off
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[0.68rem] text-ink-3">Avg bill</div>
+                    <div data-sensitive className="tnum font-display text-base font-bold text-ink">
+                      {compact(ch.data.avgBill)}
+                    </div>
+                    <div data-public className="tnum text-[0.68rem] text-ink-3">
+                      {int(ch.data.bills)} bills
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-3 space-y-1">
+                  <div className="flex justify-between text-[0.68rem] text-ink-3">
+                    <span>Revenue share vs. Profit share</span>
+                    <span data-sensitive className="tnum font-semibold text-ink-2">
+                      {pct(ch.data.salesShare, 0)} rev / {pct(ch.data.profitShare, 0)} profit
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-sunken" aria-hidden>
+                    <span className="block h-full rounded-full" style={{ width: `${Math.max(2, ch.data.salesShare)}%`, background: ch.color }} />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+
+        {/* Trading Rhythm (Mon–Sun) + Sales Returns & Leakage */}
+        <div className="grid gap-4 xl:grid-cols-2">
+          <Card
+            icon={<Clock size={14} />}
+            title="Weekly Trading Rhythm & Run-Rate"
+            aside={`${int(a.rhythm.tradingDays)} active day${a.rhythm.tradingDays === 1 ? "" : "s"}`}
+          >
+            <div className="space-y-4 p-4">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl border border-rule/80 bg-canvas/60 px-2.5 py-2">
+                  <div className="text-[0.66rem] text-ink-3">Avg daily sales</div>
+                  <div data-sensitive className="tnum mt-0.5 font-display text-sm font-bold text-ink sm:text-base">
+                    {compact(a.rhythm.avgDailySales)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-rule/80 bg-canvas/60 px-2.5 py-2">
+                  <div className="text-[0.66rem] text-ink-3">Avg bills / day</div>
+                  <div data-public className="tnum mt-0.5 font-display text-sm font-bold text-ink sm:text-base">
+                    {a.rhythm.avgDailyBills.toFixed(1)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-rule/80 bg-canvas/60 px-2.5 py-2">
+                  <div className="text-[0.66rem] text-ink-3">Annual run-rate</div>
+                  <div data-sensitive className="tnum mt-0.5 font-display text-sm font-bold text-brand-strong sm:text-base">
+                    {compact(a.rhythm.annualSalesRunRate)}
+                  </div>
+                </div>
+              </div>
+              <TradingDayChart data={a.rhythm.weekdays} />
+            </div>
+          </Card>
+
+          <Card
+            icon={<RotateCcw size={14} />}
+            title="Sales Returns & Quality Leakage"
+            aside={
+              <span data-sensitive className="tnum">
+                {pct(a.returns.ratePct)} of gross sales
+              </span>
+            }
+          >
+            <div className="p-4">
+              <div className="mb-3 grid grid-cols-2 gap-2.5">
+                <div className="rounded-xl border border-rule/80 bg-canvas/60 px-3.5 py-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs text-ink-3">
+                    <span>Return rate</span>
+                    <Delta hasBefore={hasPrev} now={a.returns.ratePct} before={a.returns.prevRatePct} invert points />
+                  </div>
+                  <div
+                    data-sensitive
+                    className={`tnum mt-1 font-display text-xl font-bold leading-none ${
+                      a.returns.ratePct >= 2 ? "text-danger" : "text-ink"
+                    }`}
+                  >
+                    {pct(a.returns.ratePct)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-rule/80 bg-canvas/60 px-3.5 py-2.5">
+                  <div className="text-xs text-ink-3">Total returns value</div>
+                  <div data-sensitive className="tnum mt-1 font-display text-xl font-bold leading-none text-ink">
+                    {compact(a.returns.amount)}
+                  </div>
+                </div>
+              </div>
+
+              {a.returns.topItems.length ? (
+                <Table
+                  head={
+                    <>
+                      <th>Most returned product</th>
+                      <th className="num">Returned</th>
+                      <th className="num">Qty</th>
+                      <th className="num">Return %</th>
+                    </>
+                  }
+                >
+                  {a.returns.topItems.slice(0, 6).map((r, idx) => (
+                    <tr key={r.code}>
+                      <NoCell n={idx + 1} />
+                      <td className="font-medium">{item(r.code, r.name)}</td>
+                      <td data-sensitive className="num font-semibold text-danger">
+                        {compact(r.amount)}
+                      </td>
+                      <td className="num">
+                        {qty(r.qty)} <span className="text-xs text-ink-3">{r.unit}</span>
+                      </td>
+                      <td data-sensitive className="num">
+                        {r.returnPct !== null ? (
+                          <span
+                            className={`tnum inline-block rounded-md px-1.5 py-0.5 text-xs font-bold ${
+                              r.returnPct >= 5 ? "bg-danger-soft text-danger" : "text-ink-2"
+                            }`}
+                          >
+                            {pct(r.returnPct)}
+                          </span>
+                        ) : (
+                          "–"
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </Table>
+              ) : (
+                <Empty>No sales returns recorded in these dates — clean order fulfilment.</Empty>
+              )}
+            </div>
+          </Card>
+        </div>
       </Section>
 
       {/* ==================== 02 · PRODUCTS ==================== */}
@@ -600,6 +1235,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         title="Where the money comes from"
         lead="Products ranked by sales. A few always bring most of the money: keep those in stock and watch their margin."
       >
+        <SpecialistTakeaway text={a.takeaways.products} />
         <div className="grid gap-4 xl:grid-cols-2">
           <Card
             icon={<TrendingUp size={14} />}
@@ -639,7 +1275,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
           </Card>
 
           <div className="flex min-w-0 flex-col gap-4">
-            <Card icon={<TrendingDown size={14} />} title="Best sellers with thin margin" aside="A products under 8%">
+            <Card icon={<TrendingDown size={14} />} title="Best sellers with thin margin" aside={`A products under ${settings.thresholds.minMarginPct}%`}>
               {a.lowMarginStars.length ? (
                 <Table
                   head={
@@ -791,18 +1427,25 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         chapter="03"
         icon={<Truck size={17} />}
         title="Suppliers and brands"
-        lead="Which suppliers' goods bring the sales and the margin, and how much of their stock you are holding."
+        lead="Which suppliers' goods bring the sales and the margin, how efficiently their stock turns (GMROI), and their strategic role."
       >
-        <Card icon={<Truck size={14} />} title="By supplier" aside={`${int(a.suppliers.length)} with sales`}>
+        <SpecialistTakeaway text={a.takeaways.suppliers} />
+        <Card icon={<Truck size={14} />} title="By supplier" aside={`${int(a.suppliers.length)} with sales · top 2 = ${pct(a.supplierTop2Share, 0)}`}>
           {a.suppliers.length ? (
             <Table
               head={
                 <>
                   <th>Supplier</th>
+                  <th>Strategic role</th>
                   <th className="num">Sales</th>
                   <th>Share of sales</th>
                   <th className="num">Margin</th>
-                  <th className="num">Products sold</th>
+                  <th className="num">
+                    <span className="inline-flex items-center gap-1">
+                      GMROI <InfoTip text="Annualized gross profit earned per Rs 1 held in this supplier's stock. Higher means faster, more profitable stock." />
+                    </span>
+                  </th>
+                  <th className="num">Products</th>
                   <th className="num">
                     <span className="inline-flex items-center gap-1">
                       Stock held <InfoTip text="Value of this supplier's goods in stock now, at purchase price." />
@@ -815,11 +1458,14 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
                 <tr key={s.name}>
                   <NoCell n={idx + 1} />
                   <td className="font-medium text-ink">{s.name}</td>
-                  <td className="num font-semibold">{money(s.net)}</td>
+                  <td>
+                    <Tag tone={SUPPLIER_TIER_TONE[s.tier]}>{s.tier}</Tag>
+                  </td>
+                  <td data-sensitive className="num font-semibold">{money(s.net)}</td>
                   <td>
                     <ShareBar share={s.share} color={SERIES.dealer} />
                   </td>
-                  <td className="num">
+                  <td data-sensitive className="num">
                     {s.marginPct === null ? (
                       <span className="text-ink-3">–</span>
                     ) : (
@@ -836,8 +1482,17 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
                       </span>
                     )}
                   </td>
+                  <td data-sensitive className="num">
+                    {s.gmroi !== null ? (
+                      <span className={`tnum font-semibold ${s.gmroi >= 1.5 ? "text-brand-strong" : s.gmroi < 0.8 ? "text-danger" : "text-ink-2"}`}>
+                        {s.gmroi.toFixed(1)}×
+                      </span>
+                    ) : (
+                      <span className="text-ink-3">–</span>
+                    )}
+                  </td>
                   <td className="num">{int(s.items)}</td>
-                  <td className="num">{s.stockValue ? compact(s.stockValue) : "–"}</td>
+                  <td data-sensitive className="num">{s.stockValue ? compact(s.stockValue) : "–"}</td>
                 </tr>
               ))}
             </Table>
@@ -855,6 +1510,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         title="Discounts"
         lead="How much is given away, to whom, and whether it is creeping up. Percentages are of the list price."
       >
+        <SpecialistTakeaway text={a.takeaways.discounts} />
         <div className="grid gap-4 xl:grid-cols-2">
           <Card icon={<TrendingDown size={14} />} title="Average discount per month" aside="last 12 months">
             <div className="p-4">
@@ -933,6 +1589,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         title="Customers"
         lead={`Grouped by how recently, how often and how much they bought in the 365 days to ${date(a.asOf)}. Walk-in cash and card sales are not included.`}
       >
+        <SpecialistTakeaway text={a.takeaways.customers} />
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           {a.segments.map((s) => (
             <div
@@ -1095,6 +1752,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         title="Money owed"
         lead={`What customers owe now (as of ${date(a.asOf)}), by how old the unpaid bills are. Payments are matched to the oldest bills first.`}
       >
+        <SpecialistTakeaway text={a.takeaways.owed} />
         <BentoGrid cols={4}>
           <Stat label="Owed now" value={compact(a.owed.total)} note={`${int(a.owed.debtors)} customers`} tone="amber" />
           <Stat
@@ -1212,6 +1870,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         title="Stock"
         lead={`Stock now (${date(a.asOf)}) at purchase price, judged by the last 90 days of sales. Thresholds come from Settings > Alerts.`}
       >
+        <SpecialistTakeaway text={a.takeaways.stock} />
         <BentoGrid cols={4}>
           <Stat label="Stock value" value={compact(a.stock.value)} note="at purchase price" tone="emerald" />
           {a.stock.states
@@ -1248,7 +1907,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
                 ) : null,
               )}
             </div>
-            <ul className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+            <ul className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
               {a.stock.states.map((s) => {
                 const share = a.stock.value > 0 ? (s.value / a.stock.value) * 100 : 0;
                 return (
@@ -1270,7 +1929,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
           </div>
         </Card>
 
-        <div className="grid gap-4 xl:grid-cols-3">
+        <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
           <Card icon={<CircleAlert size={14} className="text-danger" />} title="Reorder now" aside={`under ${settings.thresholds.restockDays} days`}>
             {a.stock.reorderList.length ? (
               <Table
@@ -1380,6 +2039,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
             : "Last year's line appears once BUSY holds the year before to compare with."
         }`}
       >
+        <SpecialistTakeaway text={a.takeaways.seasons} />
         <Card
           icon={<CalendarRange size={14} />}
           title={`This financial year (${a.seasons.fyLabel}) against last year`}

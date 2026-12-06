@@ -73,7 +73,7 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
         {str(sp, "to") && <input type="hidden" name="to" value={str(sp, "to")} />}
         {parties.length > 1 && (
           <Field label={partyLabel}>
-            <select name="party" defaultValue={party || ""} className="field-input max-w-64">
+            <select name="party" defaultValue={party || ""} className="field-input md:max-w-64">
               <option value="">All</option>
               {parties.map((p) => (
                 <option key={p.code} value={p.code}>

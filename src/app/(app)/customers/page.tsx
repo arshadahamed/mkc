@@ -139,14 +139,14 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
         aside={
           <span className="flex items-center gap-3">
             {total ? `${int(total)} customer${total === 1 ? "" : "s"}` : null}
-            <ColumnsButton user={user} screen="customers" />
+            <ColumnsButton user={user} screen="customers" at="lg" />
           </span>
         }
         title="All customers"
       >
         {rows.length ? (
           <>
-            <DesktopTable>
+            <DesktopTable at="lg">
               <table className="ledger">
                 <thead>
                   <tr>
@@ -168,7 +168,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                 </tbody>
               </table>
             </DesktopTable>
-            <MobileList>
+            <MobileList at="lg">
               {rows.map((r) => (
                 <MobileRow
                   key={r.code}

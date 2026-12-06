@@ -441,7 +441,7 @@ export default async function UserActivityDossierPage({
 
           {/* 14-Day Personal Activity Cadence Strip */}
           <div data-admin-hero-item className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3 backdrop-blur-sm">
-            <div className="mb-2 flex items-center justify-between gap-2 text-[0.72rem]">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[0.72rem]">
               <span className="font-semibold uppercase tracking-wider text-[#b7cdc4]">14-day activity rhythm</span>
               <span className="tnum text-[#96b0a6]">
                 {dayBuckets[0]?.key} → {dayBuckets[dayBuckets.length - 1]?.key}
@@ -504,20 +504,20 @@ export default async function UserActivityDossierPage({
       )}
 
       {/* 2-Column Individual Intelligence Deck: Devices + Visited Screens & IPs */}
-      <div className="grid gap-4 lg:grid-cols-12">
+      <div className="grid gap-4 xl:grid-cols-12">
         {/* Registered & Active Devices Used by This User */}
-        <section className="uact-intel-card lg:col-span-7">
-          <div className="flex items-center justify-between gap-2 border-b border-rule/80 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span className="grid size-7 place-items-center rounded-lg bg-brand-soft text-brand-strong">
+        <section className="uact-intel-card xl:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule/80 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-strong">
                 <Monitor size={14} aria-hidden />
               </span>
-              <div>
+              <div className="min-w-0">
                 <h2 className="font-display text-sm font-semibold text-ink">Devices used by {target.displayName}</h2>
                 <p className="text-[0.72rem] text-ink-3">Nicknamed devices, sign-in counts, and live sessions</p>
               </div>
             </div>
-            <Link href={`/admin/devices?q=${encodeURIComponent(target.username)}`} className="text-xs font-semibold text-brand-strong hover:underline">
+            <Link href={`/admin/devices?q=${encodeURIComponent(target.username)}`} className="shrink-0 text-xs font-semibold text-brand-strong hover:underline">
               Manage in Devices →
             </Link>
           </div>
@@ -587,13 +587,13 @@ export default async function UserActivityDossierPage({
         </section>
 
         {/* Most Visited Screens & Network IP Addresses */}
-        <section className="uact-intel-card lg:col-span-5">
+        <section className="uact-intel-card xl:col-span-5">
           <div className="flex items-center justify-between gap-2 border-b border-rule/80 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span className="grid size-7 place-items-center rounded-lg bg-credit-soft text-credit">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-credit-soft text-credit">
                 <Globe size={14} aria-hidden />
               </span>
-              <div>
+              <div className="min-w-0">
                 <h2 className="font-display text-sm font-semibold text-ink">Top screens &amp; network IPs</h2>
                 <p className="text-[0.72rem] text-ink-3">Where this person spends time &amp; connects from</p>
               </div>
@@ -759,11 +759,11 @@ export default async function UserActivityDossierPage({
       {/* Full Individual Audit Trail with Expandable Forensic Metadata */}
       <section className="sys-panel">
         <div className="sys-panel-header">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-8 place-items-center rounded-lg bg-brand-soft text-brand-strong">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-strong">
               <Clock size={16} aria-hidden />
             </span>
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-base font-semibold leading-tight text-ink">
                 Full activity log for {target.displayName} (@{target.username})
               </h2>
@@ -796,10 +796,10 @@ export default async function UserActivityDossierPage({
                         {e.path && (
                           <Link
                             href={e.path}
-                            className="inline-flex items-center gap-1 rounded border border-brand/25 bg-brand-soft/60 px-1.5 py-0.5 font-mono font-medium text-brand-strong"
+                            className="inline-flex max-w-full items-center gap-1 break-all rounded border border-brand/25 bg-brand-soft/60 px-1.5 py-0.5 font-mono font-medium text-brand-strong"
                           >
                             {e.path}
-                            <ArrowUpRight size={10} aria-hidden />
+                            <ArrowUpRight size={10} className="shrink-0" aria-hidden />
                           </Link>
                         )}
                         {devName && (
@@ -888,10 +888,10 @@ export default async function UserActivityDossierPage({
                             {e.path && (
                               <Link
                                 href={e.path}
-                                className="inline-flex items-center gap-1 rounded border border-brand/25 bg-brand-soft/55 px-1.5 py-0.5 font-mono text-[0.69rem] font-medium text-brand-strong hover:bg-brand-soft"
+                                className="inline-flex max-w-full items-center gap-1 break-all rounded border border-brand/25 bg-brand-soft/55 px-1.5 py-0.5 font-mono text-[0.69rem] font-medium text-brand-strong hover:bg-brand-soft"
                               >
                                 {e.path}
-                                <ArrowUpRight size={10} aria-hidden />
+                                <ArrowUpRight size={10} className="shrink-0" aria-hidden />
                               </Link>
                             )}
                             <details className="group/meta inline-block">

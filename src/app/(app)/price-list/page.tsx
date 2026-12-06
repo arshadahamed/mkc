@@ -242,13 +242,13 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
         aside={
           <span className="flex items-center gap-3">
             {total ? `${int(total)} product${total === 1 ? "" : "s"}` : null}
-            <ColumnsButton user={user} screen="price-list" />
+            <ColumnsButton user={user} screen="price-list" at="lg" />
           </span>
         }
       >
         {rows.length ? (
           <>
-            <DesktopTable>
+            <DesktopTable at="lg">
               <table className="ledger">
                 <thead>
                   <tr>
@@ -270,7 +270,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
                 </tbody>
               </table>
             </DesktopTable>
-            <MobileList>
+            <MobileList at="lg">
               {rows.map((r) => (
                 <MobileRow
                   key={r.code}

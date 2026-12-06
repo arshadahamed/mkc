@@ -257,7 +257,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           </div>
 
           {/* 4 Frosted Treasury Spotlight KPI Tiles */}
-          <div data-admin-hero-item className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div data-admin-hero-item className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
             {/* Tile 1: Receipts (Money In) — Interactive Filter */}
             <Link
               href={hrefWith("/payments", sp, { flow: flow === "receipts" ? null : "receipts", page: null })}
@@ -396,7 +396,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                       key={s.accountCode}
                       href={hrefWith("/payments", sp, { account: isOn ? null : String(s.accountCode), page: null })}
                       scroll={false}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 transition-colors ${
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 py-1.5 transition-colors lg:min-h-0 lg:px-2 lg:py-0.5 ${
                         isOn
                           ? "bg-white/16 text-white ring-1 ring-white/30"
                           : "text-[#cfe0d8] hover:bg-white/10 hover:text-white"
@@ -561,17 +561,14 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           </select>
         </Field>
 
-        <Field label="Party">
-          <SearchSelect
-            name="party"
-            label="Party"
-            emptyLabel="All parties"
-            searchPlaceholder="Type customer or supplier..."
-            defaultValue={party ? String(party) : ""}
-            options={partyOptions}
-            className="md:w-56"
-          />
-        </Field>
+        <SearchSelect
+          name="party"
+          label="Party"
+          emptyLabel="All parties"
+          searchPlaceholder="Type customer or supplier..."
+          defaultValue={party ? String(party) : ""}
+          options={partyOptions}
+        />
 
         <RangeFields
           label="Amount (LKR)"

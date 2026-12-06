@@ -271,7 +271,7 @@ export function PrivacyShortcut({ initial, user }: { initial: boolean; user: { n
         <div
           role="status"
           data-public
-          className="no-print fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full bg-slate py-1.5 pl-3.5 pr-1.5 text-sm text-white shadow-lg lg:bottom-5"
+          className="no-print fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full bg-slate py-1.5 pl-3.5 pr-1.5 text-sm text-white shadow-lg lg:bottom-5"
         >
           <EyeOff size={15} className="text-coconut" aria-hidden />
           <span className="whitespace-nowrap">Figures hidden</span>
@@ -294,8 +294,18 @@ export function PrivacyButton({ initial, variant }: { initial: boolean; variant:
   const onClick = () => (hidden ? askToShow() : hideFigures());
   if (variant === "phone") {
     return (
-      <button type="button" onClick={onClick} aria-pressed={hidden} aria-label={label} className="grid h-11 w-11 place-items-center rounded-full hover:bg-white/10">
-        <Icon size={20} className={hidden ? "text-coconut" : undefined} />
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={hidden}
+        aria-label={label}
+        className={`grid h-10 w-10 place-items-center rounded-xl border transition-all active:scale-95 ${
+          hidden
+            ? "border-coconut/50 bg-coconut/20 text-coconut"
+            : "border-white/12 bg-white/[0.08] text-white/90 hover:bg-white/15"
+        }`}
+      >
+        <Icon size={18} strokeWidth={2} aria-hidden />
       </button>
     );
   }
@@ -311,8 +321,8 @@ export function PrivacyButton({ initial, variant }: { initial: boolean; variant:
       }`}
     >
       {hidden ? <LockKeyhole size={13} className="text-coconut" aria-hidden /> : <Icon size={14} aria-hidden />}
-      {label}
-      <kbd className={`hidden rounded px-1 font-sans text-xs xl:inline ${hidden ? "bg-white/10 text-white/70" : "bg-sunken text-ink-3"}`}>Ctrl Shift H</kbd>
+      <span className="hidden xl:inline">{label}</span>
+      <kbd className={`hidden rounded px-1 font-sans text-xs 2xl:inline ${hidden ? "bg-white/10 text-white/70" : "bg-sunken text-ink-3"}`}>Ctrl Shift H</kbd>
     </button>
   );
 }
