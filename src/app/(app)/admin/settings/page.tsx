@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import {
   Activity,
+  ArrowUpRight,
   BellRing,
   Building2,
   CheckCircle2,
@@ -19,12 +20,16 @@ import {
   Lock,
   LogOut,
   Megaphone,
+  Monitor,
   Moon,
   Palette,
   Pencil,
+  Pin,
   Printer,
+  ScrollText,
   ShieldAlert,
   ShieldCheck,
+  Siren,
   Sparkles,
   Tags,
   Target,
@@ -74,6 +79,7 @@ import {
   saveTargetAction,
   saveThresholdsAction,
   saveLiveSalesAction,
+  saveNegativeStockAlertsAction,
   saveAiAction,
   saveAiKeyAction,
   clearAiKeyAction,
@@ -87,11 +93,12 @@ import {
   toggleMaintenanceModeAction,
 } from "@/lib/admin-actions";
 import { listSalesCustomers, listSalesSeries, monthlyNetSales } from "@/lib/queries/reports";
+import { getNegativeStockSummary, getRecentNegativeStockSales } from "@/lib/queries/negative-stock";
 import { PRICE_LEVELS } from "@/lib/units";
 import { Check, Empty, Notice, Panel, Tag } from "@/components/ui";
 import { ActionForm } from "@/components/forms";
 import { SearchSelect } from "@/components/search-select";
-import { appTime, compact, date, int, localDay } from "@/lib/format";
+import { appTime, compact, date, int, localDay, qty } from "@/lib/format";
 import { getDataRange, periodStart, str, type DataRange, type SearchParams } from "@/lib/queries/common";
 import { performanceMetrics, queryCacheStats } from "@/lib/db";
 import { listActiveLockouts } from "@/lib/auth/lockouts";
@@ -104,6 +111,7 @@ import { BRAND_LIMITS, brandUrl } from "@/lib/branding";
 import { BrandUpload } from "@/components/brand-upload";
 import { BrandMark } from "@/components/brand-mark";
 import { LiveSalePreviewButton } from "@/components/live-sales-notifier";
+import { DesktopNotificationPermissionButton, NegativeStockPreviewButton } from "@/components/negative-stock-notifier";
 import { InstallAppButton } from "@/components/install-app-button";
 import { AdminSurfaceMotion } from "@/components/admin/admin-surface-motion";
 import { SettingsTabNav } from "@/components/admin/settings-tab-nav";
@@ -542,19 +550,58 @@ const LIVE_SALES_INTERVAL_OPTIONS = [
   [60, "Every 60 seconds"],
 ] as const;
 
+const NEG_STOCK_INTERVAL_OPTIONS = [
+  [10, "Every 10 seconds (fastest)"],
+  [15, "Every 15 seconds (recommended)"],
+  [30, "Every 30 seconds"],
+  [60, "Every 60 seconds"],
+] as const;
+
+const HAZARD_WINDOW_OPTIONS = [
+  [1, "Latest trading day (24h)"],
+  [7, "Last 7 days (recommended)"],
+  [30, "Last 30 days"],
+  [0, "Entire financial year"],
+] as const;
+
+const HAZARD_ALARM_LABELS = {
+  siren: "Siren",
+  pulse: "Klaxon",
+  off: "Silent",
+} as const;
+
 async function AlertsTab({ s }: { s: Settings }) {
-  let customers: Awaited<ReturnType<typeof listSalesCustomers>> = [];
-  try {
-    customers = await listSalesCustomers(false);
-  } catch {
-    customers = [];
-  }
   const ls = s.liveSales;
+  const neg = s.negativeStockAlerts;
   const th = s.thresholds;
+
+  const [customers, negSummary, recentNegSales] = await Promise.all([
+    listSalesCustomers(false).catch(() => []),
+    getNegativeStockSummary(neg.minDeficit).catch(() => null),
+    getRecentNegativeStockSales(neg.minDeficit).catch(() => []),
+  ]);
+
   return (
     <div className="flex flex-col gap-5">
       {/* Live Alert Rules Summary Strip */}
       <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <a
+          href="#negative-stock-alerts"
+          className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs transition-colors hover:border-danger/45"
+        >
+          <dt className="text-[0.7rem] font-medium text-ink-3">Stock hazard alarm</dt>
+          <dd className="mt-1 flex items-center gap-2 font-display text-base font-bold text-ink">
+            <span>{neg.enabled ? HAZARD_ALARM_LABELS[neg.alarmMode] : "Off"}</span>
+            <Tag tone={neg.enabled ? "red" : "grey"}>
+              {neg.minDeficit > 0 ? `< -${qty(neg.minDeficit)}` : "< 0"}
+            </Tag>
+          </dd>
+          <div className="tnum mt-0.5 truncate text-[0.7rem] text-ink-3">
+            {negSummary
+              ? `${int(negSummary.itemCount)} negative now · Dashboard ${neg.showDashboardHazard ? "on" : "off"}`
+              : `${neg.audience === "admins" ? "Admins only" : "Sales & stock staff"} · ${neg.intervalSeconds}s`}
+          </div>
+        </a>
         <div className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs">
           <dt className="text-[0.7rem] font-medium text-ink-3">Live sales popups</dt>
           <dd className="mt-1 flex items-center gap-2 font-display text-base font-bold text-ink">
@@ -574,19 +621,12 @@ async function AlertsTab({ s }: { s: Settings }) {
           <div className="mt-0.5 truncate text-[0.7rem] text-ink-3">Flagged in Discounts &amp; Quick Lookup</div>
         </div>
         <div className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs">
-          <dt className="text-[0.7rem] font-medium text-ink-3">Margin &amp; price watch</dt>
+          <dt className="text-[0.7rem] font-medium text-ink-3">Margin, stock &amp; credit</dt>
           <dd className="tnum mt-1 font-display text-base font-bold text-ink">
-            &lt; {th.minMarginPct}% / ≥ {th.priceChangeAlertPct}%
-          </dd>
-          <div className="mt-0.5 truncate text-[0.7rem] text-ink-3">Thin margin · Price/cost drift</div>
-        </div>
-        <div className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs">
-          <dt className="text-[0.7rem] font-medium text-ink-3">Stock &amp; credit watch</dt>
-          <dd className="tnum mt-1 font-display text-base font-bold text-ink">
-            {int(th.restockDays)}d / {int(th.overdueAlertDays)}d
+            &lt; {th.minMarginPct}% · {int(th.restockDays)}d · {int(th.overdueAlertDays)}d
           </dd>
           <div className="tnum mt-0.5 truncate text-[0.7rem] text-ink-3">
-            {th.creditExposureLimit > 0 ? `Balance watch ≥ Rs ${compact(th.creditExposureLimit)}` : `Slow stock > ${int(th.slowDays)}d`}
+            {th.creditExposureLimit > 0 ? `Balance watch ≥ Rs ${compact(th.creditExposureLimit)}` : `Price drift ≥ ${th.priceChangeAlertPct}% · Slow > ${int(th.slowDays)}d`}
           </div>
         </div>
       </dl>
@@ -731,6 +771,256 @@ async function AlertsTab({ s }: { s: Settings }) {
           </div>
         </div>
       </Panel>
+
+      <div id="negative-stock-alerts" className="scroll-mt-24">
+        <Panel
+          title="Negative stock hazard warning alarm"
+          aside={
+            <div className="flex flex-wrap items-center gap-2">
+              {negSummary && negSummary.itemCount > 0 && (
+                <Link
+                  href="/dashboard#stock-hazard"
+                  className="inline-flex items-center gap-1 rounded-full border border-danger/35 bg-danger-soft/80 px-2.5 py-0.5 text-[0.72rem] font-semibold text-danger transition-colors hover:bg-danger-soft"
+                >
+                  <span className="tnum">{int(negSummary.itemCount)} negative · Dashboard zone</span>
+                  <ArrowUpRight size={12} aria-hidden />
+                </Link>
+              )}
+              <Tag tone={neg.enabled ? "red" : "grey"}>
+                {neg.enabled ? `${HAZARD_ALARM_LABELS[neg.alarmMode]} · ${neg.intervalSeconds}s` : "Off"}
+              </Tag>
+            </div>
+          }
+        >
+          <div className="hazard-stripe-bar h-1.5 w-full" aria-hidden />
+          <div className="flex flex-col gap-4 p-4">
+            <ActionForm action={saveNegativeStockAlertsAction} submit="Save hazard alarm settings" className="flex flex-col gap-4">
+              <label className="dev-switch-card">
+                <input type="checkbox" name="enabled" value="on" defaultChecked={neg.enabled} className="sr-only" />
+                <span className="flex min-w-0 items-start gap-3">
+                  <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-danger text-[#fef08a]">
+                    <Siren size={16} aria-hidden />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-ink">Arm live hazard warning alarm for negative-stock sales</span>
+                    <span className="mt-0.5 block text-xs text-ink-3">
+                      Watches newly posted BUSY sales invoices (Tran1 / Tran2) and fires an industrial caution hazard banner, alarm siren, and live incident card whenever a product is billed under negative stock.
+                    </span>
+                  </span>
+                </span>
+                <span className="dev-switch-track" aria-hidden>
+                  <span className="dev-switch-thumb" />
+                </span>
+              </label>
+
+              <div className="grid gap-3 md:grid-cols-3">
+                <label className="dev-switch-card">
+                  <input type="checkbox" name="showDashboardHazard" value="on" defaultChecked={neg.showDashboardHazard} className="sr-only" />
+                  <span className="flex min-w-0 items-start gap-2.5">
+                    <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-danger-soft text-danger">
+                      <ShieldAlert size={14} aria-hidden />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-ink">Dashboard Hazard Zone</span>
+                      <span className="mt-0.5 block text-[0.7rem] text-ink-3">Special hazard section on Dashboard</span>
+                    </span>
+                  </span>
+                  <span className="dev-switch-track" aria-hidden>
+                    <span className="dev-switch-thumb" />
+                  </span>
+                </label>
+
+                <label className="dev-switch-card">
+                  <input type="checkbox" name="browserNotification" value="on" defaultChecked={neg.browserNotification} className="sr-only" />
+                  <span className="flex min-w-0 items-start gap-2.5">
+                    <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-sunken text-ink-2">
+                      <Monitor size={14} aria-hidden />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-ink">OS desktop toast</span>
+                      <span className="mt-0.5 block text-[0.7rem] text-ink-3">Alerts even behind BUSY</span>
+                    </span>
+                  </span>
+                  <span className="dev-switch-track" aria-hidden>
+                    <span className="dev-switch-thumb" />
+                  </span>
+                </label>
+
+                <label className="dev-switch-card">
+                  <input type="checkbox" name="sticky" value="on" defaultChecked={neg.sticky} className="sr-only" />
+                  <span className="flex min-w-0 items-start gap-2.5">
+                    <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-sunken text-ink-2">
+                      <Pin size={14} aria-hidden />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-ink">Pin until acknowledged</span>
+                      <span className="mt-0.5 block text-[0.7rem] text-ink-3">Off = auto-hide in 15s</span>
+                    </span>
+                  </span>
+                  <span className="dev-switch-track" aria-hidden>
+                    <span className="dev-switch-thumb" />
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid gap-4 border-t border-rule pt-4 sm:grid-cols-2 lg:grid-cols-3">
+                <label className={label}>
+                  Hazard alarm sound mode
+                  <select name="alarmMode" defaultValue={neg.alarmMode} className="field-input md:w-full">
+                    <option value="siren">Continuous hazard siren (repeats until silenced)</option>
+                    <option value="pulse">Urgent klaxon burst (3-pulse warning once)</option>
+                    <option value="off">Visual hazard banner only (silent)</option>
+                  </select>
+                  <span className={hint}>Continuous siren includes a one-click Silence button on screen.</span>
+                </label>
+
+                <label className={label}>
+                  Dashboard Hazard Zone window
+                  <select name="hazardWindowDays" defaultValue={neg.hazardWindowDays} className="field-input md:w-full">
+                    {HAZARD_WINDOW_OPTIONS.map(([v, text]) => (
+                      <option key={v} value={v}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                  <span className={hint}>How far back negative-stock sales appear in the Dashboard Hazard Zone.</span>
+                </label>
+
+                <label className={label}>
+                  Check frequency
+                  <select name="intervalSeconds" defaultValue={neg.intervalSeconds} className="field-input md:w-full">
+                    {NEG_STOCK_INTERVAL_OPTIONS.map(([v, text]) => (
+                      <option key={v} value={v}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                  <span className={hint}>Only runs a full stock check when a new bill arrives.</span>
+                </label>
+
+                <label className={label}>
+                  Notify who
+                  <select name="audience" defaultValue={neg.audience} className="field-input md:w-full">
+                    <option value="admins">Administrators only (recommended)</option>
+                    <option value="everyone">Everyone with Sales or Stock access</option>
+                  </select>
+                  <span className={hint}>Works independently even when Live sales popups are turned off.</span>
+                </label>
+
+                <label className={label}>
+                  Minimum negative deficit (units)
+                  <input
+                    name="minDeficit"
+                    type="number"
+                    min={0}
+                    max={100000}
+                    step="any"
+                    defaultValue={neg.minDeficit}
+                    placeholder="0"
+                    className="field-input md:w-full"
+                  />
+                  <span className={hint}>0 = alert on any stock &lt; 0. Set e.g. 5 to alert only below &minus;5 units.</span>
+                </label>
+              </div>
+
+              <div className="grid gap-3 rounded-xl border border-rule bg-canvas/70 p-3.5 sm:grid-cols-2">
+                <Check name="logToActivity" value="on" defaultChecked={neg.logToActivity}>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+                    <ScrollText size={13} className="text-ink-3" aria-hidden /> Record hazard alarms in Activity log
+                  </span>
+                </Check>
+                <Check name="respectQuietHours" value="on" defaultChecked={neg.respectQuietHours}>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+                    <Moon size={13} className="text-ink-3" aria-hidden /> Silence siren during quiet hours
+                  </span>
+                </Check>
+              </div>
+            </ActionForm>
+
+            <div className="flex flex-col gap-3 border-t border-rule pt-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <DesktopNotificationPermissionButton />
+              <NegativeStockPreviewButton />
+            </div>
+
+            {/* Live Audit View: Recent sales lines whose items currently sit in negative stock */}
+            <div className="rounded-xl border border-rule bg-canvas/60">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-ink">
+                    Recent sales on currently negative-stock items
+                  </div>
+                  <div className="text-[0.7rem] text-ink-3">
+                    Latest invoices in BUSY whose billed product currently sits below {neg.minDeficit > 0 ? `-${qty(neg.minDeficit)}` : "0"} units.
+                  </div>
+                </div>
+                <Link
+                  href="/items?stock=negative"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand-strong hover:underline"
+                >
+                  All negative items
+                  <ArrowUpRight size={13} aria-hidden />
+                </Link>
+              </div>
+
+              {recentNegSales.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="ledger text-xs">
+                    <thead>
+                      <tr>
+                        <th className="text-left">Product</th>
+                        <th className="text-left">Invoice</th>
+                        <th className="hidden text-left sm:table-cell">Customer</th>
+                        <th className="num">Sold</th>
+                        <th className="num">Current Stock</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recentNegSales.slice(0, 8).map((r) => (
+                        <tr key={`${r.vchCode}-${r.srNo}-${r.itemCode}`}>
+                          <td className="max-w-[14rem]">
+                            <Link href={`/items/${r.itemCode}`} className="block truncate font-medium text-ink hover:text-brand-strong hover:underline">
+                              {r.itemName}
+                            </Link>
+                            <div className="tnum text-[0.68rem] text-ink-3">
+                              {date(r.date)}
+                              {r.alias ? ` · #${r.alias}` : ""}
+                            </div>
+                          </td>
+                          <td>
+                            <Link href={`/sales/${r.vchCode}`} className="tnum font-mono font-semibold text-brand-strong hover:underline">
+                              {r.vchNo || `#${r.vchCode}`}
+                            </Link>
+                            <div className="text-[0.68rem] text-ink-3">
+                              {(r.series ?? "Counter").replace(/^\d{2}/, "")}
+                            </div>
+                          </td>
+                          <td className="hidden max-w-[11rem] truncate text-ink-2 sm:table-cell">
+                            {r.party || "Walk-in"}
+                          </td>
+                          <td className="num text-ink-2">
+                            {qty(r.soldQty)} {r.unit ?? ""}
+                          </td>
+                          <td className="num">
+                            <Tag tone="red">
+                              {qty(r.currentStock)} {r.unit ?? ""}
+                            </Tag>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="px-3.5 py-4 text-xs text-ink-3">
+                  {negSummary === null
+                    ? "BUSY database is currently unreachable — recent negative-stock sales will appear here once connected."
+                    : "No sales found on negative-stock products matching your threshold. Stock ledger looks clean!"}
+                </div>
+              )}
+            </div>
+          </div>
+        </Panel>
+      </div>
 
       <Panel title="Discount limits" aside="checked on the discounts report and customer cards">
         <ActionForm action={saveDiscountRuleAction} submit="Add limit" resetOnSuccess className="border-b border-rule p-4">
@@ -2275,6 +2565,20 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </span>
             </Link>
 
+            <Link href="/admin/settings?tab=alerts#negative-stock-alerts" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
+              {s.negativeStockAlerts.enabled ? (
+                <span className="dev-beacon text-[#fca5a5]" aria-hidden />
+              ) : (
+                <span className="size-2 rounded-full bg-white/35" aria-hidden />
+              )}
+              <span className="truncate">
+                Hazard alarm:{" "}
+                <strong className="font-semibold text-white">
+                  {s.negativeStockAlerts.enabled ? HAZARD_ALARM_LABELS[s.negativeStockAlerts.alarmMode] : "Off"}
+                </strong>
+              </span>
+            </Link>
+
             <Link href="/admin/settings?tab=performance" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
               <Gauge size={13} className="shrink-0 text-[#5eead4]" aria-hidden />
               <span className="truncate">
@@ -2324,6 +2628,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           tabs={TABS.map(({ key, label: tabLabel, note }) => ({ key, label: tabLabel, note }))}
           activeKey={tab}
           liveSalesEnabled={s.liveSales.enabled}
+          negativeStockEnabled={s.negativeStockAlerts.enabled}
           activeNotices={activeNotices}
           maintenanceModeEnabled={s.maintenance.mode.enabled}
         />

@@ -29,11 +29,13 @@ import { planRestore } from "@/lib/settings-restore";
 import {
   copySettingsAside,
   CSV_EXPORT_POLICIES,
+  HAZARD_ALARM_MODES,
   HIDE_ON_SIGN_IN,
   LIVE_SALES_CHANNELS,
   PRINT_POLICIES,
   SCREEN_WATERMARK_MODES,
   type CsvExportPolicy,
+  type HazardAlarmMode,
   type HideOnSignIn,
   type LiveSalesChannel,
   type PrintPolicy,
@@ -484,6 +486,69 @@ export async function saveLiveSalesAction(_prev: FormState, form: FormData): Pro
     ok: enabled
       ? `Live sales alerts saved (${intervalSeconds}s · ${channelFilter} channels${minAmount ? ` · bills ≥ Rs ${minAmount.toLocaleString("en-LK")}` : ""}).`
       : "Live sales notifications turned off.",
+  };
+}
+
+const NEG_STOCK_INTERVALS = [10, 15, 30, 60];
+const HAZARD_WINDOW_CHOICES = [0, 1, 7, 30];
+
+/** Settings > Alerts & limits: hazard warning alarm when a product is sold under or into negative stock. */
+export async function saveNegativeStockAlertsAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const enabled = form.get("enabled") === "on";
+  const alarmModeRaw = String(form.get("alarmMode") ?? (form.get("sound") === "on" ? "siren" : "off"));
+  const showDashboardHazard = form.get("showDashboardHazard") === "on";
+  const hazardWindowDays = Number(form.get("hazardWindowDays") ?? 7);
+  const browserNotification = form.get("browserNotification") === "on";
+  const sticky = form.get("sticky") === "on";
+  const logToActivity = form.get("logToActivity") === "on";
+  const respectQuietHours = form.get("respectQuietHours") === "on";
+  const intervalSeconds = Number(form.get("intervalSeconds") ?? 15);
+  const audienceRaw = String(form.get("audience") ?? "admins");
+  const minDeficitRaw = Number(String(form.get("minDeficit") ?? "0").replace(/,/g, "").trim() || "0");
+
+  if (!HAZARD_ALARM_MODES.includes(alarmModeRaw as HazardAlarmMode)) return { error: "Choose a valid hazard alarm sound mode." };
+  if (!HAZARD_WINDOW_CHOICES.includes(hazardWindowDays)) return { error: "Choose one of the listed dashboard hazard lookback windows." };
+  if (!NEG_STOCK_INTERVALS.includes(intervalSeconds)) return { error: "Choose one of the listed check intervals." };
+  if (audienceRaw !== "admins" && audienceRaw !== "everyone") return { error: "Choose who receives negative stock hazard alerts." };
+  if (!Number.isFinite(minDeficitRaw) || minDeficitRaw < 0 || minDeficitRaw > 100000) {
+    return { error: "Minimum negative deficit must be 0 (any negative stock) up to 100,000 units." };
+  }
+
+  const alarmMode = alarmModeRaw as HazardAlarmMode;
+  const sound = alarmMode !== "off";
+  const audience = audienceRaw as "admins" | "everyone";
+  const minDeficit = Math.round(minDeficitRaw * 100) / 100;
+
+  await updateSettings((s) => ({
+    ...s,
+    negativeStockAlerts: {
+      enabled,
+      sound,
+      alarmMode,
+      showDashboardHazard,
+      hazardWindowDays,
+      browserNotification,
+      sticky,
+      intervalSeconds,
+      audience,
+      minDeficit,
+      logToActivity,
+      respectQuietHours,
+    },
+  }));
+  await done(
+    admin,
+    "Changed settings",
+    enabled
+      ? `Negative stock hazard alarm: on (${alarmMode}, ${intervalSeconds}s, ${audience}, threshold<${minDeficit > 0 ? `-${minDeficit}` : "0"}, dashboard=${showDashboardHazard ? `${hazardWindowDays || "FY"}d` : "off"}, sticky=${sticky ? "yes" : "no"}, desktop=${browserNotification ? "on" : "off"}, audit=${logToActivity ? "on" : "off"})`
+      : `Negative stock hazard alarm: off (dashboard hazard=${showDashboardHazard ? "on" : "off"})`,
+    true,
+  );
+  return {
+    ok: enabled
+      ? `Negative stock hazard alarm saved (${alarmMode === "siren" ? "continuous siren" : alarmMode === "pulse" ? "warning klaxon" : "visual only"} · ${intervalSeconds}s · ${audience === "admins" ? "admins only" : "sales & stock staff"}).`
+      : "Live negative stock hazard alarm turned off.",
   };
 }
 

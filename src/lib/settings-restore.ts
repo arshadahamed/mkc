@@ -101,6 +101,22 @@ const schema = z.object({
       audience: keep(z.enum(["everyone", "admins"])),
     }),
   ),
+  negativeStockAlerts: keep(
+    z.object({
+      enabled: keep(z.boolean()),
+      sound: keep(z.boolean()),
+      alarmMode: keep(z.enum(["siren", "pulse", "off"])),
+      showDashboardHazard: keep(z.boolean()),
+      hazardWindowDays: keep(z.number().int().min(0).max(365)),
+      browserNotification: keep(z.boolean()),
+      sticky: keep(z.boolean()),
+      intervalSeconds: keep(z.number().int().min(10).max(60)),
+      audience: keep(z.enum(["everyone", "admins"])),
+      minDeficit: keep(z.number().min(0).max(100000)),
+      logToActivity: keep(z.boolean()),
+      respectQuietHours: keep(z.boolean()),
+    }),
+  ),
   performance: keep(
     z.object({
       cacheEnabled: keep(z.boolean()),
@@ -162,6 +178,7 @@ export function planRestore(json: unknown): RestorePlan | { error: string } {
     defaults: { ...cur.defaults, ...(defined(b.defaults) as Partial<Settings["defaults"]>) },
     maintenance: { ...cur.maintenance, ...defined(b.maintenance) },
     liveSales: { ...cur.liveSales, ...defined(b.liveSales) },
+    negativeStockAlerts: { ...cur.negativeStockAlerts, ...defined(b.negativeStockAlerts) },
     performance: { ...cur.performance, ...defined(b.performance) },
   });
   return {

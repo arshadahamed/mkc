@@ -14,6 +14,16 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.3.0] - 2026-12-07
+
+### Added
+- **Negative Stock Sale Hazard Warning Alarm System** (`Settings → Alerts & limits`, `/api/alerts/negative-stock`): Real-time BUSY invoice monitoring (`Tran1` / `Tran2`) that triggers an industrial caution hazard banner, continuous repeating Web Audio hazard siren or triple-klaxon burst with instant `0ms` **Silence** / **Ack** controls, optional native OS desktop notifications, Activity log recording, and full configuration (alarm mode, check frequency, audience, deficit threshold, quiet hours, and live simulation test).
+- **Dashboard Special Stock Hazard Zone** (`/dashboard#stock-hazard`): Dedicated high-visibility hazard panel on the Dashboard with 4-tile deficit telemetry, worst negative SKU highlight, live real-time injection, severity filters (`Critical · Already negative` vs `Dropped below 0`), archived financial year sync, and an All Clear status strip when stock is healthy.
+- **Header Notification Center Bell Icon & Modal** (`/api/notifications`): Live unread & hazard badge bell button in the Dashboard hero header, desktop sticky header, and mobile top bar opening a categorized modal (`All`, `Stock Hazards`, `Live Sales`, `Notices & System`) with per-user read-state isolation and automatic privacy-mode refresh.
+- **Customer Locations JSON CRUD & Google Maps Delivery Routes** (`/routes`, `/api/locations`, `/api/routes`, `/customers/[code]`): Atomic JSON storage (`data/customer-locations.json`, `data/delivery-routes.json`), **Routes & maps** navigation menu, multi-customer route CRUD, Nearest-Neighbor + 2-opt **Auto-optimize order**, smart Google Maps URL & mobile `maps.app.goo.gl` short-link coordinate parser, live device GPS capture, embedded Google Maps preview, printable dispatch itinerary, and turn-by-turn **Our Shop → Customers → Our Shop** Google Maps navigation links.
+
+---
+
 ## [1.2.0] - 2026-12-06
 
 ### Added

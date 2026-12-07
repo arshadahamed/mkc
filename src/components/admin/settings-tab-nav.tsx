@@ -46,12 +46,14 @@ export function SettingsTabNav({
   tabs,
   activeKey,
   liveSalesEnabled,
+  negativeStockEnabled = false,
   activeNotices,
   maintenanceModeEnabled = false,
 }: {
   tabs: readonly SettingsTabItem[];
   activeKey: string;
   liveSalesEnabled: boolean;
+  negativeStockEnabled?: boolean;
   activeNotices: number;
   maintenanceModeEnabled?: boolean;
 }) {
@@ -97,8 +99,15 @@ export function SettingsTabNav({
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2 whitespace-nowrap leading-tight">
                   <span>{t.label}</span>
-                  {t.key === "alerts" && liveSalesEnabled && (
-                    <span className="size-2 shrink-0 rounded-full bg-brand" title="Live sales notifications on" aria-hidden />
+                  {t.key === "alerts" && (liveSalesEnabled || negativeStockEnabled) && (
+                    <span className="flex shrink-0 items-center gap-1" aria-hidden>
+                      {liveSalesEnabled && (
+                        <span className="size-2 rounded-full bg-brand" title="Live sales notifications on" />
+                      )}
+                      {negativeStockEnabled && (
+                        <span className="size-2 rounded-full bg-danger" title="Negative stock sale alerts on" />
+                      )}
+                    </span>
                   )}
                   {t.key === "notices" && activeNotices > 0 && (
                     <span className="tnum rounded-full bg-coconut-soft px-1.5 py-0.5 text-[0.65rem] font-bold text-coconut-ink">

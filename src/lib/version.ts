@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.2.0";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.3.0";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-06";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-07";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,18 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.3.0",
+    date: "2026-12-07",
+    title: "Negative Stock Hazard Alarm, Notification Center & Google Maps Routes",
+    highlights: [
+      "Added real-time Negative Stock Hazard Warning Alarm System with continuous industrial siren / klaxon burst audio, instant Silence/Ack controls, OS desktop notifications, and full Settings → Alerts & limits configuration.",
+      "Added a dedicated Stock Hazard Zone section to the Dashboard highlighting products sold under negative stock with severity filters, worst-deficit telemetry, and live real-time updates.",
+      "Added a Header Notification Bell Icon & Modal across the Dashboard hero, desktop header, and mobile top bar combining negative-stock hazards, live sales, shop notices, and system alerts with per-user isolation.",
+      "Added JSON-backed Customer Locations CRUD (data/customer-locations.json) with Google Maps link & short-link parsing, live GPS capture, and direct pinning on Customer cards.",
+      "Added Delivery Routes & Maps menu (/routes) with full route CRUD, Nearest-Neighbor + 2-opt stop optimization, live embedded Google Maps preview, driver WhatsApp links, and Our Shop → Customers → Our Shop round-trip routing.",
+    ],
+  },
   {
     version: "1.2.0",
     date: "2026-12-06",

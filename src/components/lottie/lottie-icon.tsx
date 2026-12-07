@@ -15,7 +15,7 @@ function loadPlayer() {
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export interface LottieIconProps {
-  name: LottieIconName;
+  name: LottieIconName | (string & {});
   size?: number;
   /** Change this value (e.g. a counter, or true when hovered) to replay the drawing animation. */
   play?: number | boolean;
@@ -41,6 +41,10 @@ export function LottieIcon({ name, size = 20, play, autoplay = false, loop = fal
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    const iconData = Object.prototype.hasOwnProperty.call(LOTTIE_ICONS, name)
+      ? LOTTIE_ICONS[name as LottieIconName]
+      : undefined;
+    if (!iconData) return;
     let cancelled = false;
     loadPlayer().then((lottie) => {
       if (cancelled || !box.current) return;
@@ -50,7 +54,7 @@ export function LottieIcon({ name, size = 20, play, autoplay = false, loop = fal
         loop,
         autoplay: false,
         // lottie-web mutates the data it is given, so every icon gets its own copy.
-        animationData: structuredClone(LOTTIE_ICONS[name]),
+        animationData: structuredClone(iconData),
         rendererSettings: { progressiveLoad: false },
       });
       a.setSpeed(speed);

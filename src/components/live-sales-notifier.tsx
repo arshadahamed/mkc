@@ -437,6 +437,7 @@ export function LiveSalesNotifier({
           }
           if (fresh.length > 0) {
             pushToasts(fresh, data.moreCount ?? 0, true);
+            window.dispatchEvent(new CustomEvent<LiveSaleNotification[]>("mkc:live-sale-arrived", { detail: fresh }));
           }
         }
 

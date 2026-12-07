@@ -21,6 +21,7 @@ import {
   PanelLeftOpen,
   Percent,
   Receipt,
+  Route,
   Search,
   Server,
   Settings,
@@ -41,6 +42,7 @@ import { YearSwitcher } from "@/components/year-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { InstallAppButton } from "@/components/install-app-button";
 import { QuickLookupTrigger } from "@/components/quick-lookup-modal";
+import { NotificationCenterTrigger } from "@/components/notification-center";
 
 /** Scrolls by wheel, touch and keyboard without showing a scrollbar in either direction. */
 export const NO_SCROLLBAR = "overflow-x-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden";
@@ -48,6 +50,7 @@ export const NO_SCROLLBAR = "overflow-x-hidden [scrollbar-width:none] [-ms-overf
 /** Static Lucide icons: shown until the animated versions load (and with reduced motion). */
 const ICONS = {
   customers: UserRound,
+  routes: Route,
   pricelist: Tags,
   trend: TrendingUp,
   dashboard: LayoutDashboard,
@@ -560,6 +563,7 @@ export function HeaderSearch({
   privacy,
   years,
   canQuickLookup = false,
+  notificationCount = 0,
 }: {
   dataTo: string | null;
   /** When the screens read the MySQL copy: when that copy was made ("02 Dec, 14:52"). */
@@ -568,6 +572,7 @@ export function HeaderSearch({
   /** Financial years this person may switch between (null: none listed, or not allowed). */
   years: { years: { database: string; label: string }[]; currentLabel: string; selected: string | null } | null;
   canQuickLookup?: boolean;
+  notificationCount?: number;
 }) {
   const pathname = usePathname();
   return (
@@ -587,6 +592,7 @@ export function HeaderSearch({
       <div className="ml-auto flex shrink-0 items-center gap-2 xl:gap-2.5">
         {years && <YearSwitcher years={years.years} currentLabel={years.currentLabel} selected={years.selected} />}
         <ThemeToggle variant="pill" />
+        <NotificationCenterTrigger variant="header" initialCount={notificationCount} />
         <PrivacyButton initial={privacy} variant="header" />
         <span className="hidden whitespace-nowrap rounded-full bg-sunken px-3 py-1 text-xs text-ink-2 xl:inline-flex" title="Date of the latest voucher in the BUSY database">
           {dataTo ? `BUSY data to ${dataTo}` : "BUSY data unavailable"}
@@ -608,11 +614,13 @@ export function MobileTopBar({
   dataTo,
   privacy,
   canQuickLookup = false,
+  notificationCount = 0,
 }: {
   brand: ShellBrand;
   dataTo?: string | null;
   privacy: boolean;
   canQuickLookup?: boolean;
+  notificationCount?: number;
 }) {
   const isDesktop = useIsDesktop();
   return (
@@ -641,6 +649,7 @@ export function MobileTopBar({
         </Link>
         <div className="flex shrink-0 items-center gap-1.5">
           {canQuickLookup && <QuickLookupTrigger variant="mobile" />}
+          <NotificationCenterTrigger variant="mobile" initialCount={notificationCount} />
           <ThemeToggle variant="compact" />
           <PrivacyButton initial={privacy} variant="phone" />
           <Link

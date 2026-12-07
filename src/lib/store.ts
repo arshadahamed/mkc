@@ -131,6 +131,7 @@ export interface Settings {
   defaults: ScreenDefaults;
   maintenance: MaintenanceSettings;
   liveSales: LiveSalesSettings;
+  negativeStockAlerts: NegativeStockAlertSettings;
   performance: PerformanceSettings;
 }
 
@@ -144,6 +145,8 @@ export const SCREEN_WATERMARK_MODES = ["off", "viewers", "everyone"] as const;
 export type ScreenWatermarkMode = (typeof SCREEN_WATERMARK_MODES)[number];
 export const LIVE_SALES_CHANNELS = ["all", "dealer", "counter"] as const;
 export type LiveSalesChannel = (typeof LIVE_SALES_CHANNELS)[number];
+export const HAZARD_ALARM_MODES = ["siren", "pulse", "off"] as const;
+export type HazardAlarmMode = (typeof HAZARD_ALARM_MODES)[number];
 
 export interface SecuritySettings {
   sessionHours: number;
@@ -244,6 +247,34 @@ export interface LiveSalesSettings {
   quietHoursEnabled: boolean;
   quietFrom: string;
   quietTo: string;
+}
+
+/** Real-time hazard warning alarm whenever a sales invoice sells a product under/into negative stock. */
+export interface NegativeStockAlertSettings {
+  /** Master switch: watch new BUSY sales invoices (VchType = 9) for negative-stock lines. */
+  enabled: boolean;
+  /** Legacy flag kept in sync with alarmMode !== "off" for older callers. */
+  sound: boolean;
+  /** Audio alarm mode: "siren" (continuous hazard klaxon until silenced), "pulse" (single triple-burst), or "off". */
+  alarmMode: HazardAlarmMode;
+  /** Display the dedicated Negative Stock Hazard Zone section prominently on the Dashboard. */
+  showDashboardHazard: boolean;
+  /** Days of recent negative-stock sales highlighted in the Dashboard Hazard Zone (1, 7, 30, or 0 = entire FY). */
+  hazardWindowDays: number;
+  /** Also push native OS / browser desktop notifications when permission has been granted. */
+  browserNotification: boolean;
+  /** Keep warning toasts pinned on screen until manually dismissed (false = auto-dismiss after 15s). */
+  sticky: boolean;
+  /** How often open screens check BUSY for negative-stock sales (seconds: 10, 15, 30, 60). */
+  intervalSeconds: number;
+  /** Administrators only (recommended), or everyone with Sales or Items & stock access. */
+  audience: "admins" | "everyone";
+  /** Trigger when resulting stock falls below -minDeficit (0 = any negative stock < -0.0005). */
+  minDeficit: number;
+  /** Record each detected negative-stock sale in the Activity audit log. */
+  logToActivity: boolean;
+  /** Mute audio chimes automatically during quiet hours (visual hazard banner still appears). */
+  respectQuietHours: boolean;
 }
 
 /** An uploaded image kept in data/branding/ (served at /brand/<kind>). */
@@ -671,6 +702,20 @@ export const DEFAULT_SETTINGS: Settings = {
     quietFrom: "20:00",
     quietTo: "07:00",
   },
+  negativeStockAlerts: {
+    enabled: true,
+    sound: true,
+    alarmMode: "siren",
+    showDashboardHazard: true,
+    hazardWindowDays: 7,
+    browserNotification: false,
+    sticky: true,
+    intervalSeconds: 15,
+    audience: "admins",
+    minDeficit: 0,
+    logToActivity: true,
+    respectQuietHours: true,
+  },
   performance: {
     cacheEnabled: true,
     versionCheckSeconds: 20,
@@ -717,6 +762,16 @@ function withDefaults(raw: Partial<Settings>): Settings {
       mode: { ...d.maintenance.mode, ...raw.maintenance?.mode },
     },
     liveSales: { ...d.liveSales, ...raw.liveSales },
+    negativeStockAlerts: {
+      ...d.negativeStockAlerts,
+      ...raw.negativeStockAlerts,
+      alarmMode:
+        raw.negativeStockAlerts?.alarmMode && HAZARD_ALARM_MODES.includes(raw.negativeStockAlerts.alarmMode)
+          ? raw.negativeStockAlerts.alarmMode
+          : raw.negativeStockAlerts?.sound === false
+            ? "off"
+            : d.negativeStockAlerts.alarmMode,
+    },
     performance: { ...d.performance, ...raw.performance },
   };
 }

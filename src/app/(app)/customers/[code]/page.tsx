@@ -16,6 +16,8 @@ import { TrackRecentCustomer } from "@/components/recent-customers";
 import { date, drCr, int, money, qty } from "@/lib/format";
 import { hrefWith } from "@/lib/url";
 import { getSettings } from "@/lib/store";
+import { DEFAULT_SHOP_LOCATION, getLocationsData } from "@/lib/routes-store";
+import { CustomerLocationCard } from "@/components/customer-location-card";
 import { limitFor } from "@/lib/discount-limits";
 import { columnsFor } from "@/lib/columns";
 import { ColumnsButton } from "@/components/columns-button";
@@ -43,13 +45,24 @@ export default async function CustomerCardPage({ params, searchParams }: { param
   const priceChanged = str(sp, "changed") === "1";
   const minDiscPct = numFilter(sp, "minpct");
 
-  const [card, products, bills, names] = await Promise.all([
+  const [card, products, bills, names, settings, locData] = await Promise.all([
     getCustomerCard(code),
     customerProducts(code, { q, orderBy: sort.orderBy, onlyDiscounted, minDiscPct, priceChanged }),
     customerLatestBills(code, 12),
     listCustomerNames(),
+    getSettings(),
+    getLocationsData(),
   ]);
   if (!card) notFound();
+  const savedLocation = locData.customers.find((l) => l.partyCode === code) ?? null;
+  const shopOrigin =
+    !locData.shop.updatedAt && settings.companyName
+      ? {
+          ...locData.shop,
+          name: `${settings.companyName} (Our Shop)`,
+          address: settings.business.address || DEFAULT_SHOP_LOCATION.address,
+        }
+      : locData.shop;
   const c = card.customer;
   const owes = c.balance < -0.004;
   const settled = Math.abs(c.balance) < 0.005;
@@ -62,7 +75,7 @@ export default async function CustomerCardPage({ params, searchParams }: { param
   const H = { sort, base, sp };
   const filtered = Boolean(q || onlyDiscounted || priceChanged || minDiscPct !== null);
   // Discount limit from Settings > Alerts (this customer's own rule, else the one for everyone).
-  const limit = limitFor((await getSettings()).discountRules, code);
+  const limit = limitFor(settings.discountRules, code);
   const over = (p: { discPct: number; discPerUnit: number }) => limit !== null && Math.abs(p.discPerUnit) >= 0.005 && p.discPct > limit + 0.005;
   const overCount = products.filter(over).length;
   const cols = columnsFor(user, "customer-products");
@@ -246,6 +259,16 @@ export default async function CustomerCardPage({ params, searchParams }: { param
           </dl>
         </div>
       </section>
+
+      <CustomerLocationCard
+        partyCode={code}
+        partyName={c.name}
+        town={c.address1}
+        address={[c.address1, c.address2].filter(Boolean).join(", ") || null}
+        phone={c.mobile || c.telNo}
+        initialLocation={savedLocation}
+        shop={shopOrigin}
+      />
 
       <Panel
         title="Last discount on each product"

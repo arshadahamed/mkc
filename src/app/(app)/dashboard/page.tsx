@@ -15,6 +15,7 @@ import {
   PackageCheck,
   Percent,
   Receipt,
+  Siren,
   Store,
   Tags,
   TrendingUp,
@@ -27,14 +28,18 @@ import {
 import { canAccess, requireUser, startPath } from "@/lib/auth/session";
 import { dateRange, type SearchParams } from "@/lib/queries/common";
 import { CUSTOMER_RANKS, ITEM_RANKS, getDashboard, type CustomerRank, type ItemRank } from "@/lib/queries/dashboard";
+import { getDashboardNegativeStockHazard } from "@/lib/queries/negative-stock";
 import { oneOf } from "@/lib/sort";
 import { getSettings } from "@/lib/store";
+import { viewingYear } from "@/lib/fy";
 import { DrCr, NoHead, RowLink, Tag } from "@/components/ui";
 import { PeriodSection } from "@/components/period-picker";
 import { SalesTrend, Sparkline, WeekdayBars } from "@/components/dashboard-charts";
 import { AiInsights } from "@/components/ai-insights";
 import { DashboardMotion } from "@/components/dashboard-motion";
 import { DashboardClock } from "@/components/dashboard-clock";
+import { DashboardHazardZone, type DashboardHazardIncident } from "@/components/dashboard-hazard-zone";
+import { NotificationCenterTrigger } from "@/components/notification-center";
 import { AGE_RAMP, SERIES } from "@/lib/chart-colors";
 import { compact, date, int, money, qty } from "@/lib/format";
 import { hrefWith } from "@/lib/url";
@@ -279,20 +284,53 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const user = await requireUser();
   if (!canAccess(user, "dashboard")) redirect(await startPath(user));
   const sp = await searchParams;
-  const [{ from, to, data }, settings] = await Promise.all([dateRange(sp), getSettings()]);
+  const [{ from, to, data }, settings, viewing] = await Promise.all([dateRange(sp), getSettings(), viewingYear()]);
   const itemRank = oneOf(sp, "items", Object.keys(ITEM_RANKS) as ItemRank[]);
   const customerRank = oneOf(sp, "cust", Object.keys(CUSTOMER_RANKS) as CustomerRank[]);
-  const d = await getDashboard(
-    from,
-    to,
-    { items: itemRank, customers: customerRank },
-    { dealerSeries: settings.dealerSeries, restockDays: settings.thresholds.restockDays, slowDays: settings.thresholds.slowDays },
-  );
-  const { cur, prev } = d;
-  const range = { from, to };
   const canItems = canAccess(user, "items");
   const canCustomers = canAccess(user, "customers");
   const canSales = canAccess(user, "sales");
+  const showHazardZone =
+    settings.negativeStockAlerts.showDashboardHazard &&
+    (user.role === "admin" || canItems || canSales) &&
+    (settings.negativeStockAlerts.audience === "everyone" || user.role === "admin");
+
+  const [d, hazardData] = await Promise.all([
+    getDashboard(
+      from,
+      to,
+      { items: itemRank, customers: customerRank },
+      { dealerSeries: settings.dealerSeries, restockDays: settings.thresholds.restockDays, slowDays: settings.thresholds.slowDays },
+    ),
+    showHazardZone
+      ? getDashboardNegativeStockHazard(
+          settings.negativeStockAlerts.minDeficit,
+          settings.negativeStockAlerts.hazardWindowDays,
+          data.last,
+        ).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const { cur, prev } = d;
+  const range = { from, to };
+  const hazardIncidents: DashboardHazardIncident[] = (hazardData?.incidents ?? []).map((r) => ({
+    key: `${r.vchCode}:${r.srNo}:${r.itemCode}`,
+    vchCode: r.vchCode,
+    srNo: r.srNo,
+    invoiceNo: r.vchNo || `#${r.vchCode}`,
+    counterType: (r.series ?? "").replace(/^\d{2}/, "").trim() || "Main Counter",
+    party: r.party?.trim() || null,
+    dateIso: r.date instanceof Date ? r.date.toISOString().slice(0, 10) : String(r.date).slice(0, 10),
+    itemCode: r.itemCode,
+    itemName: r.itemName || `Item #${r.itemCode}`,
+    alias: r.alias,
+    unit: r.unit || "units",
+    soldQty: r.soldQty,
+    lineAmount: r.lineAmount,
+    currentStock: r.currentStock,
+    stockBefore: r.stockBefore,
+    wasAlreadyNegative: r.wasAlreadyNegative,
+  }));
+  const hazardCount = hazardIncidents.length;
 
   // Headline
   const net = cur.sales - cur.salesReturns;
@@ -362,7 +400,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </div>
 
           <div className="flex flex-col gap-3 lg:items-end lg:justify-between">
-            <DashboardClock />
+            <div className="no-print flex flex-wrap items-center gap-2 lg:justify-end">
+              <DashboardClock />
+              <NotificationCenterTrigger variant="hero" initialCount={hazardCount} />
+            </div>
             <nav data-public aria-label="Dashboard sections" className="no-print flex flex-wrap items-center gap-1.5 lg:justify-end">
             <a
               href="#trend"
@@ -385,6 +426,24 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <Trophy size={13} className="text-[#ffd07a]" aria-hidden />
               Top performers
             </a>
+            {showHazardZone && hazardData && (
+              <a
+                href="#stock-hazard"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  hazardCount > 0 || hazardData.summary.itemCount > 0
+                    ? "border-[#f87171]/55 bg-[#b42318]/45 text-[#fef08a] hover:bg-[#b42318]/65"
+                    : "border-white/12 bg-white/[0.06] text-[#d9ebe2] hover:border-[#7fe0a5]/45 hover:bg-white/[0.12] hover:text-white"
+                }`}
+              >
+                <Siren size={13} className={hazardCount > 0 ? "animate-pulse text-[#fde047]" : "text-[#8ad7a9]"} aria-hidden />
+                Stock hazard
+                {(hazardCount > 0 || hazardData.summary.itemCount > 0) && (
+                  <span className="tnum rounded-full bg-[#fde047] px-1.5 py-0.25 text-[0.65rem] font-extrabold text-[#1c1008]">
+                    {hazardCount > 0 ? hazardCount : hazardData.summary.itemCount}
+                  </span>
+                )}
+              </a>
+            )}
             <a
               href="#attention"
               className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-[#d9ebe2] transition-colors hover:border-[#ffbe6b]/55 hover:bg-white/[0.12] hover:text-white"
@@ -410,6 +469,32 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </div>
         </div>
       </header>
+
+      {/* Special Stock Hazard Warning Zone — highlights products sold under negative stock */}
+      {showHazardZone && hazardData && (
+        <DashboardHazardZone
+          incidents={hazardIncidents}
+          summary={hazardData.summary}
+          worstItem={
+            hazardData.worstItem
+              ? {
+                  ...hazardData.worstItem,
+                  unit: hazardData.worstItem.unit || "units",
+                }
+              : null
+          }
+          windowDays={hazardData.windowDays}
+          sinceDay={hazardData.sinceDay}
+          minDeficit={settings.negativeStockAlerts.minDeficit}
+          alarmEnabled={settings.negativeStockAlerts.enabled && !viewing}
+          alarmMode={settings.negativeStockAlerts.alarmMode}
+          intervalSeconds={settings.negativeStockAlerts.intervalSeconds}
+          isAdmin={user.role === "admin"}
+          canItems={canItems}
+          canSales={canSales}
+          archivedYearLabel={viewing?.label ?? null}
+        />
+      )}
 
       {/* Above the date filter on purpose: the briefing always covers the last 30 days, whatever dates are picked below. */}
       <AiInsights isAdmin={user.role === "admin"} />

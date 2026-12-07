@@ -1,6 +1,6 @@
 # MKC Trade Center POS Back Office
 
-**Version:** `v1.2.0` · **Status:** Production-Ready Native Windows Deployment (No Docker Required)  
+**Version:** `v1.3.0` · **Status:** Production-Ready Native Windows Deployment (No Docker Required)  
 **Location:** No. 69, Kurunegala Road, Galgamuwa · **Credit:** Designed By [ArshaD AhameD](https://arshadahamed.com)
 
 A fast, **strictly read-only** web back-office & business intelligence portal for the **BUSY Accounting** SQL Server database (`BusyComp0021_db12026`, compatible with **SQL Server 2008 R2 through SQL Server 2025** and optional MySQL/MariaDB mirror).
@@ -39,7 +39,7 @@ Additional guides:
 | **Maintenance Status Screen** | `/maintenance` (admins can preview anytime at `/maintenance?preview=1`) |
 | **Readiness / Health JSON** | `/api/health` (returns HTTP `200`, `status`, `maintenance`, `version`, `build`) |
 | **Runtime Secrets (Never in Git)** | `.env.local` |
-| **Runtime App Data (Never in Git)** | `data\` (users, 2FA, devices, settings, price history, activity log, branding) |
+| **Runtime App Data (Never in Git)** | `data\` (users, 2FA, devices, settings, price history, customer locations, delivery routes, activity log, branding) |
 
 **Tech Stack:** Next.js 16 (App Router + Turbopack) · React 19 · TypeScript 5 · Tailwind CSS 4 · `mssql` (`tedious` for SQL login + `msnodesqlv8` for Windows Auth) · `mysql2` (optional copy) · `jose` JWT sessions · `bcryptjs` · Recharts · GSAP · Lucide icons.
 
@@ -196,10 +196,11 @@ Use **Maintenance Mode** during BUSY restores, stock counts, or upgrades to paus
 
 | Module | Route | Highlights |
 | --- | --- | --- |
-| **Dashboard** | `/dashboard` | Net sales, returns, purchases, receipts, daily charts, channel mix, payment split, stock health, top movers & customers, BusyPos AI daily briefing |
+| **Dashboard** | `/dashboard` | Net sales, returns, purchases, receipts, daily charts, channel mix, payment split, stock health, **Stock Hazard Zone** (negative-stock sales), **Notification Center Bell & Modal**, top movers & customers, BusyPos AI daily briefing |
+| **Routes & Maps** | `/routes` | JSON-stored **Customer GPS Locations** CRUD (`data/customer-locations.json`), **Delivery Routes** CRUD (`data/delivery-routes.json`), Google Maps share/short-link parser & device GPS capture, Nearest-Neighbor + 2-opt route optimizer, embedded Google Maps preview, driver WhatsApp link & **Our Shop → Customers → Our Shop** turn-by-turn navigation |
 | **Strategic Analysis** | `/analysis` | 5-pillar Executive Health Scorecard (`0–100`), Quantified What-If Financial Levers, filterable **Strategic Manager Playbook**, Profit Bridge waterfall, Working Capital & GMROI/DIO/Cash Cycle, Dealer vs. Counter channel economics, Mon–Sun Trading Rhythm, Sales Returns, ABC products, Supplier GMROI & roles, Customer RFM & churn rescue, Receivables aging, Stock cover, YoY seasons |
 | **Price & Cost Monitor** | `/price-monitor` | Automatic `Master1` price/cost edit tracking + live BUSY `Tran2` GRN purchase cost drift, interactive Recharts history charts, watchlist, margin impact & CSV export (cost data strictly admin-only) |
-| **Customers** | `/customers` | Search by name/phone/town, balances owed, ageing, per-item last invoice price/discount history, print & CSV |
+| **Customers** | `/customers` | Search by name/phone/town, balances owed, ageing, **Delivery GPS Location** pin/map card & shop-to-customer Google Maps link, per-item last invoice price/discount history, print & CSV |
 | **Price List & Quick Lookup** | `/price-list` (`Alt+P`) | Retail/wholesale/loose prices, supplier filters, hold-to-reveal cost code (`0–9` cipher), customer-specific discount lookup from any page |
 | **Sales & Payments** | `/sales`, `/payments` | Full invoice list & voucher detail, tender mix (Cash/Card/Cheque/Credit), receipts & cashflow ledger |
 | **Purchases & Returns** | `/vouchers` | GRN purchases, sales returns, purchase returns, stock journals |
@@ -217,6 +218,8 @@ Use **Maintenance Mode** during BUSY restores, stock counts, or upgrades to paus
 Configured under **Admin → Settings**:
 
 ### Alerts & Limits (`?tab=alerts`)
+- **Negative Stock Hazard Warning Alarm:** Real-time BUSY invoice watcher that triggers a flashing industrial caution hazard banner, continuous repeating siren or triple-klaxon burst with instant **Silence** / **Ack** controls, optional OS desktop toast notifications, Activity log recording, configurable **Dashboard Stock Hazard Zone** lookback window, deficit threshold, quiet hours, and live alarm test button.
+- **Header Notification Center:** Global bell icon & modal across the Dashboard hero, desktop top header, and mobile top bar unifying negative-stock hazards, live sales, shop notices, and system alerts with per-user read tracking.
 - **Live Sales Notifications:** Real-time BUSY invoice popups with check interval, audience, **channel filter** (All / Dealers / Counter), **minimum bill amount filter (LKR)**, **VIP High-Value highlight badge (LKR)**, **quiet-hours chime mute** (`Asia/Colombo`), and live preview test button.
 - **Discount Limits:** Global default and per-customer max discount % ceilings flagged across Discounts reports & Quick Lookup.
 - **Business Risk & Stock Guardrails:** Configurable Restock warning days, Slow/dead stock idle days, **Minimum healthy margin %** (drives Analysis & Playbook alerts), **Price/cost drift alert %**, **Overdue receivables alert days**, and **Customer credit watch limit (LKR)**.

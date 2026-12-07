@@ -109,6 +109,40 @@ export async function listCustomerNames() {
   );
 }
 
+export interface RoutingCustomerOption {
+  code: number;
+  name: string;
+  town: string | null;
+  address: string | null;
+  mobile: string | null;
+  balance: number;
+}
+
+/** Lightweight customer directory for Routes & Location pinning (read-only). */
+export async function listCustomersForRouting(): Promise<RoutingCustomerOption[]> {
+  const rows = await query<RoutingCustomerOption>(
+    `WITH ${CUSTOMER_GROUPS},
+     bal AS (SELECT MasterCode1 AS code, SUM(Value1) AS net FROM Tran2 WHERE RecType = 1 GROUP BY MasterCode1)
+     SELECT a.Code AS code,
+            a.Name AS name,
+            NULLIF(LTRIM(RTRIM(ISNULL(ad.Address1, ''))), '') AS town,
+            NULLIF(LTRIM(RTRIM(ISNULL(ad.Address1, '') + ' ' + ISNULL(ad.Address2, ''))), '') AS address,
+            NULLIF(LTRIM(RTRIM(ISNULL(NULLIF(ad.Mobile, ''), ISNULL(ad.TelNo, '')))), '') AS mobile,
+            ISNULL(f.D1, 0) + ISNULL(bal.net, 0) AS balance
+     FROM Master1 a
+     LEFT JOIN Folio1 f ON f.MasterCode = a.Code
+     LEFT JOIN MasterAddressInfo ad ON ad.MasterCode = a.Code
+     LEFT JOIN bal ON bal.code = a.Code
+     WHERE a.MasterType = 2 AND a.ParentGrp IN (SELECT Code FROM grp)
+     ORDER BY a.Name`,
+  );
+  return rows.map((r) => ({
+    ...r,
+    code: Number(r.code),
+    balance: Number(r.balance ?? 0),
+  }));
+}
+
 export interface CustomerCard {
   customer: {
     code: number;

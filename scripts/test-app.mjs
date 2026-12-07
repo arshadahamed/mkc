@@ -312,6 +312,31 @@ try {
     const settings = await store.saveSettings({ companyName: "MKC Test" });
     assert.equal(settings.companyName, "MKC Test");
     assert.equal(settings.maintenance.mode.enabled, false);
+    assert.equal(settings.negativeStockAlerts.enabled, true);
+    assert.equal(settings.negativeStockAlerts.alarmMode, "siren");
+    assert.equal(settings.negativeStockAlerts.showDashboardHazard, true);
+    assert.equal(settings.negativeStockAlerts.hazardWindowDays, 7);
+    assert.equal(settings.negativeStockAlerts.audience, "admins");
+    assert.equal(settings.negativeStockAlerts.minDeficit, 0);
+
+    const negUpdated = await store.updateSettings((s) => ({
+      ...s,
+      negativeStockAlerts: {
+        ...s.negativeStockAlerts,
+        alarmMode: "pulse",
+        hazardWindowDays: 30,
+        minDeficit: 5,
+        browserNotification: true,
+        sticky: false,
+        audience: "everyone",
+      },
+    }));
+    assert.equal(negUpdated.negativeStockAlerts.alarmMode, "pulse");
+    assert.equal(negUpdated.negativeStockAlerts.hazardWindowDays, 30);
+    assert.equal(negUpdated.negativeStockAlerts.minDeficit, 5);
+    assert.equal(negUpdated.negativeStockAlerts.browserNotification, true);
+    assert.equal(negUpdated.negativeStockAlerts.sticky, false);
+    assert.equal(negUpdated.negativeStockAlerts.audience, "everyone");
 
     const maintOn = await store.updateSettings((s) => ({
       ...s,
@@ -681,6 +706,153 @@ try {
     assert.equal(isQuietHoursNow("20:00", "07:00", new Date("2026-12-06T06:30:00Z")), false);
   });
 
+  await runTest("Negative stock alert SQL queries pass read-only guard and MySQL translation", () => {
+    const negSrc = fs.readFileSync(path.join(srcRoot, "lib", "queries", "negative-stock.ts"), "utf8");
+    const extract = (name) => {
+      const m = negSrc.match(new RegExp(`export const ${name} = \`([\\s\\S]*?)\`;`));
+      assert.ok(m, `${name} must exist in negative-stock.ts`);
+      return m[1].replace(/\$\{VCH\.SALES\}/g, "9");
+    };
+    const qAfter = extract("SQL_NEGATIVE_STOCK_SALES_AFTER");
+    const qSummary = extract("SQL_NEGATIVE_STOCK_SUMMARY");
+    const qRecent = extract("SQL_RECENT_NEGATIVE_STOCK_SALES");
+    const qDash = extract("SQL_DASHBOARD_HAZARD_SALES");
+    const qWorst = extract("SQL_WORST_NEGATIVE_ITEM");
+
+    assertReadOnly(qAfter);
+    assertReadOnly(qSummary);
+    assertReadOnly(qRecent);
+    assertReadOnly(qDash);
+    assertReadOnly(qWorst);
+
+    const tAfter = toMySql(qAfter, { after: 1000, cutoff: -0.0005 });
+    assert.ok(tAfter.sql.includes("IFNULL(") && tAfter.sql.includes("LIMIT 12"), "after query must translate cleanly");
+    const tSummary = toMySql(qSummary, { cutoff: -5.0005 });
+    assert.ok(tSummary.sql.includes("IFNULL("), "summary query must translate cleanly");
+    const tRecent = toMySql(qRecent, { cutoff: -0.0005 });
+    assert.ok(tRecent.sql.includes("IFNULL(") && tRecent.sql.includes("LIMIT 12"), "recent query must translate cleanly");
+    const tDash = toMySql(qDash, { cutoff: -0.0005, fromDate: "2026-12-01" });
+    assert.ok(tDash.sql.includes("IFNULL(") && tDash.sql.includes("LIMIT 20"), "dashboard hazard query must translate cleanly");
+    const tDashAll = toMySql(qDash, { cutoff: -0.0005, fromDate: null });
+    assert.ok(tDashAll.sql.includes("NULL IS NULL"), "dashboard hazard query must support null fromDate");
+    const tWorst = toMySql(qWorst, { cutoff: -0.0005 });
+    assert.ok(tWorst.sql.includes("LIMIT 1"), "worst item query must translate cleanly");
+  });
+
+  await runTest("Google Maps coordinate parser, round-trip route optimizer, and URL builders work accurately", () => {
+    const geo = loadTs("lib/route-geo.ts");
+    // Plain coordinates
+    assert.deepEqual(geo.parseGoogleMapsInput("7.4863, 80.3623"), { lat: 7.4863, lng: 80.3623 });
+    // Exact pin !3d/!4d takes priority over viewport @lat,lng
+    assert.deepEqual(
+      geo.parseGoogleMapsInput("https://www.google.com/maps/place/MKC/@7.4800,80.3600,17z/data=!3m1!4b1!4m6!3m5!1s0x0!8m2!3d7.491234!4d80.365678"),
+      { lat: 7.491234, lng: 80.365678 },
+    );
+    // Viewport @lat,lng & ?q=lat,lng
+    assert.deepEqual(geo.parseGoogleMapsInput("https://www.google.com/maps/@7.55,80.42,15z"), { lat: 7.55, lng: 80.42 });
+    assert.deepEqual(geo.parseGoogleMapsInput("https://maps.google.com/?q=7.8731,80.7718"), { lat: 7.8731, lng: 80.7718 });
+    assert.equal(geo.parseGoogleMapsInput("0, 0"), null);
+    assert.equal(geo.parseGoogleMapsInput("not a coordinate"), null);
+
+    const shop = { lat: 7.4863, lng: 80.3623 };
+    const stops = [
+      { id: "far", lat: 8.1, lng: 80.7 },
+      { id: "near", lat: 7.55, lng: 80.4 },
+      { id: "mid", lat: 7.85, lng: 80.65 },
+      { id: "west", lat: 7.52, lng: 80.25 },
+    ];
+    const before = geo.estimateRouteMetrics(shop, stops, true);
+    const opt = geo.optimizeStopOrder(shop, stops, true);
+    const after = geo.estimateRouteMetrics(shop, opt, true);
+    assert.equal(opt.length, stops.length);
+    assert.ok(after.totalRoadKm <= before.totalRoadKm, `Optimized ${after.totalRoadKm} should be <= ${before.totalRoadKm}`);
+
+    const dirUrl = geo.buildGoogleMapsDirectionsUrl(shop, opt, true);
+    assert.ok(dirUrl.includes("origin=7.4863%2C80.3623"), "Origin must be shop");
+    assert.ok(dirUrl.includes("destination=7.4863%2C80.3623"), "Destination must return to shop");
+    assert.ok(dirUrl.includes("waypoints="), "Must include customer waypoints");
+
+    const embedUrl = geo.buildGoogleMapsRouteEmbedUrl(shop, opt, true);
+    assert.ok(embedUrl.includes("saddr=7.4863%2C80.3623") && embedUrl.includes("+to:") && embedUrl.includes("output=embed"));
+
+    // Short Google Maps URL allowlist (SSRF safety)
+    assert.equal(geo.isShortGoogleMapsUrl("https://maps.app.goo.gl/AbCdEf12345"), true);
+    assert.equal(geo.isShortGoogleMapsUrl("https://goo.gl/maps/XyZ987"), true);
+    assert.equal(geo.isShortGoogleMapsUrl("http://maps.app.goo.gl/AbCdEf12345"), false);
+    assert.equal(geo.isShortGoogleMapsUrl("https://127.0.0.1/maps"), false);
+    assert.equal(geo.isShortGoogleMapsUrl("https://evil.example/maps.app.goo.gl/x"), false);
+
+    // 10+ stops: directions URL switches to multi-stop slash path, embed safely caps at MAX_EMBED_STOPS
+    const manyStops = Array.from({ length: 12 }, (_, i) => ({ lat: 7.5 + i * 0.04, lng: 80.35 + i * 0.02 }));
+    const manyDir = geo.buildGoogleMapsDirectionsUrl(shop, manyStops, true);
+    assert.ok(manyDir.startsWith("https://www.google.com/maps/dir/7.4863%2C80.3623/"), "10+ stops must use slash path");
+    assert.ok(manyDir.endsWith("/7.4863%2C80.3623"), "10+ stops round-trip must end at shop");
+    const manyEmbed = geo.buildGoogleMapsRouteEmbedUrl(shop, manyStops, true);
+    const toCount = (manyEmbed.match(/\+to:/g) || []).length;
+    assert.equal(toCount, geo.MAX_EMBED_STOPS, "Embed preview must cap at MAX_EMBED_STOPS waypoints + return leg");
+
+    // Verify listCustomersForRouting SQL passes read-only guard and MySQL translation
+    const custSrc = fs.readFileSync(path.join(srcRoot, "lib", "queries", "customers.ts"), "utf8");
+    const rm = custSrc.match(/export async function listCustomersForRouting[\s\S]*?`([\s\S]*?)`/);
+    assert.ok(rm, "listCustomersForRouting SQL must exist");
+    const rSql = rm[1].replace(
+      /\$\{CUSTOMER_GROUPS\}/g,
+      "grp AS (SELECT Code FROM Master1 WHERE MasterType = 1 AND Code = 116 UNION ALL SELECT m.Code FROM Master1 m JOIN grp ON m.ParentGrp = grp.Code WHERE m.MasterType = 1)",
+    );
+    assertReadOnly(rSql);
+    assert.ok(toMySql(rSql, {}).sql.includes("IFNULL("));
+  });
+
+  await runTest("Customer locations & delivery routes JSON store CRUD works in isolated data dir", async () => {
+    const rStore = loadTs("lib/routes-store.ts");
+    const shop = await rStore.saveShopLocation(
+      { name: "MKC HQ", address: "Kurunegala", lat: 7.4863, lng: 80.3623 },
+      "boss",
+    );
+    assert.equal(shop.name, "MKC HQ");
+
+    const loc1 = await rStore.upsertCustomerLocation(
+      { partyCode: 501, partyName: "Gunathilaka Agro", town: "Kekirawa", lat: 8.0398, lng: 80.5973, phone: "0771234567" },
+      "boss",
+    );
+    assert.equal(loc1.partyCode, 501);
+    assert.equal((await rStore.getCustomerLocation(501))?.town, "Kekirawa");
+
+    const loc2 = await rStore.upsertCustomerLocation(
+      { partyCode: 502, partyName: "Dambulla Traders", town: "Dambulla", lat: 7.8742, lng: 80.6511 },
+      "boss",
+    );
+    assert.equal(loc2.partyCode, 502);
+
+    const created = await rStore.createDeliveryRoute(
+      {
+        name: "Monday North Run",
+        code: "RT-01",
+        dayOfWeek: "Monday",
+        driver: "Kamal",
+        returnToShop: true,
+        stops: [{ partyCode: 502, note: "Drop 10 bags" }, { partyCode: 501 }],
+      },
+      "boss",
+    );
+    assert.equal(created.stops.length, 2);
+    assert.equal(created.returnToShop, true);
+
+    const updated = await rStore.updateDeliveryRoute(
+      created.id,
+      { name: "Monday North Run Updated", returnToShop: true, stops: [{ partyCode: 501 }] },
+      "boss",
+    );
+    assert.equal(updated?.name, "Monday North Run Updated");
+    assert.equal(updated?.stops.length, 1);
+
+    assert.equal(await rStore.deleteDeliveryRoute(created.id), true);
+    assert.equal((await rStore.listDeliveryRoutes()).length, 0);
+
+    assert.equal(await rStore.deleteCustomerLocation(501), true);
+    assert.equal(await rStore.getCustomerLocation(501), null);
+  });
+
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----
   const liveIdx = process.argv.indexOf("--live");
   if (liveIdx >= 0) {
@@ -749,6 +921,48 @@ try {
       assert.equal(res.status, 401);
       const body = await res.json();
       assert.ok(typeof body.error === "string");
+    });
+
+    await runTest(`LIVE GET ${baseUrl}/api/alerts/negative-stock unauthenticated returns 401 JSON (no HTML redirect)`, async () => {
+      const res = await fetch(`${baseUrl}/api/alerts/negative-stock`, { redirect: "manual" });
+      assert.equal(res.status, 401);
+      const body = await res.json();
+      assert.ok(typeof body.error === "string");
+    });
+
+    await runTest(`LIVE GET ${baseUrl}/api/notifications unauthenticated returns 401 JSON (no HTML redirect)`, async () => {
+      const res = await fetch(`${baseUrl}/api/notifications`, { redirect: "manual" });
+      assert.equal(res.status, 401);
+      const body = await res.json();
+      assert.ok(typeof body.error === "string");
+    });
+
+    await runTest(`LIVE GET ${baseUrl}/routes unauthenticated redirects to /login?next=%2Froutes`, async () => {
+      const res = await fetch(`${baseUrl}/routes`, { redirect: "manual" });
+      assert.equal(res.status, 307);
+      const loc = res.headers.get("location") || "";
+      assert.ok(loc.endsWith("/login?next=%2Froutes"), `Unexpected Location: ${loc}`);
+    });
+
+    await runTest(`LIVE GET ${baseUrl}/api/locations and /api/routes unauthenticated return 401 JSON`, async () => {
+      for (const ep of ["/api/locations", "/api/routes"]) {
+        const res = await fetch(`${baseUrl}${ep}`, { redirect: "manual" });
+        assert.equal(res.status, 401, `${ep} must return 401`);
+        const body = await res.json();
+        assert.ok(typeof body.error === "string");
+      }
+    });
+
+    await runTest(`LIVE POST ${baseUrl}/api/locations and /api/routes block cross-origin / unauthenticated calls`, async () => {
+      for (const ep of ["/api/locations", "/api/routes"]) {
+        const res = await fetch(`${baseUrl}${ep}`, {
+          method: "POST",
+          redirect: "manual",
+          headers: { "content-type": "application/json", origin: "https://evil.example", "sec-fetch-site": "cross-site" },
+          body: JSON.stringify({ kind: "resolve", mapsUrl: "https://127.0.0.1/" }),
+        });
+        assert.ok(res.status === 401 || res.status === 403, `${ep} POST must return 401/403, got ${res.status}`);
+      }
     });
 
     await runTest(`LIVE GET ${baseUrl}/price-monitor unauthenticated redirects to /login?next=%2Fprice-monitor`, async () => {

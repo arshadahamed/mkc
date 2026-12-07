@@ -7,6 +7,8 @@ import { PrivacyShortcut } from "@/components/privacy";
 import { IdleWatch } from "@/components/idle-watch";
 import { PresencePing } from "@/components/presence-ping";
 import { LiveSalesNotifier } from "@/components/live-sales-notifier";
+import { NegativeStockNotifier } from "@/components/negative-stock-notifier";
+import { NotificationCenterModal } from "@/components/notification-center";
 import { QuickLookupModal } from "@/components/quick-lookup-modal";
 import { PrintStamp } from "@/components/print-stamp";
 import { SiteFooter } from "@/components/site-footer";
@@ -32,6 +34,7 @@ type Entry = NavItem & { module: ModuleKey | ModuleKey[] };
 
 const LOOKUP: Entry[] = [
   { href: "/customers", label: "Customers", icon: "customers", module: "customers" },
+  { href: "/routes", label: "Routes & maps", short: "Routes", icon: "routes", module: "customers" },
   { href: "/price-list", label: "Price list", short: "Prices", icon: "pricelist", module: "pricelist" },
   { href: "/price-monitor", label: "Price monitor", short: "Monitor", icon: "trend", module: ["pricelist", "items"] },
 ];
@@ -130,6 +133,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     settings.liveSales.enabled &&
     canAccess(user, "sales") &&
     (settings.liveSales.audience === "everyone" || user.role === "admin");
+  const negativeStockEnabled =
+    !viewing &&
+    settings.negativeStockAlerts.enabled &&
+    (user.role === "admin" || canAccess(user, "items") || canAccess(user, "sales")) &&
+    (settings.negativeStockAlerts.audience === "everyone" || user.role === "admin");
   const canQuickLookup =
     user.role === "admin" ||
     canAccess(user, "pricelist") ||
@@ -147,6 +155,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const passwordAgeDays = passwordDate ? Math.max(0, Math.floor((todayMs - Date.parse(passwordDate)) / 86_400_000)) : 0;
   const passwordExpired =
     settings.security.passwordMaxAgeDays > 0 && passwordAgeDays >= settings.security.passwordMaxAgeDays;
+  const pendingDeviceCount = isAdminHere ? devices.filter((d) => d.status === "pending").length : 0;
+  const initialNotificationCount =
+    notices.length +
+    (pendingDeviceCount > 0 ? 1 : 0) +
+    (settings.maintenance.mode.enabled && user.role === "admin" ? 1 : 0) +
+    (passwordExpired ? 1 : 0);
 
   return (
     <div className="lg:flex">
@@ -155,8 +169,21 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </Suspense>
       <Rail brand={shellBrand} groups={visibleGroups} user={shellUser} collapsed={collapsed} />
       <div className="min-w-0 flex-1">
-        <MobileTopBar brand={shellBrand} dataTo={dataTo} privacy={isPrivate} canQuickLookup={canQuickLookup} />
-        <HeaderSearch dataTo={dataTo} copiedAt={copiedAt} privacy={isPrivate} years={yearSwitch} canQuickLookup={canQuickLookup} />
+        <MobileTopBar
+          brand={shellBrand}
+          dataTo={dataTo}
+          privacy={isPrivate}
+          canQuickLookup={canQuickLookup}
+          notificationCount={initialNotificationCount}
+        />
+        <HeaderSearch
+          dataTo={dataTo}
+          copiedAt={copiedAt}
+          privacy={isPrivate}
+          years={yearSwitch}
+          canQuickLookup={canQuickLookup}
+          notificationCount={initialNotificationCount}
+        />
         <main className="mx-auto w-full max-w-[1500px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
           {/* Settings > Branding > Printouts: company heading on every printed page (paper only). */}
           {settings.branding.printHeader && (
@@ -265,6 +292,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         intervalSeconds={settings.liveSales.intervalSeconds}
         initialPrivacyHidden={isPrivate}
       />
+      <NegativeStockNotifier
+        enabled={negativeStockEnabled}
+        alarmMode={settings.negativeStockAlerts.alarmMode}
+        browserNotification={settings.negativeStockAlerts.browserNotification}
+        sticky={settings.negativeStockAlerts.sticky}
+        intervalSeconds={settings.negativeStockAlerts.intervalSeconds}
+        initialPrivacyHidden={isPrivate}
+      />
+      <NotificationCenterModal initialPrivacyHidden={isPrivate} userKey={user.id} />
       {canQuickLookup && <QuickLookupModal />}
       {showWatermark && <ScreenWatermark username={user.username} company={brand.company} date={today} />}
     </div>

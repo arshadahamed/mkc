@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import type { Metadata } from "next";
+import { MapPin, Route } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { page, str, type SearchParams } from "@/lib/queries/common";
 import { ACTIVITY_FILTERS, BALANCE_FILTERS, CUSTOMER_SORTS, listCustomers } from "@/lib/queries/customers";
+import { getLocationsData } from "@/lib/routes-store";
 import { oneOf, readSort } from "@/lib/sort";
 import { SortHeader, SortSelect } from "@/components/sort";
-import { DesktopTable, DrCr, Empty, Field, FilterBar, Meta, MobileList, MobileRow, NoCell, NoHead, PageHeader, Pagination, Panel } from "@/components/ui";
+import { ButtonLink, DesktopTable, DrCr, Empty, Field, FilterBar, Meta, MobileList, MobileRow, NoCell, NoHead, PageHeader, Pagination, Panel } from "@/components/ui";
 import { RecentCustomers } from "@/components/recent-customers";
 import { date, int, money } from "@/lib/format";
 import { columnsFor } from "@/lib/columns";
@@ -30,7 +32,11 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   const balance = str(sp, "owing") === "1" && !str(sp, "balance") ? "owing" : oneOf(sp, "balance", BALANCE_FILTERS);
   const activity = oneOf(sp, "activity", ACTIVITY_FILTERS);
   const pg = page(sp, 100);
-  const { rows, total } = await listCustomers({ q, orderBy: sort.orderBy, balance, activity, offset: pg.offset, pageSize: pg.pageSize });
+  const [{ rows, total }, locData] = await Promise.all([
+    listCustomers({ q, orderBy: sort.orderBy, balance, activity, offset: pg.offset, pageSize: pg.pageSize }),
+    getLocationsData(),
+  ]);
+  const pinnedSet = new Set(locData.customers.map((l) => l.partyCode));
   const H = { sort, base: "/customers", sp };
   const cols = columnsFor(user, "customers");
   const HEAD: Record<string, ReactNode> = {
@@ -50,9 +56,19 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       case "name":
         return (
           <td>
-            <Link href={`/customers/${r.code}`} className="font-medium">
-              {r.name}
-            </Link>
+            <div className="flex items-center gap-1.5">
+              <Link href={`/customers/${r.code}`} className="font-medium">
+                {r.name}
+              </Link>
+              {pinnedSet.has(r.code) && (
+                <span
+                  title="GPS location pinned"
+                  className="inline-flex shrink-0 items-center text-brand-strong"
+                >
+                  <MapPin size={12} aria-hidden />
+                </span>
+              )}
+            </div>
           </td>
         );
       case "code":
@@ -90,7 +106,15 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <PageHeader title="Customers" description="Open a customer to see what they owe now and the discount they got on each product last time." />
+      <PageHeader
+        title="Customers"
+        description="Open a customer to see what they owe now, their GPS location, and the discount they got on each product last time."
+        actions={
+          <ButtonLink href="/routes" icon={<Route size={16} />}>
+            Routes &amp; maps ({int(locData.customers.length)} pinned)
+          </ButtonLink>
+        }
+      />
 
       <FilterBar
         resetHref="/customers"
