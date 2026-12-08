@@ -1,6 +1,6 @@
 # MKC Trade Center POS Back Office
 
-**Version:** `v1.3.0` · **Status:** Production-Ready Native Windows Deployment (No Docker Required)  
+**Version:** `v1.4.0` · **Status:** Production-Ready Native Windows Deployment (No Docker Required)  
 **Location:** No. 69, Kurunegala Road, Galgamuwa · **Credit:** Designed By [ArshaD AhameD](https://arshadahamed.com)
 
 A fast, **strictly read-only** web back-office & business intelligence portal for the **BUSY Accounting** SQL Server database (`BusyComp0021_db12026`, compatible with **SQL Server 2008 R2 through SQL Server 2025** and optional MySQL/MariaDB mirror).
@@ -198,7 +198,7 @@ Use **Maintenance Mode** during BUSY restores, stock counts, or upgrades to paus
 | --- | --- | --- |
 | **Dashboard** | `/dashboard` | Net sales, returns, purchases, receipts, daily charts, channel mix, payment split, stock health, **Stock Hazard Zone** (negative-stock sales), **Notification Center Bell & Modal**, top movers & customers, BusyPos AI daily briefing |
 | **Routes & Maps** | `/routes` | JSON-stored **Customer GPS Locations** CRUD (`data/customer-locations.json`), **Delivery Routes** CRUD (`data/delivery-routes.json`), Google Maps share/short-link parser & device GPS capture, Nearest-Neighbor + 2-opt route optimizer, embedded Google Maps preview, driver WhatsApp link & **Our Shop → Customers → Our Shop** turn-by-turn navigation |
-| **Strategic Analysis** | `/analysis` | 5-pillar Executive Health Scorecard (`0–100`), Quantified What-If Financial Levers, filterable **Strategic Manager Playbook**, Profit Bridge waterfall, Working Capital & GMROI/DIO/Cash Cycle, Dealer vs. Counter channel economics, Mon–Sun Trading Rhythm, Sales Returns, ABC products, Supplier GMROI & roles, Customer RFM & churn rescue, Receivables aging, Stock cover, YoY seasons |
+| **Strategic Analysis** | `/analysis` | 5-pillar Executive Health Scorecard (`0–100`), Quantified What-If Financial Levers, filterable **Strategic Manager Playbook**, **Apriori Market Basket Analysis** (`L2`/`L3` product bundles, Support/Confidence/Lift/Conviction & counter cross-sell recommender), Profit Bridge waterfall, Working Capital & GMROI/DIO/Cash Cycle, Dealer vs. Counter channel economics, Mon–Sun Trading Rhythm, Sales Returns, ABC products, Supplier GMROI & roles, Customer RFM & churn rescue, Receivables aging, Stock cover, YoY seasons |
 | **Price & Cost Monitor** | `/price-monitor` | Automatic `Master1` price/cost edit tracking + live BUSY `Tran2` GRN purchase cost drift, interactive Recharts history charts, watchlist, margin impact & CSV export (cost data strictly admin-only) |
 | **Customers** | `/customers` | Search by name/phone/town, balances owed, ageing, **Delivery GPS Location** pin/map card & shop-to-customer Google Maps link, per-item last invoice price/discount history, print & CSV |
 | **Price List & Quick Lookup** | `/price-list` (`Alt+P`) | Retail/wholesale/loose prices, supplier filters, hold-to-reveal cost code (`0–9` cipher), customer-specific discount lookup from any page |

@@ -20,6 +20,7 @@ import {
   PhoneCall,
   RotateCcw,
   ShieldCheck,
+  ShoppingBasket,
   Sparkles,
   Store,
   Target,
@@ -32,6 +33,7 @@ import {
 import { canAccess, requireUser } from "@/lib/auth/session";
 import { dateRange, str, type SearchParams } from "@/lib/queries/common";
 import { getAnalysisRaw } from "@/lib/queries/analysis";
+import { getMarketBasketAnalysis } from "@/lib/queries/market-basket";
 import { buildAnalysis, type Analysis, type Finding, type Segment, type SupplierTier } from "@/lib/analysis";
 import { getSettings } from "@/lib/store";
 import { AGE_RAMP, SERIES } from "@/lib/chart-colors";
@@ -43,6 +45,7 @@ import { AdminSurfaceMotion } from "@/components/admin/admin-surface-motion";
 import { AnalysisSectionNav, type AnalysisNavItem } from "@/components/analysis-section-nav";
 import { ConcentrationCurve, DiscountBands, DiscountTrend, SeasonChart, TradingDayChart } from "@/components/analysis-charts";
 import { StrategicPlaybook } from "@/components/analysis-strategy";
+import { AnalysisMarketBasket } from "@/components/analysis-market-basket";
 import { discountTone } from "@/components/discount-cells";
 import { compact, date, int, money, qty } from "@/lib/format";
 
@@ -414,7 +417,10 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const data = range.data;
   const from = picked ? range.from : data.fyStart;
   const to = picked ? range.to : data.last;
-  const raw = await getAnalysisRaw(from, to, { dealerSeries: settings.dealerSeries });
+  const [raw, basket] = await Promise.all([
+    getAnalysisRaw(from, to, { dealerSeries: settings.dealerSeries }),
+    getMarketBasketAnalysis(from, to, { dealerSeries: settings.dealerSeries }),
+  ]);
   const a: Analysis = buildAnalysis(raw, {
     restockDays: settings.thresholds.restockDays,
     slowDays: settings.thresholds.slowDays,
@@ -451,6 +457,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     { id: "findings", label: "Key findings", badge: actCount || undefined, badgeTone: "danger" },
     { id: "summary", label: "Summary & Cash" },
     { id: "products", label: "Products", badge: a.lowMarginStars.length || undefined, badgeTone: "amber" },
+    { id: "basket", label: "Market Basket", badge: basket.rules.length || undefined, badgeTone: "brand" },
     { id: "suppliers", label: "Suppliers" },
     { id: "discounts", label: "Discounts" },
     { id: "customers", label: "Customers", badge: a.slipping.length || undefined, badgeTone: "amber" },
@@ -1419,6 +1426,17 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
             ))}
           </Table>
         </Card>
+      </Section>
+
+      {/* ==================== 02B · MARKET BASKET ANALYSIS (APRIORI) ==================== */}
+      <Section
+        id="basket"
+        chapter="02B · Apriori Market Basket"
+        icon={<ShoppingBasket size={17} />}
+        title="Market Basket Analysis (Apriori Algorithm)"
+        lead="Discovers which products customers genuinely buy together on the same invoice using multi-pass Apriori association rule mining (Support, Confidence, Lift & Conviction)."
+      >
+        <AnalysisMarketBasket initial={basket} canItems={canItems} />
       </Section>
 
       {/* ==================== 03 · SUPPLIERS ==================== */}

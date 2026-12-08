@@ -717,13 +717,13 @@ try {
     const qSummary = extract("SQL_NEGATIVE_STOCK_SUMMARY");
     const qRecent = extract("SQL_RECENT_NEGATIVE_STOCK_SALES");
     const qDash = extract("SQL_DASHBOARD_HAZARD_SALES");
-    const qWorst = extract("SQL_WORST_NEGATIVE_ITEM");
+    const qBatch = extract("SQL_DASHBOARD_HAZARD_BATCH");
 
     assertReadOnly(qAfter);
     assertReadOnly(qSummary);
     assertReadOnly(qRecent);
     assertReadOnly(qDash);
-    assertReadOnly(qWorst);
+    assertReadOnly(qBatch);
 
     const tAfter = toMySql(qAfter, { after: 1000, cutoff: -0.0005 });
     assert.ok(tAfter.sql.includes("IFNULL(") && tAfter.sql.includes("LIMIT 12"), "after query must translate cleanly");
@@ -735,8 +735,54 @@ try {
     assert.ok(tDash.sql.includes("IFNULL(") && tDash.sql.includes("LIMIT 20"), "dashboard hazard query must translate cleanly");
     const tDashAll = toMySql(qDash, { cutoff: -0.0005, fromDate: null });
     assert.ok(tDashAll.sql.includes("NULL IS NULL"), "dashboard hazard query must support null fromDate");
-    const tWorst = toMySql(qWorst, { cutoff: -0.0005 });
-    assert.ok(tWorst.sql.includes("LIMIT 1"), "worst item query must translate cleanly");
+    const tBatch = toMySql(qBatch, { cutoff: -0.0005, fromDate: "2026-12-01" });
+    assert.ok(tBatch.sql.includes("CREATE TEMPORARY TABLE") && tBatch.sql.includes("LIMIT 20"), "dashboard hazard batch must translate cleanly");
+  });
+
+  await runTest("Apriori Market Basket engine computes exact Support, Confidence, Lift, L2 pairs & L3 triplets", () => {
+    const { runApriori } = loadTs("lib/apriori.ts");
+    const catalog = new Map([
+      [1, { code: 1, name: "UREA 50KG", unit: "BAG", bills: 6, sales: 60000 }],
+      [2, { code: 2, name: "MOP 50KG", unit: "BAG", bills: 5, sales: 50000 }],
+      [3, { code: 3, name: "TSP 50KG", unit: "BAG", bills: 4, sales: 40000 }],
+      [4, { code: 4, name: "SPRAYER", unit: "PCS", bills: 2, sales: 12000 }],
+    ]);
+    // 10 total sales bills: 4 buy {1, 2, 3}, 1 buys {1, 2}, 1 buys {1, 4}, 1 buys {4}, 3 single-item unrelated bills
+    const txs = [
+      { vchCode: 101, items: [1, 2, 3], amount: 30000 },
+      { vchCode: 102, items: [1, 2, 3], amount: 32000 },
+      { vchCode: 103, items: [1, 2, 3], amount: 28000 },
+      { vchCode: 104, items: [1, 2, 3], amount: 31000 },
+      { vchCode: 105, items: [1, 2], amount: 21000 },
+      { vchCode: 106, items: [1, 4], amount: 18000 },
+      { vchCode: 107, items: [4], amount: 6000 },
+    ];
+    const res = runApriori(txs, 10, catalog, { minSupport: 0.3, minCount: 3, minConfidence: 0.5, minLift: 1.1, maxItemsetSize: 3 });
+    assert.equal(res.totalTransactions, 10);
+    assert.equal(res.multiItemTransactions, 6);
+    assert.equal(res.stats.l1Count, 3, "Items 1, 2, 3 meet minCount=3; item 4 pruned");
+    assert.equal(res.stats.l2Count, 3, "All 3 pairs among {1,2,3} are frequent");
+    assert.equal(res.stats.l3Count, 1, "Triplet {1,2,3} appears 4 times >= 3");
+    // Rule 2 -> 1: count(1,2)=5, count(2)=5 => conf=1.0, support=0.5, P(1)=0.6 => lift=1.0/0.6=1.6667
+    const r2to1 = res.rules.find((r) => r.id === "2=>1");
+    assert.ok(r2to1, "Rule 2=>1 must be discovered");
+    assert.ok(Math.abs(r2to1.support - 0.5) < 0.001);
+    assert.ok(Math.abs(r2to1.confidence - 1.0) < 0.001);
+    assert.ok(Math.abs(r2to1.lift - 1 / 0.6) < 0.01);
+    // 2-to-1 rule {1,2} -> 3: count=4, count(1,2)=5 => conf=0.8, P(3)=0.4 => lift=2.0
+    const r12to3 = res.rules.find((r) => r.id === "1+2=>3");
+    assert.ok(r12to3, "Triplet rule {1,2}=>3 must be discovered");
+    assert.ok(Math.abs(r12to3.confidence - 0.8) < 0.001);
+    assert.ok(Math.abs(r12to3.lift - 2.0) < 0.01);
+
+    // Verify Market Basket SQL passes read-only guard and MySQL translation
+    const { buildMarketBasketSql } = loadTs("lib/queries/market-basket.ts");
+    for (const ch of ["all", "dealer", "counter"]) {
+      const q = buildMarketBasketSql({ channel: ch, dealerSeries: [10, 11] });
+      assertReadOnly(q);
+      const t = toMySql(q, { from: "2026-04-01", to: "2026-12-07" });
+      assert.ok(t.sql.includes("IFNULL(") && t.statements === 3, `Market basket SQL (${ch}) must translate cleanly`);
+    }
   });
 
   await runTest("Google Maps coordinate parser, round-trip route optimizer, and URL builders work accurately", () => {
@@ -932,6 +978,13 @@ try {
 
     await runTest(`LIVE GET ${baseUrl}/api/notifications unauthenticated returns 401 JSON (no HTML redirect)`, async () => {
       const res = await fetch(`${baseUrl}/api/notifications`, { redirect: "manual" });
+      assert.equal(res.status, 401);
+      const body = await res.json();
+      assert.ok(typeof body.error === "string");
+    });
+
+    await runTest(`LIVE GET ${baseUrl}/api/analysis/market-basket unauthenticated returns 401 JSON`, async () => {
+      const res = await fetch(`${baseUrl}/api/analysis/market-basket`, { redirect: "manual" });
       assert.equal(res.status, 401);
       const body = await res.json();
       assert.ok(typeof body.error === "string");

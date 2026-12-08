@@ -2,14 +2,18 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AnimationItem } from "lottie-web";
-import { LOTTIE_ICONS, type LottieIconName } from "./icons.generated";
+import type { LottieIconName } from "./icons.generated";
 
 type LottiePlayer = typeof import("lottie-web").default;
-let player: Promise<LottiePlayer> | null = null;
-/** The "light" SVG-only build (no expressions, no eval), loaded once, only in the browser. */
-function loadPlayer() {
-  player ??= import("lottie-web/build/player/lottie_light").then((m) => m.default as LottiePlayer);
-  return player;
+type IconCatalog = typeof import("./icons.generated").LOTTIE_ICONS;
+let bundle: Promise<{ lottie: LottiePlayer; icons: IconCatalog }> | null = null;
+/** Load both lottie-web (light) and the 82 KB icon JSON lazily on the client, off the critical path. */
+function loadLottieBundle() {
+  bundle ??= Promise.all([
+    import("lottie-web/build/player/lottie_light").then((m) => m.default as LottiePlayer),
+    import("./icons.generated").then((m) => m.LOTTIE_ICONS),
+  ]).then(([lottie, icons]) => ({ lottie, icons }));
+  return bundle;
 }
 
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -41,13 +45,14 @@ export function LottieIcon({ name, size = 20, play, autoplay = false, loop = fal
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const iconData = Object.prototype.hasOwnProperty.call(LOTTIE_ICONS, name)
-      ? LOTTIE_ICONS[name as LottieIconName]
-      : undefined;
-    if (!iconData) return;
+    if (reducedMotion()) return;
     let cancelled = false;
-    loadPlayer().then((lottie) => {
+    loadLottieBundle().then(({ lottie, icons }) => {
       if (cancelled || !box.current) return;
+      const iconData = Object.prototype.hasOwnProperty.call(icons, name)
+        ? icons[name as LottieIconName]
+        : undefined;
+      if (!iconData) return;
       const a = lottie.loadAnimation({
         container: box.current,
         renderer: "svg",

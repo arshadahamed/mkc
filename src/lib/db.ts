@@ -420,13 +420,17 @@ function refreshVersion(database: string | null, engine: Engine): Promise<string
     if (engine === "mysql") return mysqlCopyVersion();
     const pool = await getPool(database);
     const r = await pool.request().query(`${PREFIX}
-      SELECT ISNULL(CAST((SELECT COUNT_BIG(*) FROM Tran1) AS varchar(30)), '') + ':' +
-             ISNULL(CAST((SELECT MAX(VchCode) FROM Tran1) AS varchar(30)), '') + ':' +
-             ISNULL(CAST((SELECT CAST(SUM(VchAmtBaseCur) AS decimal(20, 2)) FROM Tran1) AS varchar(40)), '') + ':' +
-             ISNULL(CAST((SELECT COUNT_BIG(*) FROM Tran2) AS varchar(30)), '') + ':' +
-             ISNULL(CAST((SELECT COUNT_BIG(*) FROM Master1) AS varchar(30)), '') + ':' +
-             ISNULL((SELECT CONVERT(varchar(23), MAX(ModificationTime), 121) FROM Master1), '') + ':' +
-             ISNULL(CAST((SELECT CAST(SUM(D1) AS decimal(20, 2)) FROM Folio1) AS varchar(40)), '') AS v`);
+      SELECT ISNULL(CAST(t1.c AS varchar(30)), '') + ':' +
+             ISNULL(CAST(t1.m AS varchar(30)), '') + ':' +
+             ISNULL(CAST(CAST(t1.s AS decimal(20, 2)) AS varchar(40)), '') + ':' +
+             ISNULL(CAST(t2.c AS varchar(30)), '') + ':' +
+             ISNULL(CAST(m1.c AS varchar(30)), '') + ':' +
+             ISNULL(CONVERT(varchar(23), m1.m, 121), '') + ':' +
+             ISNULL(CAST(CAST(f1.s AS decimal(20, 2)) AS varchar(40)), '') AS v
+      FROM (SELECT COUNT_BIG(*) AS c, MAX(VchCode) AS m, SUM(VchAmtBaseCur) AS s FROM Tran1) t1
+      CROSS JOIN (SELECT COUNT_BIG(*) AS c FROM Tran2) t2
+      CROSS JOIN (SELECT COUNT_BIG(*) AS c, MAX(ModificationTime) AS m FROM Master1) m1
+      CROSS JOIN (SELECT SUM(D1) AS s FROM Folio1) f1`);
     return String(r.recordset[0]?.v ?? "");
   })();
   version.pending = pending;

@@ -23,7 +23,6 @@ import { CalendarRange, KeyRound, Wrench } from "lucide-react";
 import { viewingYear } from "@/lib/fy";
 import { activeYear } from "@/lib/years";
 import { BackToCurrentYear } from "@/components/year-switcher";
-import { BrandLogoSvg } from "@/components/brand-logo-svg";
 import { getBrand } from "@/lib/branding";
 import { screenEngine } from "@/lib/db";
 import { latestCopy } from "@/lib/mysql";
@@ -188,7 +187,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {/* Settings > Branding > Printouts: company heading on every printed page (paper only). */}
           {settings.branding.printHeader && (
             <header className="mb-4 hidden items-center gap-3 border-b border-ink/30 pb-3 print:flex">
-              <BrandLogoSvg className="h-12 w-12 shrink-0" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={brand.logo || "/logo.svg"} alt="" width={48} height={48} className="h-12 w-12 shrink-0 object-contain" />
               <div>
                 <div className="font-display text-lg font-bold leading-tight text-ink">{settings.companyName}</div>
                 {contact && <div className="text-xs text-ink-2">{contact}</div>}

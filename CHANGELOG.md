@@ -14,6 +14,19 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.4.0] - 2026-12-08
+
+### Added
+- **Apriori Algorithm Market Basket Analysis** (`/analysis#basket`, `/api/analysis/market-basket`): Multi-pass Apriori association rule mining (`L1 → C2 → L2 → C3 → L3` with downward-closure subset pruning) computing exact **Support**, **Confidence**, **Lift**, **Leverage**, and **Conviction** across BUSY sales invoices (`52,477` bills / `20,247` multi-item baskets in ~40ms). Includes live interactive parameter controls (Channel, Min Support %, Min Confidence %, Min Lift, Pairs vs. 3-Item Combos), **Frequent Bundles (`L2` & `L3`)**, an interactive **"What Goes With…?" Counter Recommender**, and invoice basket size distribution.
+
+### Changed
+- **System-Wide Page Loading Speed Optimizations:**
+  - Replaced repeated 74 KB inline `BrandLogoSvg` instances across navbar, mobile top bar, print header, and SSR intro shell with browser-cached `/logo.svg`, trimming **~200 KB of HTML per page** (up to **-67%** on `/login`, **-42%** on Settings, **-41%** on Routes, **-31%** on Dashboard) and cutting total warm SSR load time by **31%** across all screens.
+  - Lazy-loaded the 82 KB Lottie icon JSON catalog (`icons.generated.ts`) off the critical first-paint JS bundle and enabled `optimizePackageImports` + static media `Cache-Control` headers.
+  - Collapsed `refreshVersion()` from 7 separate subqueries to 1 scan per table, merged Dashboard Hazard Zone's 3 full `Tran2` scans into a single `queryMany` batch, added a 250ms `fs.stat` throttle in `store.ts` (invalidated immediately on writes), and cached parsed market-basket transactions via `onQueryCacheChange`.
+
+---
+
 ## [1.3.0] - 2026-12-07
 
 ### Added

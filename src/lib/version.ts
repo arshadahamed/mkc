@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.3.0";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.4.0";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-07";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-08";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,17 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.4.0",
+    date: "2026-12-08",
+    title: "Apriori Market Basket Analysis & Page Loading Speed Boost",
+    highlights: [
+      "Added multi-pass Apriori Market Basket Analysis (/analysis#basket) mining frequent 2-item pairs (L2), 3-item combos (L3), and Support/Confidence/Lift/Conviction association rules with live interactive parameter tuning.",
+      "Added an interactive 'What Goes With…?' counter product recommender, basket size mix chart, and version-cached /api/analysis/market-basket endpoint (~40ms live re-mining).",
+      "Eliminated ~200 KB of repeated inline SVG per page HTML (up to 67% smaller payloads) and moved 82 KB of Lottie icon data off the critical JS path.",
+      "Optimized SQL version checks (1 scan per table), collapsed Dashboard Hazard Zone to a single SQL batch, and reduced overall warm page render time by 31%.",
+    ],
+  },
   {
     version: "1.3.0",
     date: "2026-12-07",

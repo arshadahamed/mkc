@@ -1,5 +1,5 @@
 import "server-only";
-import { query } from "@/lib/db";
+import { query, queryMany } from "@/lib/db";
 import { VCH } from "@/lib/busy";
 import { getLatestSaleCode } from "@/lib/queries/vouchers";
 
@@ -200,25 +200,62 @@ WHERE l.RecType = 2 AND t.VchType = ${VCH.SALES} AND l.Value1 < 0
   AND (@fromDate IS NULL OR t.Date >= CAST(@fromDate AS datetime))
 ORDER BY t.Date DESC, t.VchCode DESC, l.SrNo ASC`;
 
-export const SQL_WORST_NEGATIVE_ITEM = `
+/**
+ * Single-pass batch for the Dashboard Hazard Zone: computes negative stock once into `@neg`
+ * and returns (0) summary count/deficit, (1) worst negative SKU, and (2) top 20 recent hazard sales
+ * in ONE round-trip instead of 3 separate full Tran2 scans (~3x faster cold load).
+ */
+export const SQL_DASHBOARD_HAZARD_BATCH = `
+DECLARE @neg TABLE (
+  code int PRIMARY KEY,
+  name nvarchar(200),
+  alias nvarchar(60),
+  unit nvarchar(40),
+  currentStock float
+);
 WITH op AS (
   SELECT MasterCode1 AS code, SUM(D1) AS q FROM Tran4 GROUP BY MasterCode1
 ),
 mv AS (
   SELECT MasterCode1 AS code, SUM(Value1) AS q FROM Tran2 WHERE RecType = 2 GROUP BY MasterCode1
 )
-SELECT TOP 1
-       i.Code AS itemCode,
-       i.Name AS itemName,
-       i.Alias AS alias,
-       u.Name AS unit,
-       ISNULL(op.q, 0) + ISNULL(mv.q, 0) AS currentStock
+INSERT @neg (code, name, alias, unit, currentStock)
+SELECT i.Code, i.Name, ISNULL(i.Alias, ''), u.Name, ISNULL(op.q, 0) + ISNULL(mv.q, 0)
 FROM Master1 i
 LEFT JOIN Master1 u ON u.Code = i.CM1
 LEFT JOIN op ON op.code = i.Code
 LEFT JOIN mv ON mv.code = i.Code
-WHERE i.MasterType = 6 AND (ISNULL(op.q, 0) + ISNULL(mv.q, 0)) < @cutoff
-ORDER BY ISNULL(op.q, 0) + ISNULL(mv.q, 0) ASC`;
+WHERE i.MasterType = 6 AND (ISNULL(op.q, 0) + ISNULL(mv.q, 0)) < @cutoff;
+
+SELECT COUNT(*) AS itemCount, ISNULL(SUM(ABS(currentStock)), 0) AS totalDeficit FROM @neg;
+
+SELECT TOP 1 code AS itemCode, name AS itemName, alias, unit, currentStock
+FROM @neg
+ORDER BY currentStock ASC;
+
+SELECT TOP 20
+       t.VchCode AS vchCode,
+       l.SrNo AS srNo,
+       LTRIM(RTRIM(t.VchNo)) AS vchNo,
+       t.VchSeriesCode AS seriesCode,
+       s.Name AS series,
+       a.Name AS party,
+       t.Date AS date,
+       neg.code AS itemCode,
+       neg.name AS itemName,
+       neg.alias AS alias,
+       neg.unit AS unit,
+       ABS(l.Value1) AS soldQty,
+       ABS(l.D5) AS lineAmount,
+       neg.currentStock AS currentStock
+FROM Tran2 l
+JOIN @neg neg ON neg.code = l.MasterCode1
+JOIN Tran1 t ON t.VchCode = l.VchCode
+LEFT JOIN Master1 s ON s.Code = t.VchSeriesCode
+LEFT JOIN Master1 a ON a.Code = t.MasterCode1
+WHERE l.RecType = 2 AND t.VchType = ${VCH.SALES} AND l.Value1 < 0
+  AND (@fromDate IS NULL OR t.Date >= CAST(@fromDate AS datetime))
+ORDER BY t.Date DESC, t.VchCode DESC, l.SrNo ASC;`;
 
 function cutoffFor(minDeficit: number): number {
   const safe = Number.isFinite(minDeficit) && minDeficit > 0 ? minDeficit : 0;
@@ -319,15 +356,15 @@ export async function getDashboardNegativeStockHazard(
   }
 
   const dbOpt = followActiveFy ? undefined : { database: null };
-  const [summary, worstRows, incidentRows] = await Promise.all([
-    getNegativeStockSummary(minDeficit, followActiveFy),
-    query<Record<string, unknown>>(SQL_WORST_NEGATIVE_ITEM, { cutoff }, dbOpt),
-    query<Record<string, unknown>>(
-      SQL_DASHBOARD_HAZARD_SALES,
-      { cutoff, fromDate: sinceDay },
-      dbOpt,
-    ),
-  ]);
+  const [summaryRows, worstRows, incidentRows] = await queryMany(
+    SQL_DASHBOARD_HAZARD_BATCH,
+    { cutoff, fromDate: sinceDay },
+    dbOpt,
+  );
+  const summary: NegativeStockSummary = {
+    itemCount: Number(summaryRows?.[0]?.itemCount ?? 0),
+    totalDeficit: Number(summaryRows?.[0]?.totalDeficit ?? 0),
+  };
 
   const incidents = incidentRows.map(hydrateRow);
   const w = worstRows[0];

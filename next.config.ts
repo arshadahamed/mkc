@@ -50,6 +50,9 @@ const nextConfig: NextConfig = {
   // instead of using Cache Components.
   serverExternalPackages: ["mssql", "tedious", "msnodesqlv8", "mysql2"],
   poweredByHeader: false,
+  experimental: {
+    optimizePackageImports: ["lucide-react", "recharts"],
+  },
   // Development only (`npm run dev`): the addresses people open the dev server by, besides localhost. Next.js refuses
   // its dev scripts and live connection to any other address, and then pages never become interactive there (buttons
   // such as "Show figures" do nothing). 127.0.0.1 has separate cookies from localhost; 192.168.*.* is the shop
@@ -80,6 +83,15 @@ const nextConfig: NextConfig = {
         // Uploaded logo and favicon (Settings > Branding): images only, never run anything. Later rules win.
         source: "/brand/:path*",
         headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; sandbox; frame-ancestors 'none'" }],
+      },
+      {
+        // Static brand vector & shopfront media: cache cleanly in browsers across every navigation.
+        source: "/logo.svg",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+      },
+      {
+        source: "/images/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
       },
       {
         // Service worker for PWA app installation: never cached so updates activate cleanly.

@@ -356,16 +356,22 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // Parsed files are kept until the file changes on disk (every page reads users and settings).
-const jsonHolder = globalThis as unknown as { __mkcJsonCache?: Map<string, { mtimeMs: number; size: number; data: unknown }> };
+// A brief 250ms stat throttle avoids 15+ redundant NTFS fs.stat calls within a single SSR pass while writeJson clears cache immediately.
+const jsonHolder = globalThis as unknown as { __mkcJsonCache?: Map<string, { mtimeMs: number; size: number; checkedAt: number; data: unknown }> };
 const jsonCache = (jsonHolder.__mkcJsonCache ??= new Map());
 
 async function readJson<T>(file: string, fallback: T): Promise<T> {
+  const hit = jsonCache.get(file);
+  const now = Date.now();
+  if (hit && now - hit.checkedAt < 250) return structuredClone(hit.data) as T;
   try {
     const st = await fs.stat(file);
-    const hit = jsonCache.get(file);
-    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return structuredClone(hit.data) as T;
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+      hit.checkedAt = now;
+      return structuredClone(hit.data) as T;
+    }
     const data = JSON.parse(await fs.readFile(file, "utf8"));
-    jsonCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, data });
+    jsonCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, checkedAt: now, data });
     return structuredClone(data) as T; // callers get their own copy, so nothing can change the cached one
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return fallback;

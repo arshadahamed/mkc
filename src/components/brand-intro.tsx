@@ -1,9 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import gsap from "gsap";
 import { BrandLogoSvg } from "@/components/brand-logo-svg";
 import { INTRO_SEEN_KEY } from "@/lib/theme";
+
+const emptySubscribe = () => () => {};
+const getClientTrue = () => true;
+const getServerFalse = () => false;
 
 const FONT_TIMEOUT_MS = 650;
 const DOCK_DURATION_MS = 680;
@@ -12,13 +16,13 @@ const SHEEN_DURATION_MS = 850;
 
 type IntroPhase = "constructing" | "docking" | "done";
 
-function findVisibleNavLogo(): SVGSVGElement | null {
+function findVisibleNavLogo(): Element | null {
   const byId = document.getElementById("nav-brand-svg");
-  if (byId instanceof SVGSVGElement) {
+  if (byId) {
     const r = byId.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) return byId;
   }
-  const candidates = document.querySelectorAll<SVGSVGElement>('[data-nav-brand-svg="true"]');
+  const candidates = document.querySelectorAll('[data-nav-brand-svg="true"]');
   for (const el of candidates) {
     const r = el.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) return el;
@@ -35,6 +39,7 @@ const BUTTERFLY_FLIGHT: Array<{ sel: string; delay: number; x: number; y: number
 ];
 
 export function BrandIntro({ company, system, tagline }: { company: string; system: string; tagline: string }) {
+  const isClient = useSyncExternalStore(emptySubscribe, getClientTrue, getServerFalse);
   const [phase, setPhase] = useState<IntroPhase>("constructing");
   const [constructed, setConstructed] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -395,14 +400,16 @@ export function BrandIntro({ company, system, tagline }: { company: string; syst
         />
       </svg>
 
-      {/* Oversized centered brand logo — identical inline SVG geometry to #nav-brand-svg */}
-      <BrandLogoSvg
-        svgRef={logoRef}
-        id="intro-logo-svg"
-        animated
-        ariaLabel={company}
-        className={constructed ? "intro-logo-svg is-constructed" : "intro-logo-svg"}
-      />
+      {/* Oversized centered brand logo — rendered client-side only so 74 KB of SVG paths aren't duplicated into every SSR HTML page */}
+      {isClient && (
+        <BrandLogoSvg
+          svgRef={logoRef}
+          id="intro-logo-svg"
+          animated
+          ariaLabel={company}
+          className={constructed ? "intro-logo-svg is-constructed" : "intro-logo-svg"}
+        />
+      )}
 
       {/* Poised thin accent rule + brand tagline underneath (positioned independently so opacity fade never shifts logo center) */}
       <div aria-hidden="true" className="intro-caption">
