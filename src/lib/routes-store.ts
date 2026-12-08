@@ -77,12 +77,12 @@ function routesFile() {
   return path.join(dataDir(), "delivery-routes.json");
 }
 
-// Default Shop HQ pin (M.K.C. Trade Center, Kurunegala, Sri Lanka — editable anytime from Routes).
+// Default Shop HQ pin (M.K.C. Trade Center, No. 69, Kurunegala Road, Galgamuwa — editable anytime from Routes).
 export const DEFAULT_SHOP_LOCATION: ShopLocationConfig = {
   name: "M.K.C. Trade Center (Our Shop)",
-  address: "Kurunegala, Sri Lanka",
-  lat: 7.4863,
-  lng: 80.3623,
+  address: "No. 69, Kurunegala Road, Galgamuwa",
+  lat: 7.991188,
+  lng: 80.268813,
   updatedAt: "",
   updatedBy: "system",
 };

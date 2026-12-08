@@ -15,7 +15,7 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.4.0";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.4.1";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
 const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-08";
 const isProd = process.env.NODE_ENV === "production";
@@ -30,6 +30,14 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.4.1",
+    date: "2026-12-08",
+    title: "Exact M.K.C. Trade Center Shop HQ GPS Coordinates",
+    highlights: [
+      "Updated the default Google Maps Routes Start & End shop HQ pin to 7.991188, 80.268813 (No. 69, Kurunegala Road, Galgamuwa).",
+    ],
+  },
   {
     version: "1.4.0",
     date: "2026-12-08",

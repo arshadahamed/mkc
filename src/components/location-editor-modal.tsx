@@ -331,7 +331,7 @@ export function LocationEditorModal({
                 type="text"
                 value={mapsPaste}
                 onChange={(e) => handlePasteChange(e.target.value)}
-                placeholder="e.g. https://www.google.com/maps/place/.../@7.4863,80.3623,17z  or  7.4863, 80.3623"
+                placeholder="e.g. https://www.google.com/maps/place/.../@7.991188,80.268813,17z  or  7.991188, 80.268813"
                 className="field-input w-full"
               />
               {parseNote && (
@@ -356,7 +356,7 @@ export function LocationEditorModal({
                   required
                   value={latStr}
                   onChange={(e) => setLatStr(e.target.value)}
-                  placeholder="7.486300"
+                  placeholder="7.991188"
                   className="field-input tnum w-full font-mono"
                 />
               </label>
@@ -368,7 +368,7 @@ export function LocationEditorModal({
                   required
                   value={lngStr}
                   onChange={(e) => setLngStr(e.target.value)}
-                  placeholder="80.362300"
+                  placeholder="80.268813"
                   className="field-input tnum w-full font-mono"
                 />
               </label>
@@ -396,7 +396,7 @@ export function LocationEditorModal({
                     maxLength={200}
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="No. 12, Main Street, Kurunegala"
+                    placeholder="No. 69, Kurunegala Road, Galgamuwa"
                     className="field-input w-full"
                   />
                 </label>

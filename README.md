@@ -1,6 +1,6 @@
 # MKC Trade Center POS Back Office
 
-**Version:** `v1.4.0` · **Status:** Production-Ready Native Windows Deployment (No Docker Required)  
+**Version:** `v1.4.1` · **Status:** Production-Ready Native Windows Deployment (No Docker Required)  
 **Location:** No. 69, Kurunegala Road, Galgamuwa · **Credit:** Designed By [ArshaD AhameD](https://arshadahamed.com)
 
 A fast, **strictly read-only** web back-office & business intelligence portal for the **BUSY Accounting** SQL Server database (`BusyComp0021_db12026`, compatible with **SQL Server 2008 R2 through SQL Server 2025** and optional MySQL/MariaDB mirror).

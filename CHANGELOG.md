@@ -14,6 +14,12 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.4.1] - 2026-12-08
+
+### Changed
+- Updated default M.K.C. Trade Center shop HQ GPS start/end pin to 7.991188, 80.268813 (No. 69, Kurunegala Road, Galgamuwa).
+
+---
 ## [1.4.0] - 2026-12-08
 
 ### Added
