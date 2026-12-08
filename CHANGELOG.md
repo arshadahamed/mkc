@@ -14,6 +14,12 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.4.2] - 2026-12-08
+
+### Added
+- **Shop Google Maps Location Settings** (`Settings → Business details`, `/admin/settings?tab=business`): Added a dedicated panel to configure the shop's Google Maps **Latitude** and **Longitude**, paste full or `maps.app.goo.gl` short Google Maps links, capture live device GPS, preview the shop pin live on an embedded Google Map, and automatically sync the Start/End origin with `/routes` and customer cards.
+
+---
 ## [1.4.1] - 2026-12-08
 
 ### Changed

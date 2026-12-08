@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
 import { adminAllowedHere, isSameOrigin, requireApiUser } from "@/lib/auth/session";
 import { getSettings, logActivity } from "@/lib/store";
 import {
@@ -154,8 +155,10 @@ async function handleUpsert(request: NextRequest) {
         username: auth.user.username,
         action: "Updated shop location",
         detail: `${shop.name} (${shop.lat}, ${shop.lng})`,
-        path: "/routes",
+        path: "/admin/settings?tab=business",
       });
+      revalidatePath("/admin/settings");
+      revalidatePath("/routes");
       return Response.json({ ok: true, shop }, { headers: { "Cache-Control": "no-store" } });
     } catch (err) {
       return Response.json({ error: (err as Error).message }, { status: 400 });

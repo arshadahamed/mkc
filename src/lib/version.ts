@@ -15,7 +15,7 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.4.1";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.4.2";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
 const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-08";
 const isProd = process.env.NODE_ENV === "production";
@@ -30,6 +30,15 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.4.2",
+    date: "2026-12-08",
+    title: "Shop Google Maps Latitude & Longitude Settings",
+    highlights: [
+      "Added Shop Google Maps location (Latitude & Longitude) configuration panel under Settings → Business details (/admin/settings?tab=business).",
+      "Supports direct decimal Latitude/Longitude entry, Google Maps URL & maps.app.goo.gl short-link coordinate extraction, 1-click live device GPS capture, and a live embedded Google Maps preview synced with /routes.",
+    ],
+  },
   {
     version: "1.4.1",
     date: "2026-12-08",

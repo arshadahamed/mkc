@@ -116,11 +116,13 @@ import { InstallAppButton } from "@/components/install-app-button";
 import { AdminSurfaceMotion } from "@/components/admin/admin-surface-motion";
 import { SettingsTabNav } from "@/components/admin/settings-tab-nav";
 import { CostCodeSettingsCard } from "@/components/admin/cost-code-settings";
+import { ShopLocationSettingsCard } from "@/components/admin/shop-location-settings";
+import { DEFAULT_SHOP_LOCATION, getLocationsData } from "@/lib/routes-store";
 
 export const metadata: Metadata = { title: "Settings" };
 
 const TABS = [
-  { key: "business", label: "Business details", note: "Name, contact, printouts", icon: Building2 },
+  { key: "business", label: "Business details", note: "Name, contact, Google Maps pin", icon: Building2 },
   { key: "branding", label: "Branding", note: "System name, logo, icon, printouts", icon: Palette },
   { key: "defaults", label: "Screens & defaults", note: "Start screen, date range", icon: LayoutDashboard },
   { key: "pricing", label: "Prices & channels", note: "Price names, cost code 0–9, dealers", icon: Tags },
@@ -180,49 +182,63 @@ function DeleteButton({ action, id, what }: { action: typeof deleteTargetAction;
 
 /* ---------------- tabs ---------------- */
 
-function BusinessTab({ s }: { s: Settings }) {
+async function BusinessTab({ s }: { s: Settings }) {
   const contact = [s.business.address, s.business.phone && `Tel ${s.business.phone}`, s.business.email].filter(Boolean).join(", ");
+  const locData = await getLocationsData();
+  const shopLocation =
+    !locData.shop.updatedAt && s.companyName
+      ? {
+          ...locData.shop,
+          name: `${s.companyName} (Our Shop)`,
+          address: s.business.address || DEFAULT_SHOP_LOCATION.address,
+        }
+      : locData.shop;
+
   return (
-    <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_20rem]">
-      <Panel title="Business details">
-        <ActionForm action={saveBusinessAction} submit="Save business details" className="grid gap-4 p-4 md:grid-cols-2">
-          <label className={`${label} md:col-span-2`}>
-            Company name
-            <input name="companyName" defaultValue={s.companyName} required maxLength={60} className="field-input md:w-full" />
-            <span className={hint}>Shown in the menu, on the sign-in page and on printouts.</span>
-          </label>
-          <label className={`${label} md:col-span-2`}>
-            Address
-            <input name="address" defaultValue={s.business.address} maxLength={160} placeholder="e.g. No. 12, Main Street, Kurunegala" className="field-input md:w-full" />
-          </label>
-          <label className={label}>
-            Phone
-            <input name="phone" defaultValue={s.business.phone} maxLength={40} inputMode="tel" placeholder="e.g. 037 222 3344" className="field-input md:w-full" />
-          </label>
-          <label className={label}>
-            Email
-            <input name="email" type="email" defaultValue={s.business.email} maxLength={120} className="field-input md:w-full" />
-          </label>
-          <label className={`${label} md:col-span-2`}>
-            Note at the foot of the printed price list
-            <input name="priceListNote" defaultValue={s.business.priceListNote} maxLength={200} className="field-input md:w-full" />
-          </label>
-        </ActionForm>
-      </Panel>
-      <Panel title="Printed price list heading" aside="preview">
-        <div className="m-4 break-words rounded-lg border border-dashed border-rule bg-white p-4 dark:bg-surface">
-          <div className="font-display text-lg font-semibold text-ink">{s.companyName} price list</div>
-          {contact && <div className="mt-0.5 text-xs text-ink-2">{contact}</div>}
-          <div className="mt-0.5 text-xs text-ink-2">
-            Prices as of {date(today())}. {s.business.priceListNote}
+    <div className="flex flex-col gap-5">
+      <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <Panel title="Business details">
+          <ActionForm action={saveBusinessAction} submit="Save business details" className="grid gap-4 p-4 md:grid-cols-2">
+            <label className={`${label} md:col-span-2`}>
+              Company name
+              <input name="companyName" defaultValue={s.companyName} required maxLength={60} className="field-input md:w-full" />
+              <span className={hint}>Shown in the menu, on the sign-in page and on printouts.</span>
+            </label>
+            <label className={`${label} md:col-span-2`}>
+              Address
+              <input name="address" defaultValue={s.business.address} maxLength={160} placeholder="e.g. No. 69, Kurunegala Road, Galgamuwa" className="field-input md:w-full" />
+            </label>
+            <label className={label}>
+              Phone
+              <input name="phone" defaultValue={s.business.phone} maxLength={40} inputMode="tel" placeholder="e.g. 037 222 3344" className="field-input md:w-full" />
+            </label>
+            <label className={label}>
+              Email
+              <input name="email" type="email" defaultValue={s.business.email} maxLength={120} className="field-input md:w-full" />
+            </label>
+            <label className={`${label} md:col-span-2`}>
+              Note at the foot of the printed price list
+              <input name="priceListNote" defaultValue={s.business.priceListNote} maxLength={200} className="field-input md:w-full" />
+            </label>
+          </ActionForm>
+        </Panel>
+        <Panel title="Printed price list heading" aside="preview">
+          <div className="m-4 break-words rounded-lg border border-dashed border-rule bg-white p-4 dark:bg-surface">
+            <div className="font-display text-lg font-semibold text-ink">{s.companyName} price list</div>
+            {contact && <div className="mt-0.5 text-xs text-ink-2">{contact}</div>}
+            <div className="mt-0.5 text-xs text-ink-2">
+              Prices as of {date(today())}. {s.business.priceListNote}
+            </div>
+            <div className="mt-3 space-y-1.5" aria-hidden>
+              {[78, 64, 70].map((w) => (
+                <div key={w} className="h-2 rounded bg-sunken" style={{ width: `${w}%` }} />
+              ))}
+            </div>
           </div>
-          <div className="mt-3 space-y-1.5" aria-hidden>
-            {[78, 64, 70].map((w) => (
-              <div key={w} className="h-2 rounded bg-sunken" style={{ width: `${w}%` }} />
-            ))}
-          </div>
-        </div>
-      </Panel>
+        </Panel>
+      </div>
+
+      <ShopLocationSettingsCard initial={shopLocation} />
     </div>
   );
 }
