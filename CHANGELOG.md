@@ -14,6 +14,13 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.4.3] - 2026-12-10
+
+### Fixed
+- **Fullscreen Loading Screen Logo & Animation** (`src/components/brand-intro.tsx`): Fixed a React 19 hydration timing bug where GSAP ran before the client-only `<BrandLogoSvg>` mounted, leaving the loading screen center blank. Restored the full multi-stage MKC logo construction animation and FLIP navbar dock flight while keeping SSR HTML payloads lean.
+- **Built-in Navbar Brand Mark** (`public/brand-mark.svg`, `src/components/brand-mark.tsx`): Replaced raw `FMBasuru` font text with an exact-match `viewBox="10 10 160 160"` static SVG containing embedded Sinhala glyph outlines and browser `Cache-Control` headers.
+
+---
 ## [1.4.2] - 2026-12-08
 
 ### Added

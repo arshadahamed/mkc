@@ -86,6 +86,10 @@ const nextConfig: NextConfig = {
       },
       {
         // Static brand vector & shopfront media: cache cleanly in browsers across every navigation.
+        source: "/brand-mark.svg",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+      },
+      {
         source: "/logo.svg",
         headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
       },

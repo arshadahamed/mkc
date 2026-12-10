@@ -9,6 +9,17 @@ const emptySubscribe = () => () => {};
 const getClientTrue = () => true;
 const getServerFalse = () => false;
 
+function isIntroSkippedNow(): boolean {
+  if (typeof window === "undefined") return false;
+  if (document.documentElement.dataset.introSkip === "1") return true;
+  try {
+    if (window.sessionStorage.getItem(INTRO_SEEN_KEY) === "1") return true;
+  } catch {
+    // Ignore private-mode storage errors.
+  }
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+}
+
 const FONT_TIMEOUT_MS = 650;
 const DOCK_DURATION_MS = 680;
 const DOCK_FALLBACK_MS = 920;
@@ -44,6 +55,7 @@ export function BrandIntro({ company, system, tagline }: { company: string; syst
   const [constructed, setConstructed] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   const logoRef = useRef<SVGSVGElement>(null);
+  const shouldShowLogo = isClient && !isIntroSkippedNow();
 
   const masterTlRef = useRef<gsap.core.Timeline | null>(null);
   const ambientTlRef = useRef<gsap.core.Timeline | null>(null);
@@ -116,12 +128,12 @@ export function BrandIntro({ company, system, tagline }: { company: string; syst
         return;
       }
 
-      // Snap GSAP construction timeline cleanly to its exact 100% completed resting geometry before flying.
+      // Lock SVG into its exact 100% completed resting geometry before flying so it never stalls mid-dock.
       if (skipped) {
         masterTlRef.current?.progress(1, true);
-        introSvg.classList.add("is-constructed");
-        setConstructed(true);
       }
+      introSvg.classList.add("is-constructed");
+      setConstructed(true);
       masterTlRef.current?.kill();
       ambientTlRef.current?.kill();
 
@@ -202,20 +214,11 @@ export function BrandIntro({ company, system, tagline }: { company: string; syst
   );
 
   useEffect(() => {
-    if (finishedRef.current) return;
+    if (!isClient || finishedRef.current) return;
     dockingStartedRef.current = false;
 
     // Immediate bypass for prefers-reduced-motion: reduce or reloads in the same browser session.
-    const alreadySeen =
-      document.documentElement.dataset.introSkip === "1" ||
-      (() => {
-        try {
-          return window.sessionStorage.getItem(INTRO_SEEN_KEY) === "1";
-        } catch {
-          return false;
-        }
-      })();
-    if (alreadySeen || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (isIntroSkippedNow()) {
       document.body.classList.remove("is-intro-active", "is-intro-docking", "is-intro-sheen");
       finishedRef.current = true;
       queueMicrotask(() => setPhase("done"));
@@ -223,7 +226,8 @@ export function BrandIntro({ company, system, tagline }: { company: string; syst
     }
 
     const overlayEl = overlayRef.current;
-    if (!overlayEl) return;
+    const logoEl = logoRef.current;
+    if (!overlayEl || !logoEl) return;
 
     let cancelled = false;
 
@@ -352,7 +356,7 @@ export function BrandIntro({ company, system, tagline }: { company: string; syst
       clearScheduled();
       ctx.revert();
     };
-  }, [clearScheduled, startDockFlight]);
+  }, [isClient, shouldShowLogo, clearScheduled, startDockFlight]);
 
   if (phase === "done") return null;
 
@@ -400,8 +404,8 @@ export function BrandIntro({ company, system, tagline }: { company: string; syst
         />
       </svg>
 
-      {/* Oversized centered brand logo — rendered client-side only so 74 KB of SVG paths aren't duplicated into every SSR HTML page */}
-      {isClient && (
+      {/* Oversized centered brand logo — mounted on client only when intro plays so 74 KB of SVG paths aren't duplicated into SSR HTML */}
+      {shouldShowLogo && (
         <BrandLogoSvg
           svgRef={logoRef}
           id="intro-logo-svg"

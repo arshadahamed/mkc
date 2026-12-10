@@ -1,7 +1,7 @@
 /**
- * The circular MKC Trade Center brand mark (served as browser-cached /logo.svg or custom uploaded logo).
- * Using <img> instead of repeating a 74 KB inline <svg> in every navbar/topbar/print header
- * saves ~250 KB of SSR HTML + RSC payload per page while preserving sub-pixel FLIP docking.
+ * The circular MKC Trade Center brand mark (served as browser-cached /brand-mark.svg or custom uploaded logo).
+ * Uses the exact same viewBox ("10 10 160 160") and embedded Sinhala glyph outlines as BrandLogoSvg
+ * while saving ~250 KB of SSR HTML + RSC payload per page and preserving sub-pixel FLIP docking.
  */
 export function BrandMark({
   logo,
@@ -28,7 +28,7 @@ export function BrandMark({
         id={svgId}
         data-nav-brand-svg={navTarget ? "true" : undefined}
         data-brand-logo="true"
-        src={logo || "/logo.svg"}
+        src={logo || "/brand-mark.svg"}
         alt=""
         width={size}
         height={size}

@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.4.2";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.4.3";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-08";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-10";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,15 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.4.3",
+    date: "2026-12-10",
+    title: "Loading Screen Logo Animation & Built-in Vector Mark Fix",
+    highlights: [
+      "Fixed the fullscreen BrandIntro loading screen so the MKC logo SVG mounts before GSAP initializes, restoring the full multi-stage construction animation and FLIP dock flight into the navbar while keeping SSR HTML lean.",
+      "Added exact-match browser-cached public/brand-mark.svg (viewBox 10 10 160 160 with embedded Sinhala glyph outlines) for crisp built-in header logos on all devices.",
+    ],
+  },
   {
     version: "1.4.2",
     date: "2026-12-08",
