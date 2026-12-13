@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.4.3";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.5.0";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-10";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-13";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,20 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.5.0",
+    date: "2026-12-13",
+    title: "Operations, Supply Chain, Bilingual Quotations, AI Copilot & Push Platform",
+    highlights: [
+      "Added Credit Collections Workbench & CHQ IN HAND Cheque/PDC Register (/collections) with Tran3 aging, promise-to-pay CRM, and 1-click English/Sinhala WhatsApp reminders across Collections, Customer cards, and Sales invoices.",
+      "Added Admin POS Integrity Watchdog (/admin/audit) monitoring BUSY DeletedInfo, CheckList (>24h late & repeated edits), and EventLog, plus BUSY Master Data Hygiene Center (/admin/data-health) and live Deactivated/Blocked/Below-Cost badges.",
+      "Added End-of-Day Counter Z-Report & Physical Cash Drawer Reconciliation (/close-day) with LKR denomination counter, live over/short variance, printable Z-Report, and WhatsApp owner summary.",
+      "Unlocked bilingual Sinhala (NameSL) search and display across Items, Quick Lookup, and Price List, plus a Multi-Item Counter Quotation & WhatsApp Order Cart (/quotes) with customer discount auto-fill.",
+      "Added Smart Supplier Hub & Payables Aging (/suppliers, /suppliers/[code]) with Rep Directory and 30d/90d velocity Auto-Reorder Purchase Order Generator (/suppliers/reorder).",
+      "Upgraded Delivery Routes (/routes) with Live Delivery Dispatch, Warehouse Van Load Pick-List, stop-by-stop POD & cash/cheque check-in, and BUSY Receipt reconciliation.",
+      "Added Ask BusyPos AI Conversational Copilot (Alt+A, EN/SI/TA) grounded in 8 allowlisted read-only BUSY tools, Yala/Maha Agricultural Seasonal Planner (/analysis#seasons), encrypted Telegram/Webhook Owner Push Digests, and cost-free Offline Price List PWA snapshots.",
+    ],
+  },
   {
     version: "1.4.3",
     date: "2026-12-10",

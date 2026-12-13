@@ -13,11 +13,13 @@ import { PrintButton } from "@/components/print-button";
 import { CustomerSwitcher } from "@/components/customer-switcher";
 import { QuickLookupTrigger } from "@/components/quick-lookup-modal";
 import { TrackRecentCustomer } from "@/components/recent-customers";
-import { date, drCr, int, money, qty } from "@/lib/format";
+import { date, drCr, int, localDay, money, qty } from "@/lib/format";
 import { hrefWith } from "@/lib/url";
 import { getSettings } from "@/lib/store";
 import { DEFAULT_SHOP_LOCATION, getLocationsData } from "@/lib/routes-store";
 import { CustomerLocationCard } from "@/components/customer-location-card";
+import { getCollectionsCrm } from "@/lib/collections-store";
+import { CustomerWhatsAppReminderButton } from "@/components/whatsapp-actions";
 import { limitFor } from "@/lib/discount-limits";
 import { columnsFor } from "@/lib/columns";
 import { ColumnsButton } from "@/components/columns-button";
@@ -45,13 +47,14 @@ export default async function CustomerCardPage({ params, searchParams }: { param
   const priceChanged = str(sp, "changed") === "1";
   const minDiscPct = numFilter(sp, "minpct");
 
-  const [card, products, bills, names, settings, locData] = await Promise.all([
+  const [card, products, bills, names, settings, locData, crmData] = await Promise.all([
     getCustomerCard(code),
     customerProducts(code, { q, orderBy: sort.orderBy, onlyDiscounted, minDiscPct, priceChanged }),
     customerLatestBills(code, 12),
     listCustomerNames(),
     getSettings(),
     getLocationsData(),
+    getCollectionsCrm().catch(() => null),
   ]);
   if (!card) notFound();
   const savedLocation = locData.customers.find((l) => l.partyCode === code) ?? null;
@@ -72,6 +75,11 @@ export default async function CustomerCardPage({ params, searchParams }: { param
   const canItems = canAccess(user, "items");
   const base = `/customers/${code}`;
   const phones = [c.mobile, c.telNo].filter((p): p is string => Boolean(p));
+  const waPhone = crmData?.phoneOverrides[String(code)] || savedLocation?.phone || phones[0] || null;
+  const todayMs = Date.parse(`${localDay()}T00:00:00Z`);
+  const oldestDays = card.pending.oldest
+    ? Math.max(0, Math.round((todayMs - new Date(card.pending.oldest).getTime()) / 86_400_000))
+    : undefined;
   const H = { sort, base, sp };
   const filtered = Boolean(q || onlyDiscounted || priceChanged || minDiscPct !== null);
   // Discount limit from Settings > Alerts (this customer's own rule, else the one for everyone).
@@ -204,10 +212,29 @@ export default async function CustomerCardPage({ params, searchParams }: { param
             )}
             {card.pending.onAccount > 0.004 && <span className="block">{money(card.pending.onAccount)} paid on account, not yet matched to bills</span>}
           </div>
-          {canLedger && (
-            <Link href={`/accounts/${code}`} className="no-print mt-2 inline-flex min-h-9 items-center text-sm font-semibold text-brand-strong hover:underline">
-              Open full ledger
-            </Link>
+          <div className="no-print mt-2.5 flex flex-wrap items-center gap-3">
+            {canLedger && (
+              <Link href={`/accounts/${code}`} className="inline-flex min-h-9 items-center text-sm font-semibold text-brand-strong hover:underline">
+                Open full ledger
+              </Link>
+            )}
+            {owes && (
+              <Link href="/collections" className="inline-flex min-h-9 items-center text-xs font-semibold text-coconut-ink hover:underline">
+                Collections queue
+              </Link>
+            )}
+          </div>
+          {owes && (
+            <div className="mt-2">
+              <CustomerWhatsAppReminderButton
+                companyName={settings.companyName}
+                shopPhone={settings.business.phone}
+                customerName={c.name}
+                customerPhone={waPhone}
+                totalOwed={Math.abs(c.balance)}
+                oldestDays={oldestDays}
+              />
+            </div>
           )}
         </div>
 

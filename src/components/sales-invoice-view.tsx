@@ -24,6 +24,7 @@ import { date, dateTime, int, money, qty } from "@/lib/format";
 import { DesktopTable, DrCr, Empty, Meta, MobileList, MobileRow, NoCell, NoHead, Tag } from "./ui";
 import { PrintButton } from "./print-button";
 import { AdminSurfaceMotion } from "./admin/admin-surface-motion";
+import { InvoiceWhatsAppShareButton } from "./whatsapp-actions";
 
 function discountLabel(entered: number, perUnit: number, list: number) {
   if (Math.abs(perUnit) < 0.005) return "";
@@ -35,10 +36,12 @@ export function SalesInvoiceView({
   v,
   backHref = "/sales",
   backLabel = "Sales invoices",
+  companyName = "M.K.C. Trade Center",
 }: {
   v: VoucherDetail;
   backHref?: string;
   backLabel?: string;
+  companyName?: string;
 }) {
   const h = v.header;
   const itemTotal = v.items.reduce((s, i) => s + Number(i.amount), 0);
@@ -127,7 +130,23 @@ export function SalesInvoiceView({
           </div>
 
           <div data-admin-hero-item className="flex flex-col items-start gap-3 sm:flex-row sm:items-end lg:flex-col lg:items-end">
-            <div className="no-print">
+            <div className="no-print flex flex-wrap items-center gap-2">
+              <InvoiceWhatsAppShareButton
+                companyName={companyName}
+                vchNo={h.vchNo || `#${h.vchCode}`}
+                dateLabel={date(h.date)}
+                partyName={h.party || "Customer"}
+                partyPhone={h.mobile || h.telNo}
+                totalAmount={Number(h.amount)}
+                paidAmount={paidTotal}
+                creditBalance={creditBalance}
+                itemCount={v.items.length}
+                items={v.items.map((it) => ({
+                  name: it.item || `Item #${it.itemCode}`,
+                  qtyLabel: `${qty(Math.abs(Number(it.enteredQty)))} ${it.unit ?? ""}`.trim(),
+                  amount: Number(it.amount),
+                }))}
+              />
               <PrintButton />
             </div>
             <div className="rounded-2xl border border-white/12 bg-white/6 px-4 py-3 backdrop-blur-md sm:min-w-[16rem] lg:text-right">

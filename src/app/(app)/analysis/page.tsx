@@ -34,6 +34,7 @@ import { canAccess, requireUser } from "@/lib/auth/session";
 import { dateRange, str, type SearchParams } from "@/lib/queries/common";
 import { getAnalysisRaw } from "@/lib/queries/analysis";
 import { getMarketBasketAnalysis } from "@/lib/queries/market-basket";
+import { getSeasonalPlanner } from "@/lib/queries/seasonal";
 import { buildAnalysis, type Analysis, type Finding, type Segment, type SupplierTier } from "@/lib/analysis";
 import { getSettings } from "@/lib/store";
 import { AGE_RAMP, SERIES } from "@/lib/chart-colors";
@@ -46,6 +47,7 @@ import { AnalysisSectionNav, type AnalysisNavItem } from "@/components/analysis-
 import { ConcentrationCurve, DiscountBands, DiscountTrend, SeasonChart, TradingDayChart } from "@/components/analysis-charts";
 import { StrategicPlaybook } from "@/components/analysis-strategy";
 import { AnalysisMarketBasket } from "@/components/analysis-market-basket";
+import { AnalysisSeasonalSection } from "@/components/analysis-seasonal";
 import { discountTone } from "@/components/discount-cells";
 import { compact, date, int, money, qty } from "@/lib/format";
 
@@ -417,9 +419,10 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const data = range.data;
   const from = picked ? range.from : data.fyStart;
   const to = picked ? range.to : data.last;
-  const [raw, basket] = await Promise.all([
+  const [raw, basket, seasonal] = await Promise.all([
     getAnalysisRaw(from, to, { dealerSeries: settings.dealerSeries }),
     getMarketBasketAnalysis(from, to, { dealerSeries: settings.dealerSeries }),
+    getSeasonalPlanner().catch(() => null),
   ]);
   const a: Analysis = buildAnalysis(raw, {
     restockDays: settings.thresholds.restockDays,
@@ -463,7 +466,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     { id: "customers", label: "Customers", badge: a.slipping.length || undefined, badgeTone: "amber" },
     { id: "owed", label: "Money owed", badge: a.owed.over90Count || undefined, badgeTone: "danger" },
     { id: "stock", label: "Stock", badge: a.stock.reorderList.length || undefined, badgeTone: "amber" },
-    { id: "seasons", label: "Seasons" },
+    { id: "seasons", label: "Yala / Maha Seasons", badge: seasonal?.stockUpRadar.length || undefined, badgeTone: "amber" },
   ];
 
   return (
@@ -2071,6 +2074,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
             <SeasonChart data={a.seasons.months} fyLabel={a.seasons.fyLabel} />
           </div>
         </Card>
+        {seasonal && <AnalysisSeasonalSection data={seasonal} />}
       </Section>
 
       {/* Footnote */}

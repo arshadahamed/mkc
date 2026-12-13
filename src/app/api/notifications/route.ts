@@ -1,9 +1,11 @@
 import { adminAllowedHere, canAccess, figuresHidden, requireApiUser } from "@/lib/auth/session";
 import { getDataRange } from "@/lib/queries/common";
 import { getDashboardNegativeStockHazard } from "@/lib/queries/negative-stock";
+import { getBusyAuditAlertSummary } from "@/lib/queries/busy-audit";
+import { getCollectionsCrm } from "@/lib/collections-store";
 import { getSettings, listDevices, type HazardAlarmMode, type NoticeTone } from "@/lib/store";
 import { viewingYear } from "@/lib/fy";
-import { localDay } from "@/lib/format";
+import { localDay, money } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -86,12 +88,16 @@ export async function GET() {
   const isPrivate = figuresHidden(user);
   const today = localDay();
 
-  const [settings, viewing, dataRange, devices] = await Promise.all([
+  const [settings, viewing, dataRange, devices, crmData] = await Promise.all([
     getSettings(),
     viewingYear(),
     getDataRange().catch(() => null),
     isAdmin ? listDevices().catch(() => []) : Promise.resolve([]),
+    canAccess(user, "customers") ? getCollectionsCrm().catch(() => null) : Promise.resolve(null),
   ]);
+
+  const auditAlerts =
+    isAdmin && !viewing ? await getBusyAuditAlertSummary(dataRange?.last, 14).catch(() => null) : null;
 
   const neg = settings.negativeStockAlerts;
   const canViewHazards =
@@ -185,6 +191,52 @@ export async function GET() {
       href: "/items?stock=negative&sort=stock&dir=asc",
       actionLabel: "Inspect stock",
     });
+  }
+
+  if (auditAlerts && auditAlerts.recentDeletedCount > 0) {
+    systemAlerts.push({
+      id: `sys:busy-del:${auditAlerts.recentDeletedCount}:${Math.round(auditAlerts.recentDeletedAmount)}`,
+      title: `${auditAlerts.recentDeletedCount} BUSY voucher${auditAlerts.recentDeletedCount === 1 ? "" : "s"} deleted in last 14 days`,
+      detail: isPrivate
+        ? "Open POS Audit Watchdog to inspect who deleted vouchers and from which terminal PC."
+        : `Total original value ${money(auditAlerts.recentDeletedAmount)}. Review terminal & operator details in POS Audit Watchdog.`,
+      severity: "danger",
+      href: "/admin/audit",
+      actionLabel: "Audit log",
+    });
+  }
+
+  if (auditAlerts && auditAlerts.recentLateEditsCount > 0) {
+    systemAlerts.push({
+      id: `sys:busy-late-edits:${auditAlerts.recentLateEditsCount}`,
+      title: `${auditAlerts.recentLateEditsCount} bill${auditAlerts.recentLateEditsCount === 1 ? "" : "s"} edited >24h after creation`,
+      detail: "Late post-billing edits detected in BUSY CheckList over the last 14 days.",
+      severity: "warning",
+      href: "/admin/audit",
+      actionLabel: "Review edits",
+    });
+  }
+
+  if (crmData && crmData.followUps.length > 0) {
+    const latestByParty = new Map<number, (typeof crmData.followUps)[number]>();
+    for (const f of crmData.followUps) {
+      if (!latestByParty.has(f.partyCode)) latestByParty.set(f.partyCode, f);
+    }
+    let dueCount = 0;
+    for (const f of latestByParty.values()) {
+      const due = f.promisedDate || f.nextFollowUpDate;
+      if (due && due <= today) dueCount++;
+    }
+    if (dueCount > 0) {
+      systemAlerts.push({
+        id: `sys:collections-due:${dueCount}:${today}`,
+        title: `${dueCount} customer payment follow-up${dueCount === 1 ? "" : "s"} due`,
+        detail: "Promises-to-pay or scheduled collection follow-ups are due today or overdue.",
+        severity: "warning",
+        href: "/collections",
+        actionLabel: "Collections",
+      });
+    }
   }
 
   const payload: NotificationCenterPayload = {

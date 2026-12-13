@@ -14,6 +14,21 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.5.0] - 2026-12-13
+
+### Added
+- **Credit Collections Workbench, 1-Click WhatsApp Reminders & `CHQ IN HAND` Cheque Register** (`/collections`, `/api/collections`): Prioritized `Tran3` customer receivables aging queue (`0–30`, `31–60`, `61–90`, `90+d`), unadjusted credit detector, follow-up & promise-to-pay CRM (`data/collections-crm.json`), 1-click English & Sinhala (`සිංහල`) WhatsApp reminders across `/collections`, `/customers/[code]`, and `/sales/[vchCode]`, and a `CHQ IN HAND` Cheque/PDC Register auto-parsing Sri Lankan bank names, cheque numbers, and post-dates (`data/cheque-tracker.json`).
+- **BUSY POS Integrity, Deleted-Bill & Post-Edit Fraud Watchdog** (`/admin/audit`): Admin-only oversight reading BUSY's native `DeletedInfo`, `DeletedMasters`, `CheckList`, `EventLog`, and high-value sales returns with automatic Header Notification Center alerts for recent deletions and late (>24h) voucher edits.
+- **BUSY Master Data Hygiene Center & Live Item Status Badges** (`/admin/data-health`): Real-time 8-category master integrity monitor (`0–100` score + copyable BUSY Desktop fix guides) and inline **`Deactivated in BUSY`**, **`Blocked`**, and **`Below cost`** badges across Items, Price List, and `Alt+P` Quick Lookup.
+- **End-of-Day Counter Z-Report & Physical Cash Drawer Reconciliation** (`/close-day`, `/api/close-day`): Per-counter shift totals (`RETAIL 1–3`, `WHOLE SALE`, `VAN`), cashbook waterfall, interactive LKR note denomination counter (`Rs. 5,000`–`10` + coins), live over/short variance, 30-day close archive (`data/day-closes.json`), A4 Z-Report printout, and 1-click WhatsApp summary.
+- **Bilingual Sinhala (`NameSL`) Search & Multi-Item Counter Quotation Cart** (`/quotes`, `/api/quotes`): Unlocked BUSY `Master1.NameSL` Sinhala product names across search, Items, `Alt+P` Quick Lookup, and Price List (with `English + Sinhala / English only / Sinhala first` display toggle), plus a multi-item pro-forma Quotation Cart (`QT-YYYY-####`, `data/quotes.json`) that auto-applies each customer's last BUSY discount, switches main/loose units, prints A4 quotes, and shares English or Sinhala WhatsApp quotes.
+- **Smart Supplier Hub, Payables Aging & Auto-Reorder PO Generator** (`/suppliers`, `/suppliers/[code]`, `/suppliers/reorder`, `/api/purchase-orders`): Dedicated Sundry Creditors (`Group 117`) directory with `Tran3` bill due-date aging & maturity calendar, local Supplier Rep Contacts directory (`data/supplier-contacts.json`), and a 30d/90d velocity Auto-Reorder Engine generating sequential `PO-YYYY-####` purchase orders (`data/purchase-orders.json`), printable A4 POs, and 1-click WhatsApp POs.
+- **Live Delivery Dispatch, Van Load Manifest & Driver POD / Collection Sheet** (`/routes` → *Dispatch & Van Load*, `/api/routes/dispatches`): Generates sequential `DSP-YYYY-####` runs (`data/route-dispatches.json`) directly from BUSY invoices (`VchType = 9`) for any saved route, aggregates an English/Sinhala Warehouse Van Load Pick-List, prints A4 Van Load + Driver Collection & Signature sheets, records stop-by-stop POD status & cash/cheque collections, and reconciles driver totals against live BUSY Receipts (`VchType = 14`).
+- **Interactive "Ask BusyPos AI" Conversational Copilot** (`Alt+A`, `/api/ai/chat`): Admin-only slide-over drawer in English, Sinhala (`සිංහල`), or Tamil (`தமிழ்`) grounded in 8 strictly allowlisted read-only BUSY business tools (zero raw SQL from the LLM), reversible customer-name anonymization, and per-user thread storage (`data/ai-chats.json`).
+- **Multi-Year Yala / Maha Agricultural Seasonal Planner** (`/analysis#seasons`): Cross-FY & intra-year Yala (Apr–Aug) / Maha (Oct–Feb) scorecards, monthly agro-sales rhythm, 45-day Seasonal Stock-Up Radar, and Lost-Season Dealer Rescue.
+- **Proactive Owner Push Alerts & Offline Price List PWA Snapshot** (`Settings → Alerts`, `/api/admin/push-channels`, `/api/price-list/offline-snapshot`): Encrypted Telegram Bot & HTTPS Webhook delivery with SSRF guard, scheduled 8:00 PM Daily Owner Closing Digest, deleted-bill & 48h cheque maturity alerts (`data/push-sent.json`), and admin-controlled cost-free IndexedDB offline price snapshots on `/price-list`.
+
+---
 ## [1.4.3] - 2026-12-10
 
 ### Fixed

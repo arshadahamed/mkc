@@ -132,6 +132,7 @@ export interface Settings {
   maintenance: MaintenanceSettings;
   liveSales: LiveSalesSettings;
   negativeStockAlerts: NegativeStockAlertSettings;
+  pushChannels: PushChannelSettings;
   performance: PerformanceSettings;
 }
 
@@ -141,6 +142,8 @@ export const CSV_EXPORT_POLICIES = ["everyone", "admins", "disabled"] as const;
 export type CsvExportPolicy = (typeof CSV_EXPORT_POLICIES)[number];
 export const PRINT_POLICIES = ["everyone", "admins", "disabled"] as const;
 export type PrintPolicy = (typeof PRINT_POLICIES)[number];
+export const OFFLINE_PRICE_POLICIES = ["off", "admins", "everyone"] as const;
+export type OfflinePricePolicy = (typeof OFFLINE_PRICE_POLICIES)[number];
 export const SCREEN_WATERMARK_MODES = ["off", "viewers", "everyone"] as const;
 export type ScreenWatermarkMode = (typeof SCREEN_WATERMARK_MODES)[number];
 export const LIVE_SALES_CHANNELS = ["all", "dealer", "counter"] as const;
@@ -177,6 +180,30 @@ export interface SecuritySettings {
   ipAllowlistEnabled: boolean;
   /** Allowed client IP addresses or prefixes (e.g. "192.168.1.", "203.94.x.x"). */
   allowedIps: string[];
+  /** Who may save a read-only offline price list snapshot (without purchase cost) into browser IndexedDB. */
+  offlinePriceList: OfflinePricePolicy;
+}
+
+/** Proactive owner push notifications (Telegram Bot, Webhook, and scheduled daily owner closing digest). */
+export interface PushChannelSettings {
+  enabled: boolean;
+  telegramEnabled: boolean;
+  /** AES-256-GCM sealed Telegram Bot token (never exposed back to browser). */
+  telegramBotTokenSealed?: string;
+  telegramChatId: string;
+  webhookEnabled: boolean;
+  /** AES-256-GCM sealed Webhook HTTPS URL (Slack, Discord, n8n, or custom). */
+  webhookUrlSealed?: string;
+  /** Automatically send the daily owner closing digest via instrumentation scheduler. */
+  dailyDigestEnabled: boolean;
+  /** Local shop hour (0–23) to send the daily owner digest (default 20 = 8:00 PM). */
+  dailyDigestHour: number;
+  /** Push critical alerts when negative-stock sales are detected. */
+  alertNegativeStock: boolean;
+  /** Push critical alerts when BUSY vouchers are deleted (DeletedInfo). */
+  alertDeletedVouchers: boolean;
+  /** Push morning reminders for post-dated cheques maturing within 2 days. */
+  alertChequeMaturity: boolean;
 }
 
 /** Query cache tuning and slow-query diagnostics (Settings > Performance). */
@@ -679,6 +706,7 @@ export const DEFAULT_SETTINGS: Settings = {
     passwordMaxAgeDays: 0,
     ipAllowlistEnabled: false,
     allowedIps: [],
+    offlinePriceList: "admins",
   },
   targets: [],
   discountRules: [],
@@ -722,6 +750,17 @@ export const DEFAULT_SETTINGS: Settings = {
     logToActivity: true,
     respectQuietHours: true,
   },
+  pushChannels: {
+    enabled: false,
+    telegramEnabled: false,
+    telegramChatId: "",
+    webhookEnabled: false,
+    dailyDigestEnabled: true,
+    dailyDigestHour: 20,
+    alertNegativeStock: true,
+    alertDeletedVouchers: true,
+    alertChequeMaturity: true,
+  },
   performance: {
     cacheEnabled: true,
     versionCheckSeconds: 20,
@@ -753,6 +792,10 @@ function withDefaults(raw: Partial<Settings>): Settings {
       allowedIps: Array.isArray(raw.security?.allowedIps)
         ? raw.security.allowedIps.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
         : d.security.allowedIps,
+      offlinePriceList:
+        raw.security?.offlinePriceList && OFFLINE_PRICE_POLICIES.includes(raw.security.offlinePriceList)
+          ? raw.security.offlinePriceList
+          : d.security.offlinePriceList,
     },
     dealerSeries: Array.isArray(raw.dealerSeries) ? raw.dealerSeries.filter((n) => Number.isInteger(n)) : null,
     targets: Array.isArray(raw.targets) ? raw.targets : [],
@@ -777,6 +820,11 @@ function withDefaults(raw: Partial<Settings>): Settings {
           : raw.negativeStockAlerts?.sound === false
             ? "off"
             : d.negativeStockAlerts.alarmMode,
+    },
+    pushChannels: {
+      ...d.pushChannels,
+      ...raw.pushChannels,
+      dailyDigestHour: Math.min(23, Math.max(0, Math.floor(Number(raw.pushChannels?.dailyDigestHour ?? d.pushChannels.dailyDigestHour)))),
     },
     performance: { ...d.performance, ...raw.performance },
   };

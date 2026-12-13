@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
 import type { Metadata } from "next";
-import { Download, TrendingUp } from "lucide-react";
+import { Download, FileSpreadsheet, TrendingUp } from "lucide-react";
 import { canAccess, requireUser } from "@/lib/auth/session";
 import { num, str, type SearchParams } from "@/lib/queries/common";
 import { ITEM_SORTS, UNIT_FILTERS, listItemSuppliers, listItems, type UnitFilter } from "@/lib/queries/items";
@@ -10,7 +10,7 @@ import { conversionText, hasAltUnit, inAltUnits } from "@/lib/units";
 import { getPriceLevels } from "@/lib/price-levels";
 import { RangeFields, SortHeader, SortSelect } from "@/components/sort";
 import { SearchSelect } from "@/components/search-select";
-import { ButtonLink, Check, DesktopTable, Empty, Field, FilterBar, Meta, MobileList, MobileRow, NoCell, NoHead, PageHeader, Pagination, Panel } from "@/components/ui";
+import { ButtonLink, Check, DesktopTable, Empty, Field, FilterBar, Meta, MobileList, MobileRow, NoCell, NoHead, PageHeader, Pagination, Panel, Tag } from "@/components/ui";
 import { PrintButton } from "@/components/print-button";
 import { date, int, localDay, money, qty } from "@/lib/format";
 import { hrefWith } from "@/lib/url";
@@ -20,6 +20,7 @@ import { ColumnsButton } from "@/components/columns-button";
 import { encodeCostCode, resolveUserCostPolicy } from "@/lib/cost-code";
 import { HoldToRevealCost } from "@/components/hold-to-reveal-cost";
 import { QuickLookupTrigger } from "@/components/quick-lookup-modal";
+import { OfflinePriceBanner } from "@/components/offline-price-banner";
 
 export const metadata: Metadata = { title: "Price list" };
 
@@ -43,6 +44,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
   const showCost = cols.includes("purchase");
   const showStock = cols.includes("stock");
   const includeUnpriced = str(sp, "unpriced") === "1";
+  const nameMode = (["both", "en", "si"].includes(str(sp, "lang")) ? str(sp, "lang") : "both") as "both" | "en" | "si";
   const units = oneOf(sp, "units", Object.keys(UNIT_FILTERS) as UnitFilter[]);
   // Purchase price and stock can only be sorted by when their column is shown.
   const sortAllowed = (sort.key !== "purchasePrice" || showCost) && (sort.key !== "stock" || showStock) && sort.key !== "value";
@@ -55,8 +57,11 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
   ]);
   const supplierName = suppliers.find((s) => s.code === supplier)?.name;
   const costPolicy = resolveUserCostPolicy(settings.costCode, user.role);
+  const offlineAllowed =
+    settings.security.offlinePriceList === "everyone" ||
+    (settings.security.offlinePriceList === "admins" && user.role === "admin");
   const canItems = canAccess(user, "items");
-  const activeCount = [supplier, inStock, units !== "any", !sort.isDefault, per !== "100", includeUnpriced, minPrice !== null || maxPrice !== null].filter(Boolean).length;
+  const activeCount = [supplier, inStock, units !== "any", !sort.isDefault, per !== "100", includeUnpriced, nameMode !== "both", minPrice !== null || maxPrice !== null].filter(Boolean).length;
   const H = { sort, base: "/price-list", sp };
   // The loose-price column only appears when something on this page is sold loose.
   const showLoose = rows.some((r) => hasAltUnit(r) && r.loosePrice > 0);
@@ -77,19 +82,28 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
     switch (k) {
       case "code":
         return <td className="text-ink-3">{r.alias}</td>;
-      case "name":
+      case "name": {
+        const primaryName = nameMode === "si" && r.nameSl ? r.nameSl : r.name;
+        const secondaryName =
+          nameMode === "en" ? null : nameMode === "si" ? (r.nameSl && r.nameSl !== r.name ? r.name : null) : r.nameSl && r.nameSl !== r.name ? r.nameSl : null;
         return (
           <td>
-            {canItems ? (
-              <Link href={`/items/${r.code}`} className="font-medium">
-                {r.name}
-              </Link>
-            ) : (
-              <span className="font-medium">{r.name}</span>
-            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {canItems ? (
+                <Link href={`/items/${r.code}`} className="font-medium">
+                  {primaryName}
+                </Link>
+              ) : (
+                <span className="font-medium">{primaryName}</span>
+              )}
+              {r.deactivated && <Tag tone="red">Deactivated</Tag>}
+              {!r.deactivated && r.blocked && <Tag tone="red">Blocked</Tag>}
+            </div>
+            {secondaryName && <div className="text-xs text-ink-2">{secondaryName}</div>}
             {!supplier && !showSupplier && r.supplier && <div className="text-xs text-ink-3 print:hidden">{r.supplier}</div>}
           </td>
         );
+      }
       case "supplier":
         return <td className="text-ink-2">{r.supplier}</td>;
       case "unit":
@@ -155,6 +169,9 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
         actions={
           <>
             <QuickLookupTrigger variant="page" label="Quick lookup & discounts" />
+            <ButtonLink href="/quotes" icon={<FileSpreadsheet size={16} />}>
+              Build quote
+            </ButtonLink>
             <ButtonLink href="/price-monitor" icon={<TrendingUp size={16} />}>
               Price monitor
             </ButtonLink>
@@ -166,12 +183,14 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
         }
       />
 
+      <OfflinePriceBanner allowed={offlineAllowed} />
+
       <FilterBar
         resetHref="/price-list"
         activeCount={activeCount}
         primary={
-          <Field label="Product name or code">
-            <input name="q" type="search" defaultValue={q} placeholder="e.g. FERTERRA or 2714" className="field-input md:w-full" />
+          <Field label="Product name (English / Sinhala) or code">
+            <input name="q" type="search" defaultValue={q} placeholder="e.g. FERTERRA, වොවෝ or 2714" className="field-input md:w-full" />
           </Field>
         }
       >
@@ -204,6 +223,13 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
             </select>
           </Field>
         </div>
+        <Field label="Names">
+          <select name="lang" defaultValue={nameMode} className="field-input">
+            <option value="both">English + Sinhala</option>
+            <option value="en">English only</option>
+            <option value="si">Sinhala first</option>
+          </select>
+        </Field>
         <Field label="Units">
           <select name="units" defaultValue={units} className="field-input">
             <option value="any">Any</option>
@@ -275,8 +301,13 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
                 <MobileRow
                   key={r.code}
                   href={canItems ? `/items/${r.code}` : undefined}
-                  title={r.name}
-                  subtitle={[r.alias && `Code ${r.alias}`, hasAltUnit(r) ? conversionText(r) : r.unit, !supplier && r.supplier].filter(Boolean).join(", ") || undefined}
+                  title={nameMode === "si" && r.nameSl ? r.nameSl : r.name}
+                  subtitle={[
+                    nameMode === "en" ? null : nameMode === "si" ? (r.nameSl && r.nameSl !== r.name ? r.name : null) : r.nameSl && r.nameSl !== r.name ? r.nameSl : null,
+                    r.alias && `Code ${r.alias}`,
+                    hasAltUnit(r) ? conversionText(r) : r.unit,
+                    !supplier && r.supplier,
+                  ].filter(Boolean).join(" · ") || undefined}
                   value={money(r.salePrice)}
                   valueNote={`list / MRP per ${r.unit ?? "unit"}`}
                   meta={

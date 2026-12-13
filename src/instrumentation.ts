@@ -11,6 +11,9 @@ export async function register() {
     // Automatic Item Master price & cost change monitor (read-only snapshot diff on BUSY changes).
     const { ensurePriceMonitorAutoSync, scanIfMasterChanged } = await import("@/lib/price-monitor");
     ensurePriceMonitorAutoSync();
+    // Proactive owner push alerts & daily closing digest scheduler (Telegram / Webhook).
+    const { ensurePushSchedule } = await import("@/lib/push-channels");
+    ensurePushSchedule();
     const { getPool, screenEngine, withEngine } = await import("@/lib/db");
     const engine = await screenEngine();
     if (engine === "mssql") await getPool();

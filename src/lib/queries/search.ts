@@ -36,7 +36,7 @@ export async function searchProducts(q: string, limit = 10) {
     `
 SELECT TOP (${safeTop(limit, 10)}) i.Code AS code, i.Name AS name, i.Alias AS alias, u.Name AS unit, i.D2 AS retail, i.D3 AS wholesale
 FROM Master1 i LEFT JOIN Master1 u ON u.Code = i.CM1
-WHERE i.MasterType = 6 AND (i.Name LIKE '%' + @q + '%' OR i.Alias = @qExact)
+WHERE i.MasterType = 6 AND (i.Name LIKE '%' + @q + '%' OR ISNULL(i.NameSL, '') LIKE '%' + @q + '%' OR i.Alias = @qExact)
 ORDER BY CASE WHEN i.Alias = @qExact THEN 0 WHEN i.Name LIKE @q + '%' THEN 1 ELSE 2 END, i.Name;`,
     { q: likeText(q), qExact: q },
   );
@@ -71,7 +71,7 @@ export interface ProductSales {
  * selling first.
  */
 export async function searchProductSales(q: string, limit: number, from: string, to: string, opts: { order: "name" | "sales"; bucket: "day" | "month" }): Promise<ProductSales> {
-  const match = (a: string) => `${a}.MasterType = 6 AND (${a}.Name LIKE '%' + @q + '%' OR ${a}.Alias = @qExact)`;
+  const match = (a: string) => `${a}.MasterType = 6 AND (${a}.Name LIKE '%' + @q + '%' OR ISNULL(${a}.NameSL, '') LIKE '%' + @q + '%' OR ${a}.Alias = @qExact)`;
   const sold = `l.RecType = 2 AND l.VchType = 9 AND l.Date BETWEEN @f AND @t`;
   const key = opts.bucket === "month" ? "CONVERT(char(7), l.Date, 126)" : "CONVERT(char(10), l.Date, 23)";
   const [rows, count, totals, units, series] = await queryMany(

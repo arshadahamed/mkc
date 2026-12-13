@@ -6,11 +6,16 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, 
 import { createPortal } from "react-dom";
 import {
   Activity,
+  Banknote,
   BookOpen,
+  Building2,
+  Calculator,
   CalendarRange,
   ChartNoAxesCombined,
   Crown,
+  FileSpreadsheet,
   FileStack,
+  HeartPulse,
   KeyRound,
   LayoutDashboard,
   LayoutGrid,
@@ -25,6 +30,7 @@ import {
   Search,
   Server,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Tags,
   TrendingUp,
@@ -42,6 +48,7 @@ import { YearSwitcher } from "@/components/year-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { InstallAppButton } from "@/components/install-app-button";
 import { QuickLookupTrigger } from "@/components/quick-lookup-modal";
+import { AiCopilotTrigger } from "@/components/ai-copilot-drawer";
 import { NotificationCenterTrigger } from "@/components/notification-center";
 
 /** Scrolls by wheel, touch and keyboard without showing a scrollbar in either direction. */
@@ -50,18 +57,24 @@ export const NO_SCROLLBAR = "overflow-x-hidden [scrollbar-width:none] [-ms-overf
 /** Static Lucide icons: shown until the animated versions load (and with reduced motion). */
 const ICONS = {
   customers: UserRound,
+  collections: Banknote,
   routes: Route,
   pricelist: Tags,
+  quotes: FileSpreadsheet,
   trend: TrendingUp,
   dashboard: LayoutDashboard,
   sales: Receipt,
+  closeday: Calculator,
   wallet: Wallet,
+  suppliers: Building2,
   vouchers: FileStack,
   items: Package,
   accounts: BookOpen,
   reports: Percent,
   users: Users,
   activity: Activity,
+  audit: ShieldAlert,
+  health: HeartPulse,
   system: Server,
   settings: Settings,
   password: KeyRound,
@@ -563,6 +576,7 @@ export function HeaderSearch({
   privacy,
   years,
   canQuickLookup = false,
+  canAskAi = false,
   notificationCount = 0,
 }: {
   dataTo: string | null;
@@ -572,6 +586,7 @@ export function HeaderSearch({
   /** Financial years this person may switch between (null: none listed, or not allowed). */
   years: { years: { database: string; label: string }[]; currentLabel: string; selected: string | null } | null;
   canQuickLookup?: boolean;
+  canAskAi?: boolean;
   notificationCount?: number;
 }) {
   const pathname = usePathname();
@@ -589,6 +604,7 @@ export function HeaderSearch({
         />
       </form>
       {canQuickLookup && <QuickLookupTrigger variant="header" />}
+      {canAskAi && <AiCopilotTrigger variant="header" />}
       <div className="ml-auto flex shrink-0 items-center gap-2 xl:gap-2.5">
         {years && <YearSwitcher years={years.years} currentLabel={years.currentLabel} selected={years.selected} />}
         <ThemeToggle variant="pill" />
@@ -614,12 +630,14 @@ export function MobileTopBar({
   dataTo,
   privacy,
   canQuickLookup = false,
+  canAskAi = false,
   notificationCount = 0,
 }: {
   brand: ShellBrand;
   dataTo?: string | null;
   privacy: boolean;
   canQuickLookup?: boolean;
+  canAskAi?: boolean;
   notificationCount?: number;
 }) {
   const isDesktop = useIsDesktop();
@@ -649,6 +667,7 @@ export function MobileTopBar({
         </Link>
         <div className="flex shrink-0 items-center gap-1.5">
           {canQuickLookup && <QuickLookupTrigger variant="mobile" />}
+          {canAskAi && <AiCopilotTrigger variant="mobile" />}
           <NotificationCenterTrigger variant="mobile" initialCount={notificationCount} />
           <ThemeToggle variant="compact" />
           <PrivacyButton initial={privacy} variant="phone" />

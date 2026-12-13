@@ -7,6 +7,7 @@ export type QuickLookupScope = "all" | "bought" | "discounted";
 export interface QuickProductRow {
   code: number;
   name: string;
+  nameSl: string | null;
   alias: string;
   unit: string | null;
   altUnit: string | null;
@@ -17,6 +18,8 @@ export interface QuickProductRow {
   purchasePrice: number;
   supplier: string | null;
   stock: number;
+  deactivated: boolean;
+  blocked: boolean;
   lastDate: Date | null;
   lastVchCode: number | null;
   lastVchNo: string | null;
@@ -61,6 +64,7 @@ WITH ${STOCK_CTE},
 x AS (
   SELECT i.Code AS code,
          i.Name AS name,
+         NULLIF(LTRIM(RTRIM(ISNULL(i.NameSL, ''))), '') AS nameSl,
          ISNULL(i.Alias, '') AS alias,
          u.Name AS unit,
          au.Name AS altUnit,
@@ -70,7 +74,9 @@ x AS (
          ISNULL(i.D21, 0) AS loosePrice,
          ISNULL(i.D4, 0) AS purchasePrice,
          sup.Name AS supplier,
-         ISNULL(op.q, 0) + ISNULL(mv.q, 0) AS stock
+         ISNULL(op.q, 0) + ISNULL(mv.q, 0) AS stock,
+         CAST(ISNULL(i.DeactiveMaster, 0) AS bit) AS deactivated,
+         CAST(ISNULL(i.BlockedMaster, 0) AS bit) AS blocked
   FROM Master1 i
   LEFT JOIN Master1 u ON u.Code = i.CM1
   LEFT JOIN Master1 au ON au.Code = i.CM2 AND i.CM2 <> i.CM1
@@ -78,7 +84,7 @@ x AS (
   LEFT JOIN op ON op.code = i.Code
   LEFT JOIN mv ON mv.code = i.Code
   WHERE i.MasterType = 6
-    AND (@q = '' OR i.Name LIKE '%' + @q + '%' OR ISNULL(i.Alias, '') LIKE '%' + @q + '%' OR ISNULL(sup.Name, '') LIKE '%' + @q + '%')
+    AND (@q = '' OR i.Name LIKE '%' + @q + '%' OR ISNULL(i.NameSL, '') LIKE '%' + @q + '%' OR ISNULL(i.Alias, '') LIKE '%' + @q + '%' OR ISNULL(sup.Name, '') LIKE '%' + @q + '%')
     AND (@supplier = 0 OR i.CM9 = @supplier)
 )
 SELECT TOP (@limit) x.*, COUNT(*) OVER () AS total
@@ -97,6 +103,7 @@ ORDER BY x.name ASC;`;
       rows: rows.map((r) => ({
         code: Number(r.code),
         name: String(r.name ?? ""),
+        nameSl: r.nameSl ? String(r.nameSl) : null,
         alias: String(r.alias ?? ""),
         unit: r.unit ? String(r.unit) : null,
         altUnit: r.altUnit ? String(r.altUnit) : null,
@@ -107,6 +114,8 @@ ORDER BY x.name ASC;`;
         purchasePrice: Number(r.purchasePrice ?? 0),
         supplier: r.supplier ? String(r.supplier) : null,
         stock: Number(r.stock ?? 0),
+        deactivated: Boolean(r.deactivated),
+        blocked: Boolean(r.blocked),
         lastDate: null,
         lastVchCode: null,
         lastVchNo: null,
@@ -162,6 +171,7 @@ cl AS (
 x AS (
   SELECT i.Code AS code,
          i.Name AS name,
+         NULLIF(LTRIM(RTRIM(ISNULL(i.NameSL, ''))), '') AS nameSl,
          ISNULL(i.Alias, '') AS alias,
          u.Name AS unit,
          au.Name AS altUnit,
@@ -172,6 +182,8 @@ x AS (
          ISNULL(i.D4, 0) AS purchasePrice,
          sup.Name AS supplier,
          ISNULL(op.q, 0) + ISNULL(mv.q, 0) AS stock,
+         CAST(ISNULL(i.DeactiveMaster, 0) AS bit) AS deactivated,
+         CAST(ISNULL(i.BlockedMaster, 0) AS bit) AS blocked,
          cl.lastDate,
          cl.lastVchCode,
          cl.lastVchNo,
@@ -190,7 +202,7 @@ x AS (
   LEFT JOIN mv ON mv.code = i.Code
   LEFT JOIN cl ON cl.itemCode = i.Code
   WHERE i.MasterType = 6
-    AND (@q = '' OR i.Name LIKE '%' + @q + '%' OR ISNULL(i.Alias, '') LIKE '%' + @q + '%' OR ISNULL(sup.Name, '') LIKE '%' + @q + '%')
+    AND (@q = '' OR i.Name LIKE '%' + @q + '%' OR ISNULL(i.NameSL, '') LIKE '%' + @q + '%' OR ISNULL(i.Alias, '') LIKE '%' + @q + '%' OR ISNULL(sup.Name, '') LIKE '%' + @q + '%')
     AND (@supplier = 0 OR i.CM9 = @supplier)
 )
 SELECT TOP (@limit) x.*, COUNT(*) OVER () AS total
@@ -211,6 +223,7 @@ ORDER BY x.boughtRank ASC, x.lastDate DESC, x.name ASC;`;
     rows: rows.map((r) => ({
       code: Number(r.code),
       name: String(r.name ?? ""),
+      nameSl: r.nameSl ? String(r.nameSl) : null,
       alias: String(r.alias ?? ""),
       unit: r.unit ? String(r.unit) : null,
       altUnit: r.altUnit ? String(r.altUnit) : null,
@@ -221,6 +234,8 @@ ORDER BY x.boughtRank ASC, x.lastDate DESC, x.name ASC;`;
       purchasePrice: Number(r.purchasePrice ?? 0),
       supplier: r.supplier ? String(r.supplier) : null,
       stock: Number(r.stock ?? 0),
+      deactivated: Boolean(r.deactivated),
+      blocked: Boolean(r.blocked),
       lastDate: r.lastDate ? new Date(String(r.lastDate)) : null,
       lastVchCode: r.lastVchCode === null || r.lastVchCode === undefined ? null : Number(r.lastVchCode),
       lastVchNo: r.lastVchNo ? String(r.lastVchNo) : null,

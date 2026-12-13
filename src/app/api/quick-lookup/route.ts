@@ -105,6 +105,7 @@ export async function GET(request: NextRequest) {
     return {
       code: r.code,
       name: r.name,
+      nameSl: r.nameSl,
       alias: r.alias,
       unit: r.unit,
       altUnit: r.altUnit,
@@ -114,6 +115,14 @@ export async function GET(request: NextRequest) {
       loosePrice: r.loosePrice,
       supplier: r.supplier,
       stock: r.stock,
+      deactivated: r.deactivated,
+      blocked: r.blocked,
+      belowCost: Boolean(
+        costPolicy.canRevealPrice &&
+          r.purchasePrice > 0 &&
+          ((r.wholesalePrice > 0 && r.wholesalePrice < r.purchasePrice - 0.005) ||
+            (r.salePrice > 0 && r.salePrice < r.purchasePrice - 0.005)),
+      ),
       costCode,
       purchasePrice,
       lastDate: r.lastDate ? r.lastDate.toISOString() : null,

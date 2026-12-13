@@ -123,6 +123,7 @@ interface InitPayload {
 interface LookupItem {
   code: number;
   name: string;
+  nameSl?: string | null;
   alias: string;
   unit: string | null;
   altUnit: string | null;
@@ -132,6 +133,9 @@ interface LookupItem {
   loosePrice: number;
   supplier: string | null;
   stock: number;
+  deactivated?: boolean;
+  blocked?: boolean;
+  belowCost?: boolean;
   costCode: string | null;
   purchasePrice: number | null;
   lastDate: string | null;
@@ -417,7 +421,7 @@ export function QuickLookupModal() {
                       type="search"
                       value={q}
                       onChange={(e) => setQ(e.target.value)}
-                      placeholder="Search product name, item code, or brand…"
+                      placeholder="Search product (English or Sinhala), item code, or brand…"
                       className="field-input h-10 w-full pl-9 pr-8 text-sm md:h-10"
                     />
                     {q && (
@@ -685,7 +689,20 @@ export function QuickLookupModal() {
                                           {r.alias}
                                         </span>
                                       )}
+                                      {(r.deactivated || r.blocked) && (
+                                        <span className="shrink-0 rounded-full border border-danger/35 bg-danger-soft px-1.5 py-0.25 text-[0.62rem] font-bold uppercase tracking-wide text-danger">
+                                          {r.deactivated ? "Deactivated" : "Blocked"}
+                                        </span>
+                                      )}
+                                      {r.belowCost && (
+                                        <span className="shrink-0 rounded-full border border-coconut/45 bg-coconut-soft px-1.5 py-0.25 text-[0.62rem] font-bold uppercase tracking-wide text-coconut-ink">
+                                          Below cost
+                                        </span>
+                                      )}
                                     </div>
+                                    {r.nameSl && r.nameSl !== r.name && (
+                                      <div className="mt-0.5 truncate text-[0.74rem] text-ink-2">{r.nameSl}</div>
+                                    )}
                                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[0.72rem] text-ink-3">
                                       {r.supplier && <span className="truncate">{r.supplier}</span>}
                                       {r.unit && <span>· {r.unit}</span>}
@@ -810,7 +827,22 @@ export function QuickLookupModal() {
                         >
                           <div className="flex items-start justify-between gap-2.5">
                             <div className="min-w-0 flex-1">
-                              <div className="font-display text-sm font-bold leading-snug text-ink">{r.name}</div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-display text-sm font-bold leading-snug text-ink">{r.name}</span>
+                                {(r.deactivated || r.blocked) && (
+                                  <span className="rounded-full border border-danger/35 bg-danger-soft px-1.5 py-0.25 text-[0.62rem] font-bold uppercase text-danger">
+                                    {r.deactivated ? "Deactivated" : "Blocked"}
+                                  </span>
+                                )}
+                                {r.belowCost && (
+                                  <span className="rounded-full border border-coconut/45 bg-coconut-soft px-1.5 py-0.25 text-[0.62rem] font-bold uppercase text-coconut-ink">
+                                    Below cost
+                                  </span>
+                                )}
+                              </div>
+                              {r.nameSl && r.nameSl !== r.name && (
+                                <div className="mt-0.5 text-xs text-ink-2">{r.nameSl}</div>
+                              )}
                               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[0.72rem] text-ink-3">
                                 {r.alias && (
                                   <span className="rounded border border-rule bg-canvas px-1.5 py-0.25 font-mono text-[0.66rem] font-semibold text-ink-2">
@@ -907,6 +939,13 @@ export function QuickLookupModal() {
                 {data && data.total > items.length ? ` of ${int(data.total)}` : ""} product{items.length === 1 ? "" : "s"}
               </span>
               <div className="flex flex-wrap items-center gap-3">
+                <Link
+                  href={selectedCustomer ? `/quotes?party=${selectedCustomer.code}` : "/quotes"}
+                  onClick={() => setOpen(false)}
+                  className="font-semibold text-brand-strong hover:underline"
+                >
+                  Build multi-item quote →
+                </Link>
                 <Link href="/price-list" onClick={() => setOpen(false)} className="font-semibold text-ink-2 hover:text-brand-strong hover:underline">
                   Full price list →
                 </Link>

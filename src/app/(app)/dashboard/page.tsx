@@ -457,11 +457,29 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               )}
             </a>
             {canSales && (
+              <>
+                <Link
+                  href="/close-day"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#7fe0a5]/35 bg-[#1f6b47]/45 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1f6b47]/65"
+                >
+                  Close day
+                  <ArrowUpRight size={13} aria-hidden />
+                </Link>
+                <Link
+                  href={hrefWith("/sales", range)}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/[0.15]"
+                >
+                  Open sales
+                  <ArrowUpRight size={13} aria-hidden />
+                </Link>
+              </>
+            )}
+            {(canItems || canAccess(user, "vouchers")) && (
               <Link
-                href={hrefWith("/sales", range)}
-                className="inline-flex items-center gap-1 rounded-full border border-[#7fe0a5]/35 bg-[#1f6b47]/45 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1f6b47]/65"
+                href="/suppliers/reorder"
+                className="inline-flex items-center gap-1 rounded-full border border-[#ffd07a]/35 bg-[#7a4b0b]/45 px-3 py-1.5 text-xs font-semibold text-[#ffe8b3] transition-colors hover:bg-[#7a4b0b]/65"
               >
-                Open sales
+                Auto-reorder
                 <ArrowUpRight size={13} aria-hidden />
               </Link>
             )}

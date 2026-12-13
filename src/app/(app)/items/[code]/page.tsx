@@ -260,7 +260,13 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
     <>
       <PageHeader
         back={{ href: "/items", label: "Items & stock" }}
-        title={i.name}
+        title={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span>{i.name}</span>
+            {i.deactivated && <Tag tone="red">Deactivated in BUSY</Tag>}
+            {!i.deactivated && i.blocked && <Tag tone="red">Blocked in BUSY</Tag>}
+          </span>
+        }
         actions={
           <>
             <WatchToggleButton code={code} initialWatched={Boolean(priceTimeline?.watched)} />
@@ -271,6 +277,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
         }
         description={
           <>
+            {i.nameSl && i.nameSl !== i.name && <span className="mr-2 font-medium text-ink-2">{i.nameSl} ·</span>}
             Item code {i.alias || "none"}, {i.group ?? "no group"}
             {i.supplier && (
               <>
@@ -283,6 +290,25 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           </>
         }
       />
+
+      {(i.deactivated || i.blocked) && (
+        <div className="mb-4">
+          <Notice tone="red">
+            <strong>{i.deactivated ? "Deactivated in BUSY POS:" : "Blocked in BUSY POS:"}</strong> This product is currently hidden from BUSY billing and cannot be billed until reactivated
+            {i.modifiedBy ? ` (last modified by ${i.modifiedBy}${i.modifiedAt ? ` on ${dateTime(i.modifiedAt)}` : ""})` : ""}. To make it visible in BUSY desktop, open{" "}
+            <strong>Administration → Utilities → Block / Deactivate Masters → Item</strong>, locate code <strong>{i.alias || i.code}</strong>, set Deactivate to <strong>No</strong>, and save.
+          </Notice>
+        </div>
+      )}
+
+      {!i.deactivated && !i.blocked && isAdmin && i.purchasePrice > 0 && ((i.wholesalePrice > 0 && i.wholesalePrice < i.purchasePrice - 0.005) || (i.salePrice > 0 && i.salePrice < i.purchasePrice - 0.005)) && (
+        <div className="mb-4">
+          <Notice tone="amber">
+            <strong>Below-cost pricing warning:</strong> Current BUSY purchase cost ({money(i.purchasePrice)}) is higher than the{" "}
+            {i.wholesalePrice > 0 && i.wholesalePrice < i.purchasePrice - 0.005 ? `counter price (${money(i.wholesalePrice)})` : `list price (${money(i.salePrice)})`}. Review prices in BUSY Item Modify to prevent negative margin sales.
+          </Notice>
+        </div>
+      )}
 
       {inverted && (
         <div className="mb-4">
@@ -672,6 +698,12 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 p-4 text-sm">
               <dt className="text-ink-3">Print name</dt>
               <dd>{i.printName}</dd>
+              {i.nameSl && (
+                <>
+                  <dt className="text-ink-3">Sinhala name</dt>
+                  <dd>{i.nameSl}</dd>
+                </>
+              )}
               <dt className="text-ink-3">Units</dt>
               <dd>
                 {i.unit}

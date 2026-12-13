@@ -1,6 +1,6 @@
 # MKC Trade Center POS Back Office
 
-**Version:** `v1.4.3` · **Status:** Production-Ready Native Windows Deployment (No Docker Required)  
+**Version:** `v1.5.0` · **Status:** Production-Ready Native Windows Deployment (No Docker Required)  
 **Location:** No. 69, Kurunegala Road, Galgamuwa · **Credit:** Designed By [ArshaD AhameD](https://arshadahamed.com)
 
 A fast, **strictly read-only** web back-office & business intelligence portal for the **BUSY Accounting** SQL Server database (`BusyComp0021_db12026`, compatible with **SQL Server 2008 R2 through SQL Server 2025** and optional MySQL/MariaDB mirror).
@@ -39,7 +39,7 @@ Additional guides:
 | **Maintenance Status Screen** | `/maintenance` (admins can preview anytime at `/maintenance?preview=1`) |
 | **Readiness / Health JSON** | `/api/health` (returns HTTP `200`, `status`, `maintenance`, `version`, `build`) |
 | **Runtime Secrets (Never in Git)** | `.env.local` |
-| **Runtime App Data (Never in Git)** | `data\` (users, 2FA, devices, settings, price history, customer locations, delivery routes, activity log, branding) |
+| **Runtime App Data (Never in Git)** | `data\` (users, 2FA, devices, settings, price history, collections/cheques, day closes, quotes, supplier contacts/POs, customer locations, delivery routes & dispatches, AI chats, push log, activity log, branding) |
 
 **Tech Stack:** Next.js 16 (App Router + Turbopack) · React 19 · TypeScript 5 · Tailwind CSS 4 · `mssql` (`tedious` for SQL login + `msnodesqlv8` for Windows Auth) · `mysql2` (optional copy) · `jose` JWT sessions · `bcryptjs` · Recharts · GSAP · Lucide icons.
 
@@ -196,20 +196,25 @@ Use **Maintenance Mode** during BUSY restores, stock counts, or upgrades to paus
 
 | Module | Route | Highlights |
 | --- | --- | --- |
-| **Dashboard** | `/dashboard` | Net sales, returns, purchases, receipts, daily charts, channel mix, payment split, stock health, **Stock Hazard Zone** (negative-stock sales), **Notification Center Bell & Modal**, top movers & customers, BusyPos AI daily briefing |
-| **Routes & Maps** | `/routes` | JSON-stored **Customer GPS Locations** CRUD (`data/customer-locations.json`), **Delivery Routes** CRUD (`data/delivery-routes.json`), Google Maps share/short-link parser & device GPS capture, Nearest-Neighbor + 2-opt route optimizer, embedded Google Maps preview, driver WhatsApp link & **Our Shop → Customers → Our Shop** turn-by-turn navigation |
-| **Strategic Analysis** | `/analysis` | 5-pillar Executive Health Scorecard (`0–100`), Quantified What-If Financial Levers, filterable **Strategic Manager Playbook**, **Apriori Market Basket Analysis** (`L2`/`L3` product bundles, Support/Confidence/Lift/Conviction & counter cross-sell recommender), Profit Bridge waterfall, Working Capital & GMROI/DIO/Cash Cycle, Dealer vs. Counter channel economics, Mon–Sun Trading Rhythm, Sales Returns, ABC products, Supplier GMROI & roles, Customer RFM & churn rescue, Receivables aging, Stock cover, YoY seasons |
+| **Dashboard** | `/dashboard` | Net sales, returns, purchases, receipts, daily charts, channel mix, payment split, stock health, **Stock Hazard Zone** (negative-stock sales), **Notification Center Bell & Modal**, quick links to **Close day** & **Auto-reorder**, BusyPos AI daily briefing |
+| **Collections & Cheques** | `/collections` | `Tran3` credit aging workbench (`0–30` / `31–60` / `61–90` / `90+d`), unadjusted credits, follow-up & promise-to-pay CRM, 1-click **English & Sinhala WhatsApp reminders**, and **`CHQ IN HAND` Cheque/PDC Register** with automatic bank, cheque no. & maturity date parsing |
+| **Daily Close & Z-Report** | `/close-day` | Per-counter Z-Report (`RETAIL 1–3`, `WHOLE SALE`, `VAN`), cashbook waterfall, interactive **LKR note denomination counter**, live over/short variance, 30-day archive, A4 print & WhatsApp closing summary |
+| **Quotations & Cart** | `/quotes` | Multi-item pro-forma quote builder (`QT-YYYY-####`) with **bilingual English + Sinhala (`NameSL`) search**, automatic customer last BUSY discount lookup, main/loose unit switching, A4 print & EN/SI WhatsApp quote export |
+| **Suppliers & Auto-Reorder** | `/suppliers`, `/suppliers/reorder` | Sundry Creditors (`Group 117`) hub, `Tran3` payables aging & due calendar, local **Supplier Rep Contacts**, and 30d/90d velocity **Auto-Reorder PO Engine** (`PO-YYYY-####`, A4 print & WhatsApp PO) |
+| **Routes, Maps & Dispatch** | `/routes` | **Customer GPS Locations** & **Delivery Routes** CRUD, Google Maps optimizer & shop round-trip navigation, plus **Live Delivery Dispatch**, **Warehouse Van Load Pick-List**, stop-by-stop POD/collection check-in & BUSY receipt reconciliation |
+| **Strategic Analysis** | `/analysis` | 5-pillar Executive Health Scorecard (`0–100`), Quantified What-If Financial Levers, **Strategic Manager Playbook**, **Apriori Market Basket Analysis** (`L2`/`L3` bundles & counter recommender), **Yala / Maha Agricultural Seasonal Planner** (cross-FY YoY, 45-day stock-up radar & lost-season dealer rescue), Working Capital/GMROI, RFM & aging |
+| **Ask BusyPos AI Copilot** | `Alt+A` (Admin) | Multi-turn conversational executive copilot in **English, සිංහල, or தமிழ்** grounded in 8 strictly read-only BUSY business tools with customer-name anonymization & per-user chat history |
 | **Price & Cost Monitor** | `/price-monitor` | Automatic `Master1` price/cost edit tracking + live BUSY `Tran2` GRN purchase cost drift, interactive Recharts history charts, watchlist, margin impact & CSV export (cost data strictly admin-only) |
-| **Customers** | `/customers` | Search by name/phone/town, balances owed, ageing, **Delivery GPS Location** pin/map card & shop-to-customer Google Maps link, per-item last invoice price/discount history, print & CSV |
-| **Price List & Quick Lookup** | `/price-list` (`Alt+P`) | Retail/wholesale/loose prices, supplier filters, hold-to-reveal cost code (`0–9` cipher), customer-specific discount lookup from any page |
-| **Sales & Payments** | `/sales`, `/payments` | Full invoice list & voucher detail, tender mix (Cash/Card/Cheque/Credit), receipts & cashflow ledger |
+| **Customers** | `/customers` | Search by name/phone/town, balances owed, ageing, 1-click **WhatsApp reminders**, **Delivery GPS Location** pin/map card, per-item last invoice price/discount history, print & CSV |
+| **Price List & Quick Lookup** | `/price-list` (`Alt+P`) | Retail/wholesale/loose prices with **English + Sinhala (`NameSL`) display toggle**, inline **Deactivated / Blocked** badges, **Offline Price List PWA Snapshot** (cost-free IndexedDB cache), hold-to-reveal cost code (`0–9` cipher) & customer discount lookup |
+| **Sales & Payments** | `/sales`, `/payments` | Full invoice list & voucher detail with 1-click **EN/SI WhatsApp invoice summary**, tender mix (Cash/Card/Cheque/Credit), receipts & cashflow ledger |
 | **Purchases & Returns** | `/vouchers` | GRN purchases, sales returns, purchase returns, stock journals |
-| **Items & Stock** | `/items` | Bag & kilo unit conversions, current stock & value, item movement ledger with running balance, price history chart & top buyers |
+| **Items & Stock** | `/items` | Bilingual English + **Sinhala (`NameSL`)** search & display, inline **Deactivated / Blocked / Below-cost** badges, bag/kilo conversions, movement ledger, price history & top buyers |
 | **Accounts & Ledgers** | `/accounts` | Customer/supplier/ledger balances, passbook statements & pending bills |
 | **Customer Discounts** | `/reports/customer-discounts` | Matrix of customer × product discounts with configurable per-customer red-flag limits and A4 print studio |
-| **Financial Years** | `/years` | Switch cleanly between previous BUSY financial-year databases (read-only) |
+| **Financial Years** | `/years` | Switch cleanly between previous BUSY financial-year databases (read-only) and power cross-FY Yala/Maha comparisons |
 | **Mobile App Shell** | `< 1024px` | Floating frosted-glass bottom dock with **Dashboard first** (`Dashboard · Customers · Prices · Sales · More`), 2-column tactile app launcher sheet, mobile FY switcher & live data freshness |
-| **Administration** | `/admin/*` | Users & RBAC permissions, Device approval fleet & nicknames, Activity audit log, Database connection / MySQL copy / Backup restore, Settings Studio |
+| **Administration** | `/admin/*` | **POS Audit Watchdog** (`/admin/audit`), **BUSY Data Health Center** (`/admin/data-health`), Users & RBAC, Device approval fleet, Activity log, Database/MySQL/Backup restore, Settings Studio (**Telegram/Webhook Owner Push & 8:00 PM Daily Digest**, Offline Price PWA policy) |
 
 ---
 

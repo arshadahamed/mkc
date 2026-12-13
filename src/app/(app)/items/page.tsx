@@ -11,7 +11,7 @@ import { numFilter, oneOf, readSort } from "@/lib/sort";
 import { RangeFields, SortHeader, SortSelect } from "@/components/sort";
 import { SearchSelect } from "@/components/search-select";
 import { ProductSalesSummary } from "@/components/product-sales";
-import { ButtonLink, DesktopTable, Empty, Field, FilterBar, Meta, MobileList, MobileRow, NoCell, NoHead, PageHeader, Pagination, Panel } from "@/components/ui";
+import { ButtonLink, DesktopTable, Empty, Field, FilterBar, Meta, MobileList, MobileRow, NoCell, NoHead, PageHeader, Pagination, Panel, Tag } from "@/components/ui";
 import { date, int, money, qty } from "@/lib/format";
 import { hrefWith } from "@/lib/url";
 
@@ -56,8 +56,8 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
         resetHref="/items"
         activeCount={[stock !== "all", sold !== "any", units !== "any", supplier, minPrice !== null || maxPrice !== null, !sort.isDefault].filter(Boolean).length}
         primary={
-          <Field label="Name or item code">
-            <input name="q" type="search" defaultValue={q} placeholder="e.g. UREA or 114" className="field-input md:w-full" />
+          <Field label="Name (English / Sinhala) or code">
+            <input name="q" type="search" defaultValue={q} placeholder="e.g. UREA, වොවෝ or 114" className="field-input md:w-full" />
           </Field>
         }
       >
@@ -135,7 +135,16 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
                 key={r.code}
                 href={`/items/${r.code}`}
                 title={r.name}
-                subtitle={[r.alias && `Code ${r.alias}`, r.supplier].filter(Boolean).join(", ") || undefined}
+                badge={
+                  r.deactivated ? (
+                    <Tag tone="red">Deactivated</Tag>
+                  ) : r.blocked ? (
+                    <Tag tone="red">Blocked</Tag>
+                  ) : r.purchasePrice > 0 && ((r.wholesalePrice > 0 && r.wholesalePrice < r.purchasePrice - 0.005) || (r.salePrice > 0 && r.salePrice < r.purchasePrice - 0.005)) ? (
+                    <Tag tone="amber">Below cost</Tag>
+                  ) : undefined
+                }
+                subtitle={[r.nameSl && r.nameSl !== r.name ? r.nameSl : null, r.alias && `Code ${r.alias}`, r.supplier].filter(Boolean).join(" · ") || undefined}
                 value={<span className={r.stock < -0.0005 ? "text-danger" : undefined}>{qty(r.stock)}</span>}
                 valueNote={
                   hasAltUnit(r) ? `${r.unit} = ${qty(inAltUnits(r.stock, r.conv))} ${r.altUnit}` : `${r.unit ?? "units"} in stock`
@@ -178,9 +187,17 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
                     <NoCell n={pg.offset + idx + 1} />
                     <td className="text-ink-3">{r.alias}</td>
                     <td>
-                      <Link href={`/items/${r.code}`} className="font-medium">
-                        {r.name}
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link href={`/items/${r.code}`} className="font-medium">
+                          {r.name}
+                        </Link>
+                        {r.deactivated && <Tag tone="red">Deactivated in BUSY</Tag>}
+                        {!r.deactivated && r.blocked && <Tag tone="red">Blocked in BUSY</Tag>}
+                        {!r.deactivated && !r.blocked && r.purchasePrice > 0 && ((r.wholesalePrice > 0 && r.wholesalePrice < r.purchasePrice - 0.005) || (r.salePrice > 0 && r.salePrice < r.purchasePrice - 0.005)) && (
+                          <Tag tone="amber">Below cost</Tag>
+                        )}
+                      </div>
+                      {r.nameSl && r.nameSl !== r.name && <div className="text-xs text-ink-2">{r.nameSl}</div>}
                       {r.supplier && <div className="text-xs text-ink-3">{r.supplier}</div>}
                     </td>
                     <td className="whitespace-nowrap text-ink-3">

@@ -10,6 +10,7 @@ import { LiveSalesNotifier } from "@/components/live-sales-notifier";
 import { NegativeStockNotifier } from "@/components/negative-stock-notifier";
 import { NotificationCenterModal } from "@/components/notification-center";
 import { QuickLookupModal } from "@/components/quick-lookup-modal";
+import { AiCopilotDrawer } from "@/components/ai-copilot-drawer";
 import { PrintStamp } from "@/components/print-stamp";
 import { SiteFooter } from "@/components/site-footer";
 import { PrintRestrictionGuard, ScreenWatermark } from "@/components/security-watermark";
@@ -33,15 +34,19 @@ type Entry = NavItem & { module: ModuleKey | ModuleKey[] };
 
 const LOOKUP: Entry[] = [
   { href: "/customers", label: "Customers", icon: "customers", module: "customers" },
+  { href: "/collections", label: "Collections & cheques", short: "Collect", icon: "collections", module: "customers" },
   { href: "/routes", label: "Routes & maps", short: "Routes", icon: "routes", module: "customers" },
   { href: "/price-list", label: "Price list", short: "Prices", icon: "pricelist", module: "pricelist" },
+  { href: "/quotes", label: "Quotations & cart", short: "Quotes", icon: "quotes", module: ["pricelist", "customers", "sales"] },
   { href: "/price-monitor", label: "Price monitor", short: "Monitor", icon: "trend", module: ["pricelist", "items"] },
 ];
 
 const RECORDS: Entry[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard", module: "dashboard" },
   { href: "/sales", label: "Sales invoices", short: "Sales", icon: "sales", module: "sales" },
+  { href: "/close-day", label: "Daily close & Z-report", short: "Z-Report", icon: "closeday", module: "sales" },
   { href: "/payments", label: "Payments & receipts", short: "Cashflow", icon: "wallet", module: "vouchers" },
+  { href: "/suppliers", label: "Suppliers & reorder", short: "Suppliers", icon: "suppliers", module: ["vouchers", "items", "accounts"] },
   { href: "/vouchers", label: "Purchases & returns", short: "Purchases", icon: "vouchers", module: "vouchers" },
   { href: "/items", label: "Items & stock", short: "Stock", icon: "items", module: "items" },
   { href: "/accounts", label: "Accounts & ledgers", short: "Ledgers", icon: "accounts", module: "accounts" },
@@ -94,6 +99,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       items: [
         { href: "/admin/users", label: "Users & access", icon: "users" },
         { href: "/admin/devices", label: "Devices", icon: "devices", badge: waiting || undefined },
+        { href: "/admin/audit", label: "POS audit watchdog", icon: "audit" },
+        { href: "/admin/data-health", label: "BUSY data health", icon: "health" },
         { href: "/admin/activity", label: "Activity log", icon: "activity" },
         { href: "/admin/system", label: "Database & data", icon: "system" },
         { href: "/admin/settings", label: "Settings", icon: "settings" },
@@ -173,6 +180,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           dataTo={dataTo}
           privacy={isPrivate}
           canQuickLookup={canQuickLookup}
+          canAskAi={isAdminHere}
           notificationCount={initialNotificationCount}
         />
         <HeaderSearch
@@ -181,6 +189,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           privacy={isPrivate}
           years={yearSwitch}
           canQuickLookup={canQuickLookup}
+          canAskAi={isAdminHere}
           notificationCount={initialNotificationCount}
         />
         <main className="mx-auto w-full max-w-[1500px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
@@ -302,6 +311,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       />
       <NotificationCenterModal initialPrivacyHidden={isPrivate} userKey={user.id} />
       {canQuickLookup && <QuickLookupModal />}
+      {isAdminHere && <AiCopilotDrawer />}
       {showWatermark && <ScreenWatermark username={user.username} company={brand.company} date={today} />}
     </div>
   );

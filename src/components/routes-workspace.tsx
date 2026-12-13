@@ -33,6 +33,8 @@ import {
 } from "lucide-react";
 import type { RoutingCustomerOption } from "@/lib/queries/customers";
 import type { CustomerLocation, DeliveryRoute, RouteStatus, ShopLocationConfig } from "@/lib/routes-store";
+import type { RouteDispatchRecord } from "@/lib/dispatch-store";
+import { RouteDispatchPanel } from "@/components/route-dispatch-panel";
 import {
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsPinEmbedUrl,
@@ -48,7 +50,7 @@ import {
 import { LocationEditorModal, type CustomerLocationSeed } from "@/components/location-editor-modal";
 import { int } from "@/lib/format";
 
-type WorkspaceTab = "planner" | "locations" | "shop";
+type WorkspaceTab = "planner" | "dispatch" | "locations" | "shop";
 
 interface DraftStop {
   partyCode: number;
@@ -61,6 +63,9 @@ export function RoutesWorkspace({
   initialShop,
   initialLocations,
   initialRoutes,
+  initialDispatches,
+  companyName,
+  todayIso,
   customers,
   isAdmin,
   preAddPartyCode,
@@ -68,6 +73,9 @@ export function RoutesWorkspace({
   initialShop: ShopLocationConfig;
   initialLocations: CustomerLocation[];
   initialRoutes: DeliveryRoute[];
+  initialDispatches: RouteDispatchRecord[];
+  companyName: string;
+  todayIso: string;
   customers: RoutingCustomerOption[];
   isAdmin: boolean;
   preAddPartyCode?: number | null;
@@ -457,6 +465,7 @@ export function RoutesWorkspace({
             {(
               [
                 ["planner", "Route Planner & Map", Route, routes.length],
+                ["dispatch", "Dispatch & Van Load", Truck, initialDispatches.length],
                 ["locations", "Customer Locations", MapPinned, locations.length],
                 ["shop", "Shop Start / End Pin", Building2, null],
               ] as const
@@ -1479,6 +1488,17 @@ export function RoutesWorkspace({
             </div>
           </div>
         </section>
+      )}
+
+      {/* ==================== TAB 1.5: LIVE DELIVERY DISPATCH & VAN LOAD ==================== */}
+      {tab === "dispatch" && (
+        <RouteDispatchPanel
+          companyName={companyName}
+          todayIso={todayIso}
+          routes={routes}
+          customers={customers}
+          initialDispatches={initialDispatches}
+        />
       )}
 
       {/* Location Editor Modal (Customer or Shop) */}

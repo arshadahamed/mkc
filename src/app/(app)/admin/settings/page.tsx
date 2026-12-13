@@ -117,6 +117,8 @@ import { AdminSurfaceMotion } from "@/components/admin/admin-surface-motion";
 import { SettingsTabNav } from "@/components/admin/settings-tab-nav";
 import { CostCodeSettingsCard } from "@/components/admin/cost-code-settings";
 import { ShopLocationSettingsCard } from "@/components/admin/shop-location-settings";
+import { PushChannelsSettingsCard } from "@/components/admin/push-channels-settings";
+import { readPushLog, toPublicPushSettings } from "@/lib/push-channels";
 import { DEFAULT_SHOP_LOCATION, getLocationsData } from "@/lib/routes-store";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -2659,7 +2661,16 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           )}
           {tab === "pricing" && <PricingTab s={s} />}
           {tab === "targets" && <TargetsTab s={s} />}
-          {tab === "alerts" && <AlertsTab s={s} />}
+          {tab === "alerts" && (
+            <div className="flex flex-col gap-5">
+              <PushChannelsSettingsCard
+                initialPush={toPublicPushSettings(s.pushChannels)}
+                initialOfflinePolicy={s.security.offlinePriceList}
+                initialLog={await readPushLog().catch(() => [])}
+              />
+              <AlertsTab s={s} />
+            </div>
+          )}
           {tab === "notices" && <NoticesTab s={s} />}
           {tab === "ai" && <AiTab s={s} />}
           {tab === "performance" && <PerformanceTab s={s} />}

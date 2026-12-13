@@ -34,6 +34,96 @@ export interface ChatResult {
   usage: { prompt: number; completion: number };
 }
 
+export interface ToolDefinition {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+export interface ToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+export type ToolChatMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+export interface ToolChatResult {
+  content: string;
+  toolCalls: ToolCall[];
+  model: string;
+  usage: { prompt: number; completion: number };
+}
+
+export async function chatWithTools(
+  messages: ToolChatMessage[],
+  opts: {
+    model?: string;
+    tools?: ToolDefinition[];
+    maxTokens?: number;
+    temperature?: number;
+    timeoutMs?: number;
+  } = {},
+): Promise<ToolChatResult> {
+  const k = await apiKey();
+  if (!k) throw new AiError("No DeepSeek API key is set. An administrator can add one in Settings > AI insights.", "not_configured");
+  // DeepSeek tool calling works reliably on deepseek-chat.
+  const model = opts.model && opts.model !== "deepseek-reasoner" ? opts.model : "deepseek-chat";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 60_000);
+  let res: Response;
+  try {
+    res = await fetch(ENDPOINT, {
+      method: "POST",
+      signal: controller.signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${k.key}` },
+      body: JSON.stringify({
+        model,
+        messages,
+        max_tokens: opts.maxTokens ?? 1400,
+        temperature: opts.temperature ?? 0.3,
+        ...(opts.tools && opts.tools.length > 0 ? { tools: opts.tools, tool_choice: "auto" } : {}),
+        stream: false,
+      }),
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") throw new AiError("DeepSeek took too long to answer. Try again in a moment.", "timeout");
+    throw new AiError("Couldn't reach DeepSeek. Check this computer's internet connection.", "server");
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    const status = res.status;
+    if (status === 401) throw new AiError("DeepSeek rejected the API key. Replace it in Settings > AI insights.", "auth");
+    if (status === 402) throw new AiError("The DeepSeek account has run out of balance. Top it up at platform.deepseek.com.", "balance");
+    if (status === 429) throw new AiError("DeepSeek is busy or the rate limit was reached. Try again shortly.", "rate");
+    throw new AiError(`DeepSeek returned an error (${status}). Try again later.`, "server");
+  }
+  const body = (await res.json()) as {
+    model?: string;
+    choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[];
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  const msg = body.choices?.[0]?.message;
+  const content = String(msg?.content ?? "");
+  const toolCalls = Array.isArray(msg?.tool_calls) ? msg!.tool_calls : [];
+  if (!content.trim() && toolCalls.length === 0) {
+    throw new AiError("DeepSeek sent an empty answer. Try again.", "bad_reply");
+  }
+  return {
+    content,
+    toolCalls,
+    model: body.model ?? model,
+    usage: { prompt: body.usage?.prompt_tokens ?? 0, completion: body.usage?.completion_tokens ?? 0 },
+  };
+}
+
 export async function chat(
   messages: { role: "system" | "user"; content: string }[],
   opts: { model: string; json?: boolean; maxTokens?: number; temperature?: number; timeoutMs?: number },

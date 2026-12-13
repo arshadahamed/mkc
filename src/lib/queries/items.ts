@@ -13,6 +13,7 @@ mv AS (SELECT MasterCode1 AS code, SUM(Value1) AS q,
 export interface ItemRow {
   code: number;
   name: string;
+  nameSl: string | null;
   alias: string;
   unit: string | null;
   altUnit: string | null;
@@ -30,6 +31,8 @@ export interface ItemRow {
   stockValue: number;
   lastSale: Date | null;
   lastPurchase: Date | null;
+  deactivated: boolean;
+  blocked: boolean;
   total: number;
 }
 
@@ -86,6 +89,8 @@ export async function listItems(opts: {
   maxPrice?: number | null;
   /** Only items that have a list or counter price set in BUSY. */
   pricedOnly?: boolean;
+  /** Exclude items marked DeactiveMaster or BlockedMaster in BUSY. */
+  hideDeactivated?: boolean;
   offset: number;
   pageSize: number;
 }) {
@@ -93,12 +98,14 @@ export async function listItems(opts: {
 DECLARE @ref datetime = (SELECT MAX(Date) FROM Tran1 WHERE VchType <> 61);
 WITH ${STOCK_CTE},
 x AS (
-  SELECT i.Code AS code, i.Name AS name, i.Alias AS alias, u.Name AS unit, au.Name AS altUnit, i.D1 AS conv,
+  SELECT i.Code AS code, i.Name AS name, NULLIF(LTRIM(RTRIM(ISNULL(i.NameSL, ''))), '') AS nameSl, i.Alias AS alias, u.Name AS unit, au.Name AS altUnit, i.D1 AS conv,
          i.D2 AS salePrice, i.D3 AS wholesalePrice, i.D4 AS purchasePrice, i.D21 AS loosePrice,
          sup.Name AS supplier, sup.Code AS supplierCode,
          ISNULL(op.q, 0) + ISNULL(mv.q, 0) AS stock,
          CASE WHEN ISNULL(op.q, 0) + ISNULL(mv.q, 0) > 0 THEN (ISNULL(op.q, 0) + ISNULL(mv.q, 0)) * i.D4 ELSE 0 END AS stockValue,
-         mv.lastSale, mv.lastPurchase
+         mv.lastSale, mv.lastPurchase,
+         CAST(ISNULL(i.DeactiveMaster, 0) AS bit) AS deactivated,
+         CAST(ISNULL(i.BlockedMaster, 0) AS bit) AS blocked
   FROM Master1 i
   LEFT JOIN Master1 u ON u.Code = i.CM1
   LEFT JOIN Master1 au ON au.Code = i.CM2 AND i.CM2 <> i.CM1
@@ -106,9 +113,10 @@ x AS (
   LEFT JOIN op ON op.code = i.Code
   LEFT JOIN mv ON mv.code = i.Code
   WHERE i.MasterType = 6
-    AND (@q = '' OR i.Name LIKE '%' + @q + '%' OR i.Alias = @qExact)
+    AND (@q = '' OR i.Name LIKE '%' + @q + '%' OR ISNULL(i.NameSL, '') LIKE '%' + @q + '%' OR i.Alias = @qExact)
     AND (@supplier = 0 OR i.CM9 = @supplier)
     AND (@pricedOnly = 0 OR i.D2 <> 0 OR i.D3 <> 0)
+    AND (@hideDeactivated = 0 OR (ISNULL(i.DeactiveMaster, 0) = 0 AND ISNULL(i.BlockedMaster, 0) = 0))
     AND (@minPrice IS NULL OR i.D2 >= @minPrice)
     AND (@maxPrice IS NULL OR i.D2 <= @maxPrice)
     AND ${UNIT_FILTERS[opts.units ?? "any"]}
@@ -118,8 +126,8 @@ p AS (
          ROW_NUMBER() OVER (ORDER BY ${opts.orderBy}) AS _rn
   FROM x WHERE ${STOCK_FILTERS[opts.stock]} AND ${SOLD_FILTERS[opts.sold ?? "any"]}
 )
-SELECT code, name, alias, unit, altUnit, conv, salePrice, wholesalePrice, purchasePrice, loosePrice,
-       supplier, supplierCode, stock, stockValue, lastSale, lastPurchase, total
+SELECT code, name, nameSl, alias, unit, altUnit, conv, salePrice, wholesalePrice, purchasePrice, loosePrice,
+       supplier, supplierCode, stock, stockValue, lastSale, lastPurchase, deactivated, blocked, total
 FROM p
 WHERE _rn > @offset AND _rn <= @offset + @pageSize
 ORDER BY _rn;`;
@@ -128,12 +136,16 @@ ORDER BY _rn;`;
     qExact: opts.q,
     supplier: opts.supplier,
     pricedOnly: opts.pricedOnly ? 1 : 0,
+    hideDeactivated: opts.hideDeactivated ? 1 : 0,
     minPrice: opts.minPrice ?? null,
     maxPrice: opts.maxPrice ?? null,
     offset: opts.offset,
     pageSize: opts.pageSize,
   });
-  return { rows, total: rows[0]?.total ?? 0 };
+  return {
+    rows: rows.map((r) => ({ ...r, deactivated: Boolean(r.deactivated), blocked: Boolean(r.blocked) })),
+    total: rows[0]?.total ?? 0,
+  };
 }
 
 export async function listItemSuppliers() {
@@ -148,6 +160,7 @@ export interface ItemDetail {
   item: {
     code: number;
     name: string;
+    nameSl: string | null;
     alias: string;
     printName: string;
     group: string | null;
@@ -170,6 +183,8 @@ export interface ItemDetail {
     openingQty: number;
     openingValue: number;
     stockNow: number;
+    deactivated: boolean;
+    blocked: boolean;
   };
   openingAtFrom: number;
   movements: {
@@ -218,7 +233,7 @@ export async function getItem(code: number, from: string, to: string): Promise<I
     `
 DECLARE @f datetime = CAST(@from AS datetime), @t datetime = CAST(@to AS datetime);
 
-SELECT i.Code AS code, i.Name AS name, i.Alias AS alias, i.PrintName AS printName, g.Name AS [group],
+SELECT i.Code AS code, i.Name AS name, NULLIF(LTRIM(RTRIM(ISNULL(i.NameSL, ''))), '') AS nameSl, i.Alias AS alias, i.PrintName AS printName, g.Name AS [group],
        u.Name AS unit, au.Name AS altUnit, i.D1 AS conv, i.D2 AS salePrice, i.D3 AS wholesalePrice, i.D4 AS purchasePrice,
        i.D21 AS loosePrice, (SELECT TOP 1 NULLIF(ms.D1, 0) FROM MasterSupport ms WHERE ms.MasterCode = i.Code AND ms.MasterType = 6 AND ms.I1 = 101) AS mrp,
        sup.Name AS supplier, sup.Code AS supplierCode, NULLIF(i.HSNCode, '') AS hsn,
@@ -226,7 +241,9 @@ SELECT i.Code AS code, i.Name AS name, i.Alias AS alias, i.PrintName AS printNam
        ISNULL((SELECT SUM(D1) FROM Tran4 WHERE MasterCode1 = i.Code), 0) AS openingQty,
        ISNULL((SELECT SUM(D3) FROM Tran4 WHERE MasterCode1 = i.Code), 0) AS openingValue,
        ISNULL((SELECT SUM(D1) FROM Tran4 WHERE MasterCode1 = i.Code), 0)
-         + ISNULL((SELECT SUM(Value1) FROM Tran2 WHERE RecType = 2 AND MasterCode1 = i.Code), 0) AS stockNow
+         + ISNULL((SELECT SUM(Value1) FROM Tran2 WHERE RecType = 2 AND MasterCode1 = i.Code), 0) AS stockNow,
+       CAST(ISNULL(i.DeactiveMaster, 0) AS bit) AS deactivated,
+       CAST(ISNULL(i.BlockedMaster, 0) AS bit) AS blocked
 FROM Master1 i
 LEFT JOIN Master1 g ON g.Code = i.ParentGrp
 LEFT JOIN Master1 u ON u.Code = i.CM1

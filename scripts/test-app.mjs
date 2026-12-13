@@ -899,6 +899,400 @@ try {
     assert.equal(await rStore.getCustomerLocation(501), null);
   });
 
+  await runTest("WhatsApp Sri Lanka phone normalizer, EN/SI reminders & BUSY cheque parser work accurately", async () => {
+    const wa = loadTs("lib/whatsapp.ts");
+    assert.equal(wa.normalizeSriLankaPhone("077 123 4567"), "94771234567");
+    assert.equal(wa.normalizeSriLankaPhone("+94 37-222-3344"), "94372223344");
+    assert.equal(wa.normalizeSriLankaPhone("771234567"), "94771234567");
+    assert.equal(wa.normalizeSriLankaPhone("123"), null);
+
+    const url = wa.buildWhatsAppUrl("0771234567", "Hello MKC");
+    assert.ok(url.startsWith("https://wa.me/94771234567?text="));
+
+    const msgEn = wa.buildPaymentReminderMessage({
+      companyName: "M.K.C. Trade Center",
+      customerName: "Lalith Agro",
+      totalOwed: 150000,
+      lang: "en",
+      bills: [{ refNo: "W-1509", dateIso: "2026-10-01", pending: 150000, daysOld: 65 }],
+    });
+    assert.ok(msgEn.includes("Lalith Agro") && msgEn.includes("W-1509"));
+
+    const msgSi = wa.buildPaymentReminderMessage({
+      companyName: "M.K.C. Trade Center",
+      customerName: "Lalith Agro",
+      totalOwed: 150000,
+      lang: "si",
+    });
+    assert.ok(msgSi.includes("ආයුබෝවන්"));
+
+    const p1 = wa.parseChequeNarration("COM-047999-05122026");
+    assert.equal(p1.bank, "Commercial Bank");
+    assert.equal(p1.chequeNo, "047999");
+    assert.equal(p1.maturityDate, "2026-12-05");
+
+    const p2 = wa.parseChequeNarration("047998-com b");
+    assert.equal(p2.bank, "Commercial Bank");
+    assert.equal(p2.chequeNo, "047998");
+
+    const p3 = wa.parseChequeNarration("Boc");
+    assert.equal(p3.bank, "Bank of Ceylon (BOC)");
+
+    const p4 = wa.parseChequeNarration("sampath 123456 20/12/2026");
+    assert.equal(p4.bank, "Sampath Bank");
+    assert.equal(p4.chequeNo, "123456");
+    assert.equal(p4.maturityDate, "2026-12-20");
+  });
+
+  await runTest("Collections CRM & Cheque Tracker JSON stores CRUD cleanly in isolated data dir", async () => {
+    const cStore = loadTs("lib/collections-store.ts");
+    const f = await cStore.addCollectionFollowUp(
+      {
+        partyCode: 701,
+        partyName: "Lalith Agro Center",
+        outcome: "promised",
+        note: "Promised cheque on Friday",
+        promisedAmount: 250000,
+        promisedDate: "2026-12-18",
+      },
+      "boss",
+    );
+    assert.equal(f.partyCode, 701);
+    assert.equal(f.promisedAmount, 250000);
+
+    await cStore.saveCustomerPhoneOverride(701, "077 555 8899");
+    const crm = await cStore.getCollectionsCrm();
+    assert.equal(crm.followUps.length, 1);
+    assert.equal(crm.phoneOverrides["701"], "077 555 8899");
+
+    const rec = await cStore.upsertChequeTrack(
+      {
+        entryKey: "9001:1",
+        vchCode: 9001,
+        status: "deposited",
+        bankOverride: "Commercial Bank",
+        chequeNoOverride: "047999",
+        maturityDateOverride: "2026-12-05",
+      },
+      "boss",
+    );
+    assert.equal(rec.status, "deposited");
+    assert.equal((await cStore.getChequeTracker()).records["9001:1"]?.chequeNoOverride, "047999");
+
+    assert.equal(await cStore.deleteCollectionFollowUp(f.id), true);
+    assert.equal((await cStore.getCollectionsCrm()).followUps.length, 0);
+  });
+
+  await runTest("Phase 1 SQL queries (Data Health, BUSY Audit, Collections & Cheques) pass read-only guard and MySQL translation", async () => {
+    const dh = loadTs("lib/queries/data-health.ts");
+    const audit = loadTs("lib/queries/busy-audit.ts");
+    const col = loadTs("lib/queries/collections.ts");
+
+    for (const sqlBatch of [
+      dh.SQL_DATA_HEALTH_ITEMS,
+      dh.SQL_DATA_HEALTH_CREDITS,
+      audit.SQL_BUSY_AUDIT_CHECKLIST,
+      audit.SQL_BUSY_AUDIT_DELETIONS,
+      col.SQL_COLLECTIONS_QUEUE,
+      col.SQL_CHEQUE_REGISTER,
+    ]) {
+      assertReadOnly(sqlBatch);
+      const translated = toMySql(sqlBatch, {});
+      assert.ok(translated.sql.length > 40);
+    }
+
+    const parsedId = audit.parseDeletedIdentity("WHOLE SALE\u00ffW-0254\u00ff17-05-2026");
+    assert.equal(parsedId.series, "WHOLE SALE");
+    assert.equal(parsedId.vchNo, "W-0254");
+    assert.equal(parsedId.vchDateLabel, "17-05-2026");
+  });
+
+  // ---- 6e. Phase 2: Day Close Z-Report, Bilingual Quotes, Suppliers/POs & Route Dispatch ----
+  await runTest("Phase 2 WhatsApp builders format Z-Report, bilingual EN/SI Quote, and Supplier PO cleanly", () => {
+    const wa = loadTs("lib/whatsapp.ts");
+    const zMsg = wa.buildDayCloseSummaryMessage({
+      companyName: "M.K.C. Trade Center",
+      dateLabel: "13 Dec 2026",
+      netSales: 485000,
+      billsCount: 92,
+      returnsTotal: 5000,
+      cashAtTill: 210000,
+      cardTotal: 45000,
+      chequeTotal: 80000,
+      creditSales: 150000,
+      customerReceiptsCash: 60000,
+      cashPaidOut: 15000,
+      expectedDrawerCash: 255000,
+      countedCash: 254500,
+      variance: -500,
+      counters: [{ name: "09RETAIL 1", bills: 70, sales: 210000 }],
+    });
+    assert.ok(zMsg.includes("Daily Z-Report") && zMsg.includes("Short") && zMsg.includes("09RETAIL 1"));
+
+    const qEn = wa.buildQuoteWhatsAppMessage({
+      companyName: "M.K.C. Trade Center",
+      quoteNo: "QT-2026-0001",
+      customerName: "Lalith Agro",
+      items: [{ name: "VOVO LANKEM - 1KG", nameSl: "වොවෝ කිලෝ - 1", qtyLabel: "5 PKT", rate: 1200, discPct: 5, amount: 5700 }],
+      subtotal: 6000,
+      discountTotal: 300,
+      grandTotal: 5700,
+      lang: "en",
+    });
+    assert.ok(qEn.includes("QT-2026-0001") && qEn.includes("VOVO LANKEM"));
+
+    const qSi = wa.buildQuoteWhatsAppMessage({
+      companyName: "M.K.C. Trade Center",
+      quoteNo: "QT-2026-0001",
+      customerName: "Lalith Agro",
+      items: [{ name: "VOVO LANKEM - 1KG", nameSl: "වොවෝ කිලෝ - 1", qtyLabel: "5 PKT", rate: 1200, discPct: 5, amount: 5700 }],
+      subtotal: 6000,
+      discountTotal: 300,
+      grandTotal: 5700,
+      lang: "si",
+    });
+    assert.ok(qSi.includes("මිල ඇස්තමේන්තුව") && qSi.includes("වොවෝ කිලෝ - 1"));
+
+    const poMsg = wa.buildSupplierPoWhatsAppMessage({
+      companyName: "M.K.C. Trade Center",
+      poNo: "PO-2026-0001",
+      supplierName: "Lankem Ceylon",
+      items: [{ name: "VOVO LANKEM - 1KG", alias: "3059", qty: 20, unit: "PKT", estCost: 20000 }],
+      totalEst: 20000,
+      note: "Urgent delivery",
+    });
+    assert.ok(poMsg.includes("PO-2026-0001") && poMsg.includes("Lankem Ceylon") && poMsg.includes("20 PKT"));
+  });
+
+  await runTest("Phase 2 JSON stores (Day Close, Quotes, Suppliers/POs, Route Dispatches) CRUD cleanly in isolated dir", async () => {
+    const dcStore = loadTs("lib/day-close-store.ts");
+    const qStore = loadTs("lib/quotes-store.ts");
+    const pStore = loadTs("lib/procurement-store.ts");
+    const dStore = loadTs("lib/dispatch-store.ts");
+
+    // 1. Day Close
+    assert.equal(dcStore.computeCountedCash({ "5000": 10, "1000": 5, "500": 2, "100": 3 }, 75), 56375);
+    const savedClose = await dcStore.saveDayClose(
+      {
+        date: "2026-12-13",
+        openingFloat: 10000,
+        expectedCash: 56000,
+        notes: { "5000": 11, "1000": 1 },
+        coinsAmount: 0,
+        netSalesSnapshot: 120000,
+        billsSnapshot: 24,
+        note: "Balanced",
+      },
+      "boss",
+    );
+    assert.equal(savedClose.countedCash, 56000);
+    assert.equal(savedClose.variance, 0);
+    assert.equal((await dcStore.listDayCloses()).length, 1);
+    assert.equal(await dcStore.deleteDayClose("2026-12-13"), true);
+
+    // 2. Quotations
+    const qt = await qStore.createQuote(
+      {
+        partyCode: 701,
+        customerName: "Lalith Agro",
+        customerPhone: "0771234567",
+        items: [
+          {
+            itemCode: 4225,
+            name: "VOVO LANKEM - 1KG",
+            nameSl: "වොවෝ කිලෝ - 1",
+            unit: "PKT",
+            isLoose: false,
+            qty: 5,
+            listPrice: 1200,
+            discPct: 10,
+            netRate: 1080,
+            amount: 5400,
+          },
+        ],
+      },
+      "boss",
+    );
+    assert.ok(qt.quoteNo.startsWith("QT-"));
+    assert.equal(qt.subtotal, 6000);
+    assert.equal(qt.discountTotal, 600);
+    assert.equal(qt.grandTotal, 5400);
+    const qtSent = await qStore.updateQuoteStatus(qt.id, "sent", "boss");
+    assert.equal(qtSent?.status, "sent");
+    assert.equal(await qStore.deleteQuote(qt.id), true);
+
+    // 3. Supplier Contacts & Purchase Orders
+    const contact = await pStore.upsertSupplierContact(
+      { supplierCode: 501, supplierName: "Lankem Ceylon", repName: "Nimal", phone: "0779998888", leadTimeDays: 4 },
+      "boss",
+    );
+    assert.equal(contact.repName, "Nimal");
+    assert.equal((await pStore.listSupplierContacts())[501]?.phone, "0779998888");
+    const po = await pStore.createPurchaseOrder(
+      {
+        supplierCode: 501,
+        supplierName: "Lankem Ceylon",
+        items: [{ itemCode: 4225, name: "VOVO LANKEM - 1KG", unit: "PKT", qty: 25, estUnitCost: 950, estTotal: 23750 }],
+      },
+      "boss",
+    );
+    assert.ok(po.poNo.startsWith("PO-"));
+    assert.equal(po.totalEst, 23750);
+    assert.equal((await pStore.updatePurchaseOrderStatus(po.id, "sent", "boss"))?.status, "sent");
+    assert.equal(await pStore.deletePurchaseOrder(po.id), true);
+
+    // 4. Route Dispatches & Stop POD Check-In
+    const disp = await dStore.createDispatch(
+      {
+        routeId: "rt-1",
+        routeName: "Galgamuwa North Run",
+        dispatchDate: "2026-12-13",
+        invoiceFrom: "2026-12-13",
+        invoiceTo: "2026-12-13",
+        driver: "Saman",
+        vehicleNo: "WP-LG-4421",
+        stops: [
+          {
+            partyCode: 701,
+            partyName: "Lalith Agro",
+            order: 1,
+            invoicesCount: 2,
+            invoiceTotal: 85000,
+            invoiceNos: ["W-1510", "W-1511"],
+            balanceOwed: 120000,
+          },
+        ],
+        loadItems: [{ itemCode: 4225, name: "VOVO LANKEM - 1KG", unit: "PKT", totalQty: 10, billCount: 2, totalAmount: 12000 }],
+        totalInvoiceValue: 85000,
+      },
+      "boss",
+    );
+    assert.ok(disp.dispatchNo.startsWith("DSP-"));
+    const checked = await dStore.updateDispatchStop(
+      disp.id,
+      701,
+      { status: "delivered", cashCollected: 30000, chequeCollected: 55000, chequeNote: "COM-049999", podNote: "Signed by owner" },
+      "boss",
+    );
+    assert.equal(checked?.totalCashCollected, 30000);
+    assert.equal(checked?.totalChequeCollected, 55000);
+    assert.equal(checked?.stops[0]?.status, "delivered");
+    assert.equal((await dStore.updateDispatchStatus(disp.id, "completed", "boss"))?.status, "completed");
+    assert.equal(await dStore.deleteDispatch(disp.id), true);
+  });
+
+  await runTest("Phase 2 SQL queries (Day Close, Suppliers, Reorder, Dispatch) pass read-only guard and MySQL translation", () => {
+    const dc = loadTs("lib/queries/day-close.ts");
+    const sup = loadTs("lib/queries/suppliers.ts");
+    const dsp = loadTs("lib/queries/dispatch.ts");
+
+    for (const [label, sqlBatch, params] of [
+      ["SQL_DAY_CLOSE", dc.SQL_DAY_CLOSE, { day: "2026-12-13" }],
+      ["SQL_SUPPLIERS_LIST", sup.SQL_SUPPLIERS_LIST, {}],
+      ["SQL_SUPPLIER_DETAIL", sup.SQL_SUPPLIER_DETAIL, { code: 501 }],
+      ["SQL_REORDER_PLAN", sup.SQL_REORDER_PLAN, {}],
+      ["SQL_DISPATCH_MANIFEST", dsp.SQL_DISPATCH_MANIFEST, { p0: 701, from: "2026-12-13", to: "2026-12-13" }],
+    ]) {
+      assertReadOnly(sqlBatch);
+      const translated = toMySql(sqlBatch, params);
+      assert.ok(translated.sql.length > 40, `${label} MySQL translation unexpectedly empty`);
+    }
+  });
+
+  // ---- 6f. Phase 3: Ask BusyPos AI, Yala/Maha Seasonal Planner, Push Channels & Offline Prices ----
+  await runTest("Phase 3 Ask BusyPos AI anonymizer & read-only tool registry work safely", () => {
+    const aiTools = loadTs("lib/ai/tools.ts");
+    assert.ok(Array.isArray(aiTools.AI_COPILOT_TOOLS) && aiTools.AI_COPILOT_TOOLS.length >= 8);
+
+    const masked = aiTools.createNameMasker(false);
+    const c1 = masked.mask("Lalith Agro Center");
+    const c2 = masked.mask("Galgamuwa Farm Shop");
+    assert.equal(c1, "CUST_01");
+    assert.equal(c2, "CUST_02");
+    assert.equal(masked.mask("Lalith Agro Center"), "CUST_01");
+    const restored = masked.restore("Top debtors are CUST_01 (Rs. 200,000) and CUST_02 (Rs. 150,000).");
+    assert.ok(restored.includes("Lalith Agro Center") && restored.includes("Galgamuwa Farm Shop"));
+
+    const plain = aiTools.createNameMasker(true);
+    assert.equal(plain.mask("Lalith Agro Center"), "Lalith Agro Center");
+  });
+
+  await runTest("Phase 3 Yala/Maha Seasonal Planner queries pass read-only guard, MySQL translation & season classifier", () => {
+    const seasonal = loadTs("lib/queries/seasonal.ts");
+    assert.equal(seasonal.agroSeasonOfMonth(5), "yala");
+    assert.equal(seasonal.agroSeasonOfMonth(11), "maha");
+    assert.equal(seasonal.agroSeasonOfMonth(1), "maha");
+    assert.equal(seasonal.agroSeasonOfMonth(3), "inter");
+    assert.equal(seasonal.agroSeasonOfMonth(9), "inter");
+
+    for (const [label, sqlBatch, params] of [
+      ["SQL_SEASONAL_OVERVIEW", seasonal.SQL_SEASONAL_OVERVIEW, {}],
+      ["SQL_SEASONAL_WINDOW", seasonal.SQL_SEASONAL_WINDOW, { winFrom: "2025-12-01", winTo: "2026-01-15" }],
+    ]) {
+      assertReadOnly(sqlBatch);
+      const translated = toMySql(sqlBatch, params);
+      assert.ok(translated.sql.length > 40, `${label} MySQL translation unexpectedly empty`);
+    }
+  });
+
+  await runTest("Phase 3 Push Channels encryption, SSRF webhook guard, ledger CRUD & Offline Price search work accurately", async () => {
+    const push = loadTs("lib/push-channels.ts");
+    const offline = loadTs("lib/offline-prices.ts");
+
+    // Encryption round-trip & redaction
+    const sealedTok = push.sealTelegramToken("123456:TEST-BOT-TOKEN");
+    assert.ok(!sealedTok.includes("TEST-BOT-TOKEN"));
+    assert.equal(push.openTelegramToken(sealedTok), "123456:TEST-BOT-TOKEN");
+
+    const sealedUrl = push.sealWebhookUrl("https://hooks.slack.com/services/T00/B00/XXX");
+    assert.ok(!sealedUrl.includes("hooks.slack.com"));
+    assert.equal(push.openWebhookUrl(sealedUrl), "https://hooks.slack.com/services/T00/B00/XXX");
+
+    const pub = push.toPublicPushSettings({
+      enabled: true,
+      telegramEnabled: true,
+      telegramBotTokenSealed: sealedTok,
+      telegramChatId: "998877",
+      webhookEnabled: true,
+      webhookUrlSealed: sealedUrl,
+      dailyDigestEnabled: true,
+      dailyDigestHour: 20,
+      alertNegativeStock: true,
+      alertDeletedVouchers: true,
+      alertChequeMaturity: true,
+    });
+    assert.equal(pub.hasTelegramToken, true);
+    assert.equal(pub.hasWebhookUrl, true);
+    assert.equal("telegramBotTokenSealed" in pub, false);
+
+    // SSRF guard
+    assert.equal(push.validateWebhookUrl("https://hooks.slack.com/services/T00/B00/XXX"), null);
+    assert.ok(push.validateWebhookUrl("http://127.0.0.1:8080/hook") !== null);
+    assert.ok(push.validateWebhookUrl("http://169.254.169.254/latest/meta-data") !== null);
+    assert.ok(push.validateWebhookUrl("file:///etc/passwd") !== null);
+
+    // Push deduplication log CRUD
+    await push.recordPushEvent({
+      key: "digest:2026-12-13",
+      kind: "digest",
+      channels: ["Telegram"],
+      ok: true,
+      summary: "Daily Owner Digest",
+      sentAt: new Date().toISOString(),
+    });
+    assert.equal(await push.wasPushSent("digest:2026-12-13"), true);
+    assert.equal(await push.wasPushSent("digest:2026-12-14"), false);
+
+    // Offline Price List bilingual search
+    const sampleItems = [
+      { code: 4225, alias: "3059", name: "VOVO LANKEM - 1KG", nameSl: "වොවෝ කිලෝ - 1", unit: "PKT", altUnit: null, conv: 0, salePrice: 1200, wholesalePrice: 1100, loosePrice: 0, supplier: "Lankem", stock: 12 },
+      { code: 1264, alias: "1264", name: "UREA BAUR - 50KG", nameSl: "යූරියා 50KG", unit: "BAG", altUnit: "KG", conv: 50, salePrice: 9500, wholesalePrice: 9200, loosePrice: 200, supplier: "Baur", stock: 40 },
+    ];
+    assert.equal(offline.filterOfflineSnapshot(sampleItems, "වොවෝ").length, 1);
+    assert.equal(offline.filterOfflineSnapshot(sampleItems, "3059")[0]?.code, 4225);
+    assert.equal(offline.filterOfflineSnapshot(sampleItems, "baur urea")[0]?.code, 1264);
+  });
+
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----
   const liveIdx = process.argv.indexOf("--live");
   if (liveIdx >= 0) {
@@ -995,6 +1389,57 @@ try {
       assert.equal(res.status, 307);
       const loc = res.headers.get("location") || "";
       assert.ok(loc.endsWith("/login?next=%2Froutes"), `Unexpected Location: ${loc}`);
+    });
+
+    await runTest(`LIVE GET ${baseUrl}/collections, /admin/audit, /admin/data-health, /close-day, /quotes, /suppliers, /suppliers/reorder redirect cleanly when unauthenticated`, async () => {
+      for (const route of ["/collections", "/admin/audit", "/admin/data-health", "/close-day", "/quotes", "/suppliers", "/suppliers/reorder"]) {
+        const res = await fetch(`${baseUrl}${route}`, { redirect: "manual" });
+        assert.equal(res.status, 307, `${route} must redirect`);
+        const loc = res.headers.get("location") || "";
+        assert.ok(loc.includes(`/login?next=${encodeURIComponent(route)}`), `Unexpected Location for ${route}: ${loc}`);
+      }
+    });
+
+    await runTest(`LIVE GET/POST Phase 2 APIs (/api/close-day, /api/quotes, /api/purchase-orders, /api/routes/dispatches) enforce auth & CSRF`, async () => {
+      for (const ep of ["/api/close-day", "/api/quotes", "/api/purchase-orders", "/api/routes/dispatches"]) {
+        const getRes = await fetch(`${baseUrl}${ep}`, { redirect: "manual" });
+        assert.equal(getRes.status, 401, `GET ${ep} must return 401`);
+        const postRes = await fetch(`${baseUrl}${ep}`, {
+          method: "POST",
+          redirect: "manual",
+          headers: { "content-type": "application/json", origin: "https://evil.example", "sec-fetch-site": "cross-site" },
+          body: JSON.stringify({}),
+        });
+        assert.ok(postRes.status === 401 || postRes.status === 403, `POST ${ep} expected 401/403, got ${postRes.status}`);
+      }
+    });
+
+    await runTest(`LIVE Phase 3 APIs (/api/ai/chat, /api/admin/push-channels, /api/price-list/offline-snapshot) enforce auth & CSRF`, async () => {
+      for (const ep of ["/api/ai/chat", "/api/admin/push-channels", "/api/price-list/offline-snapshot"]) {
+        const getRes = await fetch(`${baseUrl}${ep}`, { redirect: "manual" });
+        assert.equal(getRes.status, 401, `GET ${ep} must return 401`);
+      }
+      for (const ep of ["/api/ai/chat", "/api/admin/push-channels"]) {
+        const postRes = await fetch(`${baseUrl}${ep}`, {
+          method: "POST",
+          redirect: "manual",
+          headers: { "content-type": "application/json", origin: "https://evil.example", "sec-fetch-site": "cross-site" },
+          body: JSON.stringify({}),
+        });
+        assert.ok(postRes.status === 401 || postRes.status === 403, `POST ${ep} expected 401/403, got ${postRes.status}`);
+      }
+    });
+
+    await runTest(`LIVE GET/POST ${baseUrl}/api/collections block unauthenticated and cross-origin calls`, async () => {
+      const getRes = await fetch(`${baseUrl}/api/collections`, { redirect: "manual" });
+      assert.equal(getRes.status, 401);
+      const postRes = await fetch(`${baseUrl}/api/collections`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/json", origin: "https://evil.example", "sec-fetch-site": "cross-site" },
+        body: JSON.stringify({ kind: "phone", partyCode: 1, phone: "0771234567" }),
+      });
+      assert.ok(postRes.status === 401 || postRes.status === 403, `Expected 401/403, got ${postRes.status}`);
     });
 
     await runTest(`LIVE GET ${baseUrl}/api/locations and /api/routes unauthenticated return 401 JSON`, async () => {

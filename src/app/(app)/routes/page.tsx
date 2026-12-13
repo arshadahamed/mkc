@@ -3,7 +3,9 @@ import { adminAllowedHere, requireUser } from "@/lib/auth/session";
 import { num, type SearchParams } from "@/lib/queries/common";
 import { listCustomersForRouting } from "@/lib/queries/customers";
 import { DEFAULT_SHOP_LOCATION, getLocationsData, listDeliveryRoutes } from "@/lib/routes-store";
+import { listDispatches } from "@/lib/dispatch-store";
 import { getSettings } from "@/lib/store";
+import { localDay } from "@/lib/format";
 import { RoutesWorkspace } from "@/components/routes-workspace";
 
 export const metadata: Metadata = { title: "Delivery Routes & Maps" };
@@ -14,9 +16,10 @@ export default async function RoutesPage({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const preAdd = num(sp, "add", 0);
 
-  const [locData, routes, customers, settings] = await Promise.all([
+  const [locData, routes, dispatches, customers, settings] = await Promise.all([
     getLocationsData(),
     listDeliveryRoutes(),
+    listDispatches(),
     listCustomersForRouting().catch(() => []),
     getSettings(),
   ]);
@@ -36,6 +39,9 @@ export default async function RoutesPage({ searchParams }: { searchParams: Promi
       initialShop={shop}
       initialLocations={locData.customers}
       initialRoutes={routes}
+      initialDispatches={dispatches}
+      companyName={settings.companyName}
+      todayIso={localDay()}
       customers={customers}
       isAdmin={isAdmin}
       preAddPartyCode={preAdd > 0 ? preAdd : null}
