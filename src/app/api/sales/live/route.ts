@@ -4,6 +4,7 @@ import { viewingYear } from "@/lib/fy";
 import { getSettings } from "@/lib/store";
 import { isQuietHoursNow } from "@/lib/auth/ip-fence";
 import { triggerVersionRefresh } from "@/lib/db";
+import { computeBusyTendered, computeSaleBalance, formatBusySaleTime } from "@/lib/live-sale-math";
 import { getLatestSaleCode, getNewSalesAfter, type LiveSaleRow } from "@/lib/queries/vouchers";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +14,17 @@ export interface LiveSaleNotification {
   invoiceNo: string;
   counterType: string;
   channel: "counter" | "dealer";
+  /** Kept in sync with `total` for Notification Center and legacy callers. */
   amount: number | null;
+  total: number | null;
+  tendered: number | null;
+  /** Non-negative balance amount (`tendered - total` change, or `Math.abs` balance due). */
+  balance: number | null;
+  balanceLabel: "Balance" | "Balance due";
+  isBalanceDue: boolean;
   hidden: boolean;
   payment: string | null;
+  saleTime: string;
   party: string | null;
   lines: number;
   detectedAt: string;
@@ -23,14 +32,13 @@ export interface LiveSaleNotification {
   preview?: boolean;
 }
 
-function paymentLabel(r: LiveSaleRow): string {
-  const paid = r.cash + r.card + r.cheque;
+function paymentLabel(r: LiveSaleRow, tendered: number, total: number): string {
   const parts: string[] = [];
-  if (r.cash > 0.005) parts.push("Cash");
+  if (r.cash > 0.005 || r.cashRecd > 0.005) parts.push("Cash");
   if (r.card > 0.005) parts.push("Card");
   if (r.cheque > 0.005) parts.push("Cheque");
-  if (r.amount > 0.005 && paid < r.amount - 0.005) parts.push("Credit");
-  return parts.length ? parts.join(" + ") : "Credit";
+  if (total > 0.005 && tendered < total - 0.005) parts.push("Credit");
+  return parts.length ? parts.join(" + ") : total <= 0.005 ? "Cash" : "Credit";
 }
 
 function cleanCounter(series: string | null): string {
@@ -72,6 +80,7 @@ export async function GET(request: NextRequest) {
   const isPrivate = figuresHidden(auth.user);
   const quietNow = cfg.quietHoursEnabled && isQuietHoursNow(cfg.quietFrom, cfg.quietTo);
   const effectiveSound = cfg.sound && !quietNow;
+  const windowsNotifications = cfg.windowsNotifications !== false;
 
   try {
     if (parsedAfter === null || !Number.isSafeInteger(parsedAfter)) {
@@ -79,6 +88,7 @@ export async function GET(request: NextRequest) {
       return Response.json(
         {
           enabled: true,
+          windowsNotifications,
           sound: effectiveSound,
           intervalSeconds: cfg.intervalSeconds,
           latestCode,
@@ -105,23 +115,39 @@ export async function GET(request: NextRequest) {
         if (cfg.minAmount > 0 && r.amount < cfg.minAmount) return false;
         return true;
       })
-      .map(({ r, channel }) => ({
-        vchCode: r.vchCode,
-        invoiceNo: r.vchNo || `#${r.vchCode}`,
-        counterType: cleanCounter(r.series),
-        channel,
-        amount: isPrivate ? null : r.amount,
-        hidden: isPrivate,
-        payment: isPrivate ? null : paymentLabel(r),
-        party: r.party?.trim() || null,
-        lines: r.lines,
-        detectedAt: now,
-        highValue: cfg.highValueThreshold > 0 && r.amount >= cfg.highValueThreshold,
-      }));
+      .map(({ r, channel }) => {
+        const tenderedVal = computeBusyTendered({
+          cash: r.cash,
+          cashRecd: r.cashRecd,
+          card: r.card,
+          cheque: r.cheque,
+        });
+        const amounts = computeSaleBalance({ total: r.amount, tendered: tenderedVal });
+        return {
+          vchCode: r.vchCode,
+          invoiceNo: r.vchNo || `#${r.vchCode}`,
+          counterType: cleanCounter(r.series),
+          channel,
+          amount: isPrivate ? null : amounts.total,
+          total: isPrivate ? null : amounts.total,
+          tendered: isPrivate ? null : amounts.tendered,
+          balance: isPrivate ? null : amounts.balanceDisplay,
+          balanceLabel: amounts.balanceLabel,
+          isBalanceDue: amounts.isBalanceDue,
+          hidden: isPrivate,
+          payment: isPrivate ? null : paymentLabel(r, amounts.tendered, amounts.total),
+          saleTime: formatBusySaleTime(r.createdAt, now),
+          party: r.party?.trim() || null,
+          lines: r.lines,
+          detectedAt: now,
+          highValue: cfg.highValueThreshold > 0 && amounts.total >= cfg.highValueThreshold,
+        };
+      });
 
     return Response.json(
       {
         enabled: true,
+        windowsNotifications,
         sound: effectiveSound,
         intervalSeconds: cfg.intervalSeconds,
         latestCode,
@@ -134,6 +160,7 @@ export async function GET(request: NextRequest) {
     return Response.json(
       {
         enabled: true,
+        windowsNotifications,
         sound: cfg.sound,
         intervalSeconds: cfg.intervalSeconds,
         offline: true,

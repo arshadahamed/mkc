@@ -437,6 +437,7 @@ const LIVE_SALES_INTERVALS = [5, 10, 15, 30, 60];
 export async function saveLiveSalesAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
   const enabled = form.get("enabled") === "on";
+  const windowsNotifications = form.get("windowsNotifications") === "on";
   const sound = form.get("sound") === "on";
   const intervalSeconds = Number(form.get("intervalSeconds") ?? 10);
   const audienceRaw = String(form.get("audience") ?? "everyone");
@@ -463,6 +464,7 @@ export async function saveLiveSalesAction(_prev: FormState, form: FormData): Pro
     ...s,
     liveSales: {
       enabled,
+      windowsNotifications,
       sound,
       intervalSeconds,
       audience,
@@ -478,7 +480,7 @@ export async function saveLiveSalesAction(_prev: FormState, form: FormData): Pro
     admin,
     "Changed settings",
     enabled
-      ? `Live sales alerts: on (${intervalSeconds}s, ${audience}, channel=${channelFilter}, min=Rs ${minAmount.toLocaleString("en-LK")}, VIP>=Rs ${highValueThreshold.toLocaleString("en-LK")}, quiet=${quietHoursEnabled ? `${quietFrom}-${quietTo}` : "off"})`
+      ? `Live sales alerts: on (${intervalSeconds}s, ${audience}, windows=${windowsNotifications ? "on" : "off"}, sound=${sound ? "on" : "off"}, channel=${channelFilter}, min=Rs ${minAmount.toLocaleString("en-LK")}, VIP>=Rs ${highValueThreshold.toLocaleString("en-LK")}, quiet=${quietHoursEnabled ? `${quietFrom}-${quietTo}` : "off"})`
       : "Live sales notifications: off",
     true,
   );

@@ -803,6 +803,7 @@ function subscribeNotifPerm(cb: () => void) {
 
 function readNotifPerm(): DesktopPermState {
   if (typeof window === "undefined" || typeof Notification === "undefined") return "unsupported";
+  if (!window.isSecureContext) return "unsupported";
   return Notification.permission;
 }
 
@@ -830,8 +831,8 @@ export function DesktopNotificationPermissionButton() {
   if (status === "unsupported") {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-lg border border-rule bg-canvas px-2.5 py-1.5 text-xs text-ink-3">
-        <MonitorOff size={13} aria-hidden />
-        Browser notifications unavailable here
+        <MonitorOff size={13} className="shrink-0" aria-hidden />
+        <span>Windows notifications require HTTPS or localhost (in-app popups still work).</span>
       </span>
     );
   }
@@ -839,8 +840,8 @@ export function DesktopNotificationPermissionButton() {
   if (status === "granted") {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-lg border border-brand/30 bg-brand-soft/60 px-2.5 py-1.5 text-xs font-semibold text-brand-strong">
-        <Check size={13} aria-hidden />
-        Desktop permission granted on this browser
+        <Check size={13} className="shrink-0" aria-hidden />
+        <span>Windows notifications allowed on this browser</span>
       </span>
     );
   }
@@ -848,8 +849,10 @@ export function DesktopNotificationPermissionButton() {
   if (status === "denied") {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-lg border border-danger/30 bg-danger-soft/60 px-2.5 py-1.5 text-xs font-medium text-danger">
-        <MonitorOff size={13} aria-hidden />
-        Blocked in browser settings (allow notifications for this site to enable)
+        <MonitorOff size={13} className="shrink-0" aria-hidden />
+        <span>
+          Notifications blocked — click the lock / tune icon in your browser address bar → Notifications → Allow (in-app popups still work).
+        </span>
       </span>
     );
   }
@@ -860,8 +863,8 @@ export function DesktopNotificationPermissionButton() {
       onClick={request}
       className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rule bg-surface px-3 text-xs font-semibold text-ink-2 transition-colors hover:border-brand hover:bg-brand-soft/45 hover:text-brand-strong"
     >
-      <MonitorCheck size={14} aria-hidden />
-      Allow desktop notifications on this device
+      <MonitorCheck size={14} className="shrink-0" aria-hidden />
+      Allow Windows notifications on this device
     </button>
   );
 }

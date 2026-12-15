@@ -259,6 +259,9 @@ export interface MaintenanceSettings {
 /** Live popup notifications whenever a new sales invoice is added to BUSY Tran1 (VchType = 9). */
 export interface LiveSalesSettings {
   enabled: boolean;
+  /** Show a Windows / OS browser notification when the app is minimized, hidden, or unfocused. */
+  windowsNotifications: boolean;
+  /** Play a POS chime on new sales (off by default). */
   sound: boolean;
   /** How often open screens check for newly posted sales (seconds). */
   intervalSeconds: number;
@@ -726,7 +729,8 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   liveSales: {
     enabled: true,
-    sound: true,
+    windowsNotifications: true,
+    sound: false,
     intervalSeconds: 10,
     audience: "everyone",
     minAmount: 0,

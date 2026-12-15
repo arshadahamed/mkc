@@ -14,6 +14,16 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.5.1] - 2026-12-15
+
+### Added
+- **Live "New Sale" In-App Popup & Background Windows Notifications** (`/api/sales/live`, `src/lib/live-sale-math.ts`, `src/components/live-sales-notifier.tsx`, `public/sw.js`):
+  - Computes exact integer-cent **Total** (`Tran1.VchAmtBaseCur`), **Tendered** (`POSDet.CashRecdAmt` + Card + Cheque), and arm's-length **`Balance`** (`>= 0` change) or warning **`Balance due`** (`< 0` positive amount) plus BUSY `CreationTime` (`Cash · 2:45 PM`).
+  - Light/dark non-blocking corner popup with 8-second hover/focus-pausing timer, sticky **`Balance due`** cards, max-3 newest-on-top stack with FIFO overflow queue, `prefers-reduced-motion` support, and screen-reader announcements.
+  - Background polling with cross-tab `BroadcastChannel` + `localStorage` lease/ledger deduplication (at-most-once per `VchCode`) and native Service Worker Windows notifications when minimized/unfocused that restore the app and open `/sales/[vchCode]` on click.
+  - Added **Windows notifications** switch (with click-to-grant permission button & denied/HTTP hints), **Sound** switch (**off by default**), and 5 scenario test buttons under **Settings → Alerts & limits**.
+
+---
 ## [1.5.0] - 2026-12-13
 
 ### Added

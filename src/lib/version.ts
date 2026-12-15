@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.5.0";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.5.1";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-13";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-15";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,15 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.5.1",
+    date: "2026-12-15",
+    title: "Live New Sale Corner Popup & Background Windows Notifications",
+    highlights: [
+      "Upgraded Live New Sale alerts (/api/sales/live, LiveSalesNotifier) with exact integer-cent Total, POSDet.CashRecdAmt Tendered, and arm's-length Balance / Balance due calculations, 8-second hover-pausing timer, sticky Balance due cards, and a max-3 newest-on-top stack with FIFO overflow queueing.",
+      "Added background Service Worker Windows notifications (public/sw.js notificationclick focus + direct /sales/[vchCode] routing), cross-tab BroadcastChannel/localStorage single-alert deduplication, Settings toggles (Windows notifications on, sound off by default), and 5 scenario test buttons.",
+    ],
+  },
   {
     version: "1.5.0",
     date: "2026-12-13",

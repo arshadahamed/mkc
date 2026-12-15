@@ -668,7 +668,33 @@ async function AlertsTab({ s }: { s: Settings }) {
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold text-ink">Show a live popup when a new sale is added</span>
                   <span className="mt-0.5 block text-xs text-ink-3">
-                    Watches the BUSY sales table (Tran1) and displays the Counter type, Invoice number, and Total amount live on screen.
+                    Shows a corner popup with Invoice #, Total, Tendered, and Balance / Balance due (closes after 8s; Balance due stays until closed).
+                  </span>
+                </span>
+              </span>
+              <span className="dev-switch-track" aria-hidden>
+                <span className="dev-switch-thumb" />
+              </span>
+            </label>
+
+            <label className="dev-switch-card">
+              <input
+                type="checkbox"
+                name="windowsNotifications"
+                value="on"
+                defaultChecked={ls.windowsNotifications}
+                className="sr-only"
+              />
+              <span className="flex min-w-0 items-start gap-3">
+                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-sunken text-ink-2">
+                  <Monitor size={16} aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-ink">
+                    Windows notification when minimized or in the background
+                  </span>
+                  <span className="mt-0.5 block text-xs text-ink-3">
+                    Sends a native Windows toast (&ldquo;New sale #1042 — Tendered 2,000.00 · Balance 150.00&rdquo;) when the app is unfocused; clicking it restores the app and opens that sale.
                   </span>
                 </span>
               </span>
@@ -686,7 +712,7 @@ async function AlertsTab({ s }: { s: Settings }) {
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold text-ink">Play a soft chime on new sales</span>
                   <span className="mt-0.5 block text-xs text-ink-3">
-                    Plays a gentle POS bell tone when a new invoice arrives (uses your browser&rsquo;s audio).
+                    Off by default. Plays a gentle POS bell tone when a new invoice arrives.
                   </span>
                 </span>
               </span>
@@ -705,7 +731,7 @@ async function AlertsTab({ s }: { s: Settings }) {
                     </option>
                   ))}
                 </select>
-                <span className={hint}>Automatically pauses while a browser tab is in the background.</span>
+                <span className={hint}>Continues watching in the background so Windows notifications arrive while minimized.</span>
               </label>
 
               <label className={label}>
@@ -781,11 +807,19 @@ async function AlertsTab({ s }: { s: Settings }) {
             </div>
           </ActionForm>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3.5">
-            <p className="text-xs text-ink-3">
-              Test how the Counter type, Invoice number, and Total amount popup looks right now.
-            </p>
-            <LiveSalePreviewButton />
+          <div className="flex flex-col gap-3 border-t border-rule pt-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-ink-3">
+                Grant browser permission once on this device to receive Windows notifications when minimized (requires HTTPS or localhost, and at least one open tab/PWA window).
+              </p>
+              <DesktopNotificationPermissionButton />
+            </div>
+            <div className="flex flex-col gap-2 rounded-xl border border-rule bg-canvas/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs font-medium text-ink-2">
+                Test scenarios (Overpayment, Exact, Balance due, 5 quick sales, and 3s delayed Windows toast):
+              </p>
+              <LiveSalePreviewButton />
+            </div>
           </div>
         </div>
       </Panel>

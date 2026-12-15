@@ -420,10 +420,12 @@ export interface LiveSaleRow {
   party: string | null;
   amount: number;
   cash: number;
+  cashRecd: number;
   card: number;
   cheque: number;
   lines: number;
   date: Date;
+  createdAt: Date | null;
 }
 
 /** Highest Sales voucher code in the active financial year (cheap live watermark). */
@@ -446,7 +448,7 @@ export async function getNewSalesAfter(afterCode: number): Promise<{ latestCode:
 
   const [rows, countRows] = await queryMany(
     `
-SELECT TOP 5
+SELECT TOP 20
        t.VchCode AS vchCode,
        LTRIM(RTRIM(t.VchNo)) AS vchNo,
        t.VchSeriesCode AS seriesCode,
@@ -454,10 +456,12 @@ SELECT TOP 5
        a.Name AS party,
        t.VchAmtBaseCur AS amount,
        ISNULL(p.CashAmt, 0) AS cash,
+       ISNULL(p.CashRecdAmt, 0) AS cashRecd,
        ISNULL(p.CCAmt1 + p.CCAmt2 + p.CCAmt3, 0) AS card,
        ISNULL(p.ChequeAmt, 0) AS cheque,
        (SELECT COUNT(*) FROM Tran2 x WHERE x.VchCode = t.VchCode AND x.RecType = 2) AS lines,
-       t.Date AS date
+       t.Date AS date,
+       t.CreationTime AS createdAt
 FROM Tran1 t
 LEFT JOIN Master1 s ON s.Code = t.VchSeriesCode
 LEFT JOIN Master1 a ON a.Code = t.MasterCode1
@@ -479,9 +483,11 @@ WHERE VchType = ${VCH.SALES} AND VchCode > @after;
     seriesCode: r.seriesCode === null || r.seriesCode === undefined ? null : Number(r.seriesCode),
     amount: Number(r.amount ?? 0),
     cash: Number(r.cash ?? 0),
+    cashRecd: Number(r.cashRecd ?? 0),
     card: Number(r.card ?? 0),
     cheque: Number(r.cheque ?? 0),
     lines: Number(r.lines ?? 0),
+    createdAt: r.createdAt ?? null,
   }));
   // Chronological order so popups stack naturally oldest -> newest.
   list.reverse();

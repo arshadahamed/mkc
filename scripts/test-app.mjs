@@ -1293,6 +1293,87 @@ try {
     assert.equal(offline.filterOfflineSnapshot(sampleItems, "baur urea")[0]?.code, 1264);
   });
 
+  await runTest("Live New Sale alert math (exact, overpayment, balance due), dedup ledger, defaults, and SQL", async () => {
+    const {
+      computeBusyTendered,
+      computeSaleBalance,
+      formatBusySaleTime,
+      claimUnseenSaleIds,
+    } = loadTs("lib/live-sale-math.ts");
+    const { money } = loadTs("lib/format.ts");
+    const store = loadTs("lib/store.ts");
+
+    // 1. Exact payment -> "Balance" 0.00
+    const exact = computeSaleBalance({ total: 1850, tendered: 1850 });
+    assert.equal(exact.balanceLabel, "Balance");
+    assert.equal(exact.isBalanceDue, false);
+    assert.equal(exact.balanceDisplay, 0);
+    assert.equal(money(exact.balanceDisplay), "0.00");
+
+    // 2. Overpayment -> "Balance" 150.00
+    const over = computeSaleBalance({ total: 1850, tendered: 2000 });
+    assert.equal(over.balanceLabel, "Balance");
+    assert.equal(over.isBalanceDue, false);
+    assert.equal(over.balanceDisplay, 150);
+    assert.equal(money(over.total), "1,850.00");
+    assert.equal(money(over.tendered), "2,000.00");
+    assert.equal(money(over.balanceDisplay), "150.00");
+
+    // 3. Underpayment & pure credit -> "Balance due" as positive amount
+    const under = computeSaleBalance({ total: 1850, tendered: 1000 });
+    assert.equal(under.balanceLabel, "Balance due");
+    assert.equal(under.isBalanceDue, true);
+    assert.equal(under.balanceSigned, -850);
+    assert.equal(under.balanceDisplay, 850);
+    assert.equal(money(under.balanceDisplay), "850.00");
+
+    const credit = computeSaleBalance({ total: 13870, tendered: 0 });
+    assert.equal(credit.balanceLabel, "Balance due");
+    assert.equal(credit.isBalanceDue, true);
+    assert.equal(credit.balanceDisplay, 13870);
+
+    // 4. Floating-point cent precision + savedBalance override
+    const floatCase = computeSaleBalance({ total: 1850.05, tendered: 2000 });
+    assert.equal(floatCase.balanceDisplay, 149.95);
+    assert.equal(money(floatCase.balanceDisplay), "149.95");
+    const sumFloat = computeSaleBalance({ total: 0.1 + 0.2, tendered: 0.3 });
+    assert.equal(sumFloat.balanceDisplay, 0);
+    assert.equal(sumFloat.isBalanceDue, false);
+    const savedOverride = computeSaleBalance({ total: 500, tendered: 500, savedBalance: -42.5 });
+    assert.equal(savedOverride.balanceLabel, "Balance due");
+    assert.equal(savedOverride.balanceDisplay, 42.5);
+
+    // 5. BUSY POSDet CashRecdAmt + Card + Cheque derivation & CreationTime formatting
+    assert.equal(computeBusyTendered({ cash: 1850, cashRecd: 2000, card: 0, cheque: 0 }), 2000);
+    assert.equal(computeBusyTendered({ cash: 500, cashRecd: 0, card: 300.25, cheque: 0 }), 800.25);
+    assert.equal(computeBusyTendered({ cash: 0, cashRecd: null, card: 0, cheque: 0 }), 0);
+    assert.equal(formatBusySaleTime("1899-12-30T14:45:12.000Z"), "2:45 PM");
+    assert.equal(formatBusySaleTime("1899-12-30T09:05:00.000Z"), "9:05 AM");
+
+    // 6. Five quick sales deduplication across tabs / refreshes / reconnects
+    const burst = claimUnseenSaleIds([1041, 1042, 1043, 1044, 1045], []);
+    assert.deepEqual(burst.claimed, [1041, 1042, 1043, 1044, 1045]);
+    const replay = claimUnseenSaleIds([1043, 1044, 1045, 1046], burst.updatedLedger);
+    assert.deepEqual(replay.claimed, [1046], "Previously alerted sale IDs must never re-alert");
+
+    // 7. Settings defaults: Windows notifications ON, sound OFF by default
+    const freshDefaults = store.DEFAULT_SETTINGS ?? (await store.getSettings());
+    assert.equal(freshDefaults.liveSales.windowsNotifications, true);
+    assert.equal(freshDefaults.liveSales.sound, false);
+
+    // 8. Live sales SQL passes read-only guard and T-SQL -> MySQL translation
+    const vouchersSrc = fs.readFileSync(path.join(srcRoot, "lib", "queries", "vouchers.ts"), "utf8");
+    const liveMatch = vouchersSrc.match(/export async function getNewSalesAfter[\s\S]*?queryMany\(\s*`([\s\S]*?)`/);
+    assert.ok(liveMatch, "getNewSalesAfter SQL must exist in vouchers.ts");
+    const liveSql = liveMatch[1].replace(/\$\{VCH\.SALES\}/g, "9");
+    assertReadOnly(liveSql);
+    const translated = toMySql(liveSql, { after: 54000 });
+    assert.ok(
+      translated.sql.includes("CashRecdAmt") && translated.sql.includes("LIMIT 20"),
+      "Live sales SQL must include CashRecdAmt and translate TOP 20 -> LIMIT 20",
+    );
+  });
+
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----
   const liveIdx = process.argv.indexOf("--live");
   if (liveIdx >= 0) {
@@ -1354,6 +1435,15 @@ try {
       assert.equal(res.status, 200);
       const manifest = await res.json();
       assert.equal(manifest.start_url, "/dashboard");
+    });
+
+    await runTest(`LIVE GET ${baseUrl}/sw.js serves Service Worker with notificationclick sale navigation`, async () => {
+      const res = await fetch(`${baseUrl}/sw.js`, { redirect: "manual" });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("service-worker-allowed"), "/");
+      assert.ok((res.headers.get("cache-control") || "").includes("no-store"));
+      const swCode = await res.text();
+      assert.ok(swCode.includes("notificationclick") && swCode.includes("mkc:open-sale"));
     });
 
     await runTest(`LIVE GET ${baseUrl}/api/sales/live unauthenticated returns 401 JSON (no HTML redirect)`, async () => {

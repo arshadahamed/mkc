@@ -297,6 +297,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <PresencePing />
       <LiveSalesNotifier
         enabled={liveSalesEnabled}
+        windowsNotifications={settings.liveSales.windowsNotifications}
         sound={settings.liveSales.sound}
         intervalSeconds={settings.liveSales.intervalSeconds}
         initialPrivacyHidden={isPrivate}
