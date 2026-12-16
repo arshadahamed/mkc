@@ -17,6 +17,7 @@ import {
   type RouteDispatchLoadItem,
   type StopDeliveryStatus,
 } from "@/lib/dispatch-store";
+import { triggerSmsForDispatchOut, triggerSmsForDispatchStop } from "@/lib/sms-service";
 
 export const dynamic = "force-dynamic";
 
@@ -102,6 +103,7 @@ export async function POST(request: NextRequest) {
       detail: `${updated.dispatchNo} stop #${partyCode} -> ${status ?? "updated"} (cash Rs ${body.cashCollected ?? 0}, chq Rs ${body.chequeCollected ?? 0})`,
       path: "/routes",
     });
+    void triggerSmsForDispatchStop(updated, partyCode, auth.user.username).catch(() => undefined);
     revalidatePath("/routes");
     return Response.json({ ok: true, dispatch: updated }, { headers: { "Cache-Control": "no-store" } });
   }
@@ -120,6 +122,7 @@ export async function POST(request: NextRequest) {
       detail: `${updated.dispatchNo} (${updated.routeName}) -> ${updated.status}`,
       path: "/routes",
     });
+    void triggerSmsForDispatchOut(updated, auth.user.username).catch(() => undefined);
     revalidatePath("/routes");
     return Response.json({ ok: true, dispatch: updated }, { headers: { "Cache-Control": "no-store" } });
   }

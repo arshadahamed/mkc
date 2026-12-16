@@ -20,6 +20,7 @@ import {
   Lock,
   LogOut,
   Megaphone,
+  MessageSquareText,
   Monitor,
   Moon,
   Palette,
@@ -118,7 +119,9 @@ import { SettingsTabNav } from "@/components/admin/settings-tab-nav";
 import { CostCodeSettingsCard } from "@/components/admin/cost-code-settings";
 import { ShopLocationSettingsCard } from "@/components/admin/shop-location-settings";
 import { PushChannelsSettingsCard } from "@/components/admin/push-channels-settings";
+import { SmsSettingsPanel } from "@/components/admin/sms-settings-panel";
 import { readPushLog, toPublicPushSettings } from "@/lib/push-channels";
+import { getPublicSmsConnectionInfo, listSmsHistory } from "@/lib/sms-service";
 import { DEFAULT_SHOP_LOCATION, getLocationsData } from "@/lib/routes-store";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -130,6 +133,7 @@ const TABS = [
   { key: "pricing", label: "Prices & channels", note: "Price names, cost code 0–9, dealers", icon: Tags },
   { key: "targets", label: "Sales targets", note: "Monthly goals", icon: Target },
   { key: "alerts", label: "Alerts & limits", note: "Live sales, limits, stock", icon: BellRing },
+  { key: "sms", label: "SMS gateway", note: "Text.lk v3, templates, log", icon: MessageSquareText },
   { key: "notices", label: "Notices", note: "Messages for everyone", icon: Megaphone },
   { key: "ai", label: "AI insights", note: "BusyPos, DeepSeek", icon: Sparkles },
   { key: "performance", label: "Performance", note: "Cache, memory, speed", icon: Gauge },
@@ -1143,6 +1147,25 @@ async function AlertsTab({ s }: { s: Settings }) {
         </ActionForm>
       </Panel>
     </div>
+  );
+}
+
+async function SmsTab({ s }: { s: Settings }) {
+  const connection = getPublicSmsConnectionInfo();
+  const historyRes = await listSmsHistory({ limit: 200 }).catch(() => ({
+    entries: [],
+    counts: { total: 0, sent: 0, delivered: 0, failed: 0, skipped: 0 },
+  }));
+
+  return (
+    <SmsSettingsPanel
+      initialConnection={connection}
+      initialSms={s.sms}
+      initialHistory={historyRes.entries}
+      initialCounts={historyRes.counts}
+      shopName={s.companyName}
+      shopPhone={s.business.phone}
+    />
   );
 }
 
@@ -2663,6 +2686,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </span>
             </Link>
 
+            <Link href="/admin/settings?tab=sms" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
+              <MessageSquareText size={13} className={`shrink-0 ${s.sms.enabled ? "text-[#8ad7a9]" : "text-white/55"}`} aria-hidden />
+              <span className="truncate">
+                SMS gateway: <strong className="font-semibold text-white">{s.sms.enabled ? "On" : "Off"}</strong>
+              </span>
+            </Link>
+
             <Link href="/admin/settings?tab=notices" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
               <Megaphone size={13} className={`shrink-0 ${activeNotices > 0 ? "text-[#ffbe6b]" : "text-white/55"}`} aria-hidden />
               <span className="truncate">
@@ -2681,6 +2711,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           activeKey={tab}
           liveSalesEnabled={s.liveSales.enabled}
           negativeStockEnabled={s.negativeStockAlerts.enabled}
+          smsEnabled={s.sms.enabled}
           activeNotices={activeNotices}
           maintenanceModeEnabled={s.maintenance.mode.enabled}
         />
@@ -2704,6 +2735,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               />
               <AlertsTab s={s} />
             </div>
+          )}
+          {tab === "sms" && (
+            <SmsTab s={s} />
           )}
           {tab === "notices" && <NoticesTab s={s} />}
           {tab === "ai" && <AiTab s={s} />}

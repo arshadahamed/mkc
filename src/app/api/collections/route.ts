@@ -14,6 +14,7 @@ import {
   type ChequeStatus,
   type FollowUpOutcome,
 } from "@/lib/collections-store";
+import { triggerSmsForChequeStatus, triggerSmsForFollowUp } from "@/lib/sms-service";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +64,7 @@ export async function POST(request: NextRequest) {
         detail: `${followUp.partyName} (${followUp.outcome})${followUp.promisedAmount ? ` · Promised Rs ${followUp.promisedAmount}` : ""}`,
         path: "/collections",
       });
+      void triggerSmsForFollowUp(followUp, auth.user.username).catch(() => undefined);
       revalidatePath("/collections");
       return Response.json({ ok: true, followUp }, { headers: { "Cache-Control": "no-store" } });
     } catch (err) {
@@ -96,6 +98,7 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: "Invalid cheque status." }, { status: 400 });
     }
     try {
+      const prevStatus = (await getChequeTracker()).records[entryKey.trim()]?.status ?? null;
       const record = await upsertChequeTrack(
         {
           entryKey,
@@ -115,6 +118,7 @@ export async function POST(request: NextRequest) {
         detail: `${record.entryKey} -> ${record.status}${record.chequeNoOverride ? ` (#${record.chequeNoOverride})` : ""}`,
         path: "/collections?tab=cheques",
       });
+      void triggerSmsForChequeStatus(prevStatus, record, auth.user.username).catch(() => undefined);
       revalidatePath("/collections");
       return Response.json({ ok: true, record }, { headers: { "Cache-Control": "no-store" } });
     } catch (err) {

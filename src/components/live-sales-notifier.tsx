@@ -7,17 +7,31 @@ import gsap from "gsap";
 import {
   AlertTriangle,
   ArrowUpRight,
+  Banknote,
   BellRing,
   Check,
+  Clock,
+  CreditCard,
   EyeOff,
+  Landmark,
   Layers,
   Monitor,
+  Package,
+  Pin,
   Sparkles,
+  Store,
+  Tag,
+  Truck,
+  User,
   Volume2,
   X,
 } from "lucide-react";
-import type { LiveSaleNotification } from "@/app/api/sales/live/route";
-import { money } from "@/lib/format";
+import type {
+  LiveSaleItemPreview,
+  LiveSaleNotification,
+  LiveSaleTenderBreakdown,
+} from "@/app/api/sales/live/route";
+import { money, qty } from "@/lib/format";
 import { claimUnseenSaleIds, computeSaleBalance } from "@/lib/live-sale-math";
 import { FIGURES_HIDDEN, useFiguresHidden } from "@/components/privacy";
 
@@ -55,6 +69,25 @@ function formatInvoiceTag(invoiceNo: string): string {
   const clean = invoiceNo.trim();
   if (!clean) return "#—";
   return clean.startsWith("#") ? clean : `#${clean}`;
+}
+
+function splitTenderChips(tenders?: LiveSaleTenderBreakdown | null): Array<{ label: string; amount: number }> {
+  if (!tenders) return [];
+  const active: Array<{ label: string; amount: number }> = [];
+  if (tenders.cash > 0.005) active.push({ label: "Cash", amount: tenders.cash });
+  if (tenders.card > 0.005) active.push({ label: "Card", amount: tenders.card });
+  if (tenders.cheque > 0.005) active.push({ label: "Chq", amount: tenders.cheque });
+  // Only show individual tender chips when the customer split payment across 2+ modes (or partial tender + credit)
+  const modesUsed = active.length + (tenders.credit > 0.005 ? 1 : 0);
+  return modesUsed >= 2 ? active : [];
+}
+
+function PaymentModeIcon({ payment }: { payment: string | null }) {
+  const p = (payment || "").toLowerCase();
+  if (p.includes("card")) return <CreditCard size={12} className="shrink-0 text-credit" aria-hidden />;
+  if (p.includes("cheque")) return <Landmark size={12} className="shrink-0 text-ink-3" aria-hidden />;
+  if (p === "credit") return <Clock size={12} className="shrink-0 text-coconut" aria-hidden />;
+  return <Banknote size={12} className="shrink-0 text-brand-strong" aria-hidden />;
 }
 
 /**
@@ -186,7 +219,6 @@ function claimPollerLease(tabId: string, leaseMs: number): boolean {
         parsed.tabId !== tabId &&
         typeof parsed.expiresAt === "number" &&
         parsed.expiresAt > now &&
-        // A focused tab is allowed to take over from a background tab for responsive polling.
         !isThisTabFocused()
       ) {
         return false;
@@ -218,9 +250,10 @@ async function sendWindowsSaleNotification(
   const title = `New sale ${tagNo}`;
   const hideMoney =
     privacyHidden || sale.hidden || sale.total === null || sale.tendered === null || sale.balance === null;
+  const who = sale.party ? `${sale.party} · ` : "";
   const body = hideMoney
-    ? `${sale.payment || "Sale"} · Click to view sale`
-    : `Tendered ${money(sale.tendered)} · ${sale.balanceLabel} ${money(sale.balance)}`;
+    ? `${who}${sale.counterType} · Click to view sale`
+    : `${who}Total ${money(sale.total)} · Tendered ${money(sale.tendered)} · ${sale.balanceLabel} ${money(sale.balance)}`;
   const url = sale.preview ? "/sales" : `/sales/${sale.vchCode}`;
   const tag = sale.preview ? `mkc-sale-preview-${sale.vchCode}-${Date.now()}` : `mkc-sale-${sale.vchCode}`;
 
@@ -277,8 +310,12 @@ function LiveSaleCard({
   const focusedRef = useRef(false);
   const dismissingRef = useRef(false);
 
-  // "Balance due" stays open until the user explicitly closes it.
-  const sticky = item.isBalanceDue;
+  const [pinned, setPinned] = useState(false);
+  const [expandedItems, setExpandedItems] = useState(false);
+  const pinnedRef = useRef(false);
+
+  // "Balance due" stays open until closed; user can also pin any settled card open.
+  const sticky = item.isBalanceDue || pinned;
 
   const dismissNow = useCallback(() => {
     if (dismissingRef.current) return;
@@ -292,8 +329,9 @@ function LiveSaleCard({
       return;
     }
     gsap.to(el, {
-      x: 18,
+      x: 20,
       opacity: 0,
+      scale: 0.97,
       duration: 0.18,
       ease: "power2.in",
       onComplete: () => onDismiss(item.uid),
@@ -301,19 +339,31 @@ function LiveSaleCard({
   }, [item.uid, onDismiss]);
 
   const startTimer = useCallback(() => {
-    if (sticky || hoveredRef.current || focusedRef.current) return;
+    if (item.isBalanceDue || pinnedRef.current || hoveredRef.current || focusedRef.current) return;
     if (timerRef.current) clearTimeout(timerRef.current);
     startedAtRef.current = Date.now();
-    timerRef.current = setTimeout(dismissNow, Math.max(350, remainingRef.current));
-  }, [dismissNow, sticky]);
+    timerRef.current = setTimeout(dismissNow, Math.max(400, remainingRef.current));
+  }, [dismissNow, item.isBalanceDue]);
 
   const pauseTimer = useCallback(() => {
-    if (sticky || !timerRef.current) return;
+    if (!timerRef.current) return;
     clearTimeout(timerRef.current);
     timerRef.current = null;
     const elapsed = Date.now() - startedAtRef.current;
-    remainingRef.current = Math.max(600, remainingRef.current - elapsed);
-  }, [sticky]);
+    remainingRef.current = Math.max(800, remainingRef.current - elapsed);
+  }, []);
+
+  const togglePin = () => {
+    const next = !pinned;
+    pinnedRef.current = next;
+    setPinned(next);
+    if (next) {
+      pauseTimer();
+    } else {
+      remainingRef.current = AUTO_DISMISS_MS;
+      startTimer();
+    }
+  };
 
   useEffect(() => {
     const el = cardRef.current;
@@ -321,8 +371,8 @@ function LiveSaleCard({
     if (el && !reduced) {
       gsap.fromTo(
         el,
-        { y: 12, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.22, ease: "power2.out", clearProps: "transform" },
+        { y: 14, opacity: 0, scale: 0.98 },
+        { y: 0, opacity: 1, scale: 1, duration: 0.24, ease: "power2.out", clearProps: "transform" },
       );
     }
     startTimer();
@@ -331,6 +381,7 @@ function LiveSaleCard({
     };
   }, [startTimer]);
 
+  const isDealer = item.channel === "dealer";
   const hideMoney =
     privacyHidden ||
     item.hidden ||
@@ -339,7 +390,24 @@ function LiveSaleCard({
     item.balance === null;
   const tagNo = formatInvoiceTag(item.invoiceNo);
   const viewHref = item.preview ? "/sales" : `/sales/${item.vchCode}`;
-  const footerMeta = [item.payment || "Cash", item.saleTime].filter(Boolean).join(" · ");
+  const customerName = item.party || (isDealer ? "Wholesale Account" : "Walk-in Customer");
+  const canLinkCustomer = Boolean(item.party && item.partyCode && !item.preview);
+
+  const previewItems = item.topItems ?? [];
+  const visibleItems = expandedItems ? previewItems : previewItems.slice(0, 2);
+  const hiddenPreviewCount = Math.max(0, previewItems.length - visibleItems.length);
+  const remainingBillLines = Math.max(0, item.lines - visibleItems.length);
+
+  const discountVal = !hideMoney && typeof item.discountTotal === "number" && item.discountTotal > 0.005
+    ? item.discountTotal
+    : 0;
+  const tenderChips = hideMoney ? [] : splitTenderChips(item.tenders);
+
+  const balanceSubtext = item.isBalanceDue
+    ? "Unpaid credit · Stays open"
+    : (item.balance ?? 0) > 0.005
+      ? "Change to return"
+      : "Settled · Exact tender";
 
   return (
     <div
@@ -370,34 +438,67 @@ function LiveSaleCard({
       className="lsn-toast pointer-events-auto"
     >
       <div className="lsn-rim" aria-hidden />
+      <div className="lsn-sheen" aria-hidden />
 
-      <div className="flex flex-col gap-2.5 p-3.5 sm:p-4">
-        {/* Header: ✓ New sale   #1042   × */}
+      <div className="relative z-10 flex flex-col gap-2.5 p-3.5 sm:p-4">
+        {/* Zone 1 — Status, Register/Channel Badge, Invoice #, Pin & Close */}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span
-              className={`grid size-5 shrink-0 place-items-center rounded-full ${
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.7rem] font-extrabold tracking-tight ${
                 item.isBalanceDue
                   ? "bg-danger-soft text-danger"
                   : "bg-brand-soft text-brand-strong"
               }`}
-              aria-hidden
             >
-              {item.isBalanceDue ? <AlertTriangle size={12} strokeWidth={2.4} /> : <Check size={12} strokeWidth={2.6} />}
+              {item.isBalanceDue ? (
+                <AlertTriangle size={11} strokeWidth={2.5} aria-hidden />
+              ) : (
+                <Check size={11} strokeWidth={2.8} aria-hidden />
+              )}
+              <span>{item.preview ? "New sale · Preview" : "New sale"}</span>
             </span>
-            <span className="truncate text-sm font-bold text-ink">
-              {item.preview ? "New sale (preview)" : "New sale"}
+
+            <span
+              className={`inline-flex max-w-[9.5rem] items-center gap-1 rounded-full border px-2 py-0.5 text-[0.66rem] font-semibold ${
+                isDealer
+                  ? "border-coconut/35 bg-coconut-soft/75 text-coconut-ink"
+                  : "border-rule bg-sunken/80 text-ink-2"
+              }`}
+              title={isDealer ? "Wholesale / Dealer channel" : "Retail POS counter"}
+            >
+              {isDealer ? <Truck size={10} className="shrink-0" aria-hidden /> : <Store size={10} className="shrink-0" aria-hidden />}
+              <span className="truncate">{item.counterType}</span>
             </span>
+
             {item.highValue && !hideMoney && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-coconut/40 bg-coconut-soft px-1.5 py-0.5 text-[0.62rem] font-bold uppercase tracking-wider text-coconut-ink">
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-coconut/45 bg-coconut-soft px-1.5 py-0.5 text-[0.62rem] font-extrabold uppercase tracking-wider text-coconut-ink">
                 <Sparkles size={9} aria-hidden />
                 VIP
               </span>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="tnum font-mono text-xs font-bold text-ink-2">{tagNo}</span>
+          <div className="flex shrink-0 items-center gap-1">
+            <span className="tnum rounded-md border border-rule bg-canvas px-1.5 py-0.5 font-mono text-[0.72rem] font-bold text-ink">
+              {tagNo}
+            </span>
+            {!item.isBalanceDue && (
+              <button
+                type="button"
+                onClick={togglePin}
+                aria-pressed={pinned}
+                aria-label={pinned ? `Unpin sale ${tagNo}` : `Keep sale ${tagNo} open`}
+                title={pinned ? "Pinned open — click to resume auto-close" : "Keep this popup open"}
+                className={`grid size-7 shrink-0 place-items-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                  pinned
+                    ? "bg-brand-soft text-brand-strong"
+                    : "text-ink-3 hover:bg-sunken hover:text-ink"
+                }`}
+              >
+                <Pin size={12.5} className={pinned ? "fill-current" : ""} aria-hidden />
+              </button>
+            )}
             <button
               type="button"
               onClick={dismissNow}
@@ -409,7 +510,82 @@ function LiveSaleCard({
           </div>
         </div>
 
-        {/* Amounts: Total, Tendered, and prominent arm's-length BALANCE / BALANCE DUE */}
+        {/* Zone 2 — Customer Identity & Billed Items Mini-Tape */}
+        <div className="lsn-basket rounded-xl px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 text-xs">
+              <User size={12.5} className="shrink-0 text-brand-strong" aria-hidden />
+              {canLinkCustomer ? (
+                <Link
+                  href={`/customers/${item.partyCode}`}
+                  onClick={dismissNow}
+                  className="truncate font-bold text-ink hover:text-brand-strong hover:underline"
+                >
+                  {customerName}
+                </Link>
+              ) : (
+                <span className={`truncate font-semibold ${item.party ? "text-ink" : "text-ink-2"}`}>
+                  {customerName}
+                </span>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {discountVal > 0 && (
+                <span
+                  className="tnum inline-flex items-center gap-0.5 rounded-md bg-coconut-soft px-1.5 py-0.5 text-[0.64rem] font-bold text-coconut-ink"
+                  title="Total line discount granted on this bill"
+                >
+                  <Tag size={9.5} aria-hidden />
+                  -{money(discountVal)}
+                </span>
+              )}
+              {item.lines > 0 && (
+                <span className="tnum inline-flex items-center gap-1 rounded-md bg-canvas px-1.5 py-0.5 text-[0.66rem] font-semibold text-ink-2">
+                  <Package size={10.5} className="text-ink-3" aria-hidden />
+                  {item.lines} {item.lines === 1 ? "item" : "items"}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {visibleItems.length > 0 && (
+            <ul className="mt-1.5 space-y-1 border-t border-rule/70 pt-1.5 text-[0.72rem]">
+              {visibleItems.map((it, idx) => (
+                <li key={`${it.name}-${idx}`} className="flex items-baseline justify-between gap-2">
+                  <span className="min-w-0 truncate text-ink-2">
+                    <span className="mr-1 text-ink-3" aria-hidden>•</span>
+                    {it.name}
+                  </span>
+                  <span className="tnum shrink-0 font-mono text-[0.68rem] font-semibold text-ink-3">
+                    {qty(it.qty)}
+                    {it.unit ? ` ${it.unit}` : ""}
+                  </span>
+                </li>
+              ))}
+              {remainingBillLines > 0 && (
+                <li className="pt-0.5 text-[0.67rem] font-medium text-ink-3">
+                  {hiddenPreviewCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setExpandedItems(true)}
+                      className="font-semibold text-brand-strong hover:underline"
+                    >
+                      +{remainingBillLines} more {remainingBillLines === 1 ? "item" : "items"} on bill
+                    </button>
+                  ) : (
+                    <span>+{remainingBillLines} more {remainingBillLines === 1 ? "item" : "items"} on bill</span>
+                  )}
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+
+        {/* Perforated Thermal Receipt Divider */}
+        <div className="lsn-divider" aria-hidden />
+
+        {/* Zone 3 — Settlement Figures: Total, Tendered (+ split chips), and Hero BALANCE / BALANCE DUE */}
         {hideMoney ? (
           <div
             className="lsn-plate flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold text-ink-2"
@@ -418,30 +594,49 @@ function LiveSaleCard({
             <span>{item.balanceLabel}</span>
             <span className="inline-flex items-center gap-1.5">
               <EyeOff size={13} aria-hidden />
-              Hidden
+              Hidden (Ctrl+Shift+H)
             </span>
           </div>
         ) : (
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between gap-3 px-0.5 text-xs">
               <span className="font-medium text-ink-3">Total</span>
-              <span className="tnum font-semibold text-ink">{money(item.total)}</span>
-            </div>
-            <div className="flex items-baseline justify-between gap-3 px-0.5 text-xs">
-              <span className="font-medium text-ink-3">Tendered</span>
-              <span className="tnum font-semibold text-ink">{money(item.tendered)}</span>
-            </div>
-            <div className="lsn-plate flex items-baseline justify-between gap-3 rounded-xl px-3 py-2">
-              <span
-                className={`inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.08em] ${
-                  item.isBalanceDue ? "text-danger" : "text-brand-strong"
-                }`}
-              >
-                {item.isBalanceDue && <AlertTriangle size={13} strokeWidth={2.3} aria-hidden />}
-                {item.balanceLabel}
+              <span className="tnum font-semibold text-ink">
+                <span className="mr-1 text-[0.65rem] font-medium text-ink-3">LKR</span>
+                {money(item.total)}
               </span>
+            </div>
+
+            <div className="flex items-baseline justify-between gap-2 px-0.5 text-xs">
+              <div className="flex min-w-0 flex-wrap items-center gap-1">
+                <span className="font-medium text-ink-3">Tendered</span>
+                {tenderChips.map((tc) => (
+                  <span
+                    key={tc.label}
+                    className="tnum rounded bg-sunken px-1.5 py-0.5 text-[0.63rem] font-semibold text-ink-2"
+                  >
+                    {tc.label} {money(tc.amount)}
+                  </span>
+                ))}
+              </div>
+              <span className="tnum shrink-0 font-semibold text-ink">{money(item.tendered)}</span>
+            </div>
+
+            <div className="lsn-plate flex items-center justify-between gap-3 rounded-xl px-3 py-2.5">
+              <div className="min-w-0">
+                <div
+                  className={`inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.08em] ${
+                    item.isBalanceDue ? "text-danger" : "text-brand-strong"
+                  }`}
+                >
+                  {item.isBalanceDue && <AlertTriangle size={13} strokeWidth={2.3} aria-hidden />}
+                  <span>{item.balanceLabel}</span>
+                </div>
+                <div className="mt-0.5 text-[0.67rem] font-medium text-ink-3">{balanceSubtext}</div>
+              </div>
+
               <span
-                className={`tnum font-display text-[1.45rem] font-extrabold leading-none tracking-tight sm:text-[1.6rem] ${
+                className={`tnum shrink-0 font-display text-[1.5rem] font-extrabold leading-none tracking-tight sm:text-[1.68rem] ${
                   item.isBalanceDue ? "text-danger" : "text-ink"
                 }`}
               >
@@ -451,20 +646,22 @@ function LiveSaleCard({
           </div>
         )}
 
-        {/* Footer: Cash · 2:45 PM        View sale */}
+        {/* Zone 4 — Footer: Payment Mode · Sale Time · Cashier + View Sale CTA */}
         <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
-          <span
-            className="min-w-0 truncate font-medium text-ink-3"
-            title={[item.counterType, item.party].filter(Boolean).join(" · ") || undefined}
-          >
-            {footerMeta}
-            {item.isBalanceDue ? " · Until closed" : ""}
-          </span>
+          <div className="flex min-w-0 items-center gap-1.5 text-[0.72rem] font-medium text-ink-3">
+            <PaymentModeIcon payment={item.payment} />
+            <span className="truncate">
+              {item.payment || "Cash"}
+              {item.saleTime ? ` · ${item.saleTime}` : ""}
+              {item.createdBy ? ` · by ${item.createdBy}` : ""}
+              {pinned && !item.isBalanceDue ? " · Pinned" : ""}
+            </span>
+          </div>
 
           <Link
             href={viewHref}
             onClick={dismissNow}
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-rule bg-canvas px-2.5 text-xs font-semibold text-brand-strong transition-colors hover:border-brand hover:bg-brand-soft/55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            className="inline-flex h-7.5 shrink-0 items-center gap-1 rounded-lg border border-brand/35 bg-brand-soft/65 px-2.5 text-xs font-bold text-brand-strong transition-colors hover:bg-brand hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
           >
             View sale
             <ArrowUpRight size={12} aria-hidden />
@@ -472,7 +669,7 @@ function LiveSaleCard({
         </div>
       </div>
 
-      {/* 8-second auto-dismiss countdown hairline (omitted on sticky Balance due alerts) */}
+      {/* 8-second auto-dismiss countdown hairline (omitted when pinned or sticky Balance due) */}
       {!sticky && (
         <div className="lsn-progress-track" aria-hidden>
           <div className="lsn-progress-bar" style={{ animationDuration: `${AUTO_DISMISS_MS}ms` }} />
@@ -600,6 +797,8 @@ export function LiveSalesNotifier({
         total: null,
         tendered: null,
         balance: null,
+        discountTotal: null,
+        tenders: null,
         hidden: true,
         payment: null,
       });
@@ -654,20 +853,20 @@ export function LiveSalesNotifier({
     });
   }, []);
 
+  const clearAll = useCallback(() => {
+    setStack({ visible: [], queue: [] });
+  }, []);
+
   const alertClaimedSales = useCallback(
     (sales: LiveSaleNotification[], opts: { isLeader: boolean; forceSound?: boolean }) => {
       if (!sales.length) return;
       const appFocused = isAnyAppTabFocused();
 
       // Focused: popup only. Minimized / unfocused: Windows notification (+ queued card for when restored).
-      if (appFocused) {
-        enqueuePopupItems(sales);
-      } else {
-        enqueuePopupItems(sales);
-        if (opts.isLeader && winNotifRef.current) {
-          for (const sale of sales) {
-            void sendWindowsSaleNotification(sale, privacyRef.current, (href) => router.push(href));
-          }
+      enqueuePopupItems(sales);
+      if (!appFocused && opts.isLeader && winNotifRef.current) {
+        for (const sale of sales) {
+          void sendWindowsSaleNotification(sale, privacyRef.current, (href) => router.push(href));
         }
       }
 
@@ -745,13 +944,11 @@ export function LiveSalesNotifier({
     const poll = async () => {
       if (cancelled) return;
 
-      // Sync watermark from shared storage in case another tab advanced it.
       const sharedCode = readFreshWatermark();
       if (sharedCode !== null && (watermarkRef.current === null || sharedCode > watermarkRef.current)) {
         watermarkRef.current = sharedCode;
       }
 
-      // Single-leader lease prevents N open tabs from polling SQL Server N times and racing alerts.
       const tabId = tabIdRef.current || "tab-default";
       if (!claimPollerLease(tabId, Math.max(baseMs + 3_500, 8_500))) {
         schedule(baseMs);
@@ -867,18 +1064,32 @@ export function LiveSalesNotifier({
 
   if (!stack.visible.length) return null;
 
+  const showStackBar = stack.queue.length > 0 || stack.visible.length >= 2;
+
   return (
     <div
       data-public
       aria-label="New sale alerts"
-      className="no-print pointer-events-none fixed inset-x-3 top-[calc(4rem+env(safe-area-inset-top))] z-50 flex flex-col gap-2.5 sm:left-auto sm:right-4 sm:w-[22.5rem] lg:bottom-5 lg:right-5 lg:top-auto"
+      className="no-print pointer-events-none fixed inset-x-3 top-[calc(4rem+env(safe-area-inset-top))] z-50 flex flex-col gap-2.5 sm:left-auto sm:right-4 sm:w-[24.25rem] lg:bottom-5 lg:right-5 lg:top-auto"
     >
-      {stack.queue.length > 0 && (
-        <div className="pointer-events-auto self-end rounded-full border border-rule bg-surface/95 px-2.5 py-1 text-[0.68rem] font-semibold text-ink-2 shadow-sm">
-          <span className="inline-flex items-center gap-1">
-            <Layers size={11} className="text-brand-strong" aria-hidden />
-            +{stack.queue.length} more sale{stack.queue.length === 1 ? "" : "s"} queued
-          </span>
+      {showStackBar && (
+        <div className="pointer-events-auto flex items-center justify-end gap-1.5 self-end">
+          {stack.queue.length > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-rule bg-surface/95 px-2.5 py-1 text-[0.68rem] font-semibold text-ink-2 shadow-sm">
+              <Layers size={11} className="text-brand-strong" aria-hidden />
+              +{stack.queue.length} queued
+            </span>
+          )}
+          {stack.visible.length >= 2 && (
+            <button
+              type="button"
+              onClick={clearAll}
+              className="inline-flex items-center gap-1 rounded-full border border-rule bg-surface/95 px-2.5 py-1 text-[0.68rem] font-semibold text-ink-2 shadow-sm transition-colors hover:border-danger/40 hover:bg-danger-soft hover:text-danger"
+            >
+              <X size={11} aria-hidden />
+              Dismiss all ({stack.visible.length + stack.queue.length})
+            </button>
+          )}
         </div>
       )}
       {stack.visible.map((t) => (
@@ -896,7 +1107,13 @@ function buildSampleSale(opts: {
   payment: string;
   channel?: "counter" | "dealer";
   counterType?: string;
-  party?: string;
+  party?: string | null;
+  createdBy?: string;
+  discountTotal?: number;
+  tenders?: LiveSaleTenderBreakdown;
+  lines?: number;
+  topItems?: LiveSaleItemPreview[];
+  highValue?: boolean;
 }): LiveSaleNotification {
   const b = computeSaleBalance({ total: opts.total, tendered: opts.tendered });
   const now = new Date();
@@ -905,10 +1122,16 @@ function buildSampleSale(opts: {
   const h12 = h24 % 12 || 12;
   const saleTime = `${h12}:${String(now.getMinutes()).padStart(2, "0")} ${suffix}`;
 
+  const defaultItems: LiveSaleItemPreview[] = [
+    { name: "VOVO LANKEM - 1KG", qty: 2, unit: "Kgs." },
+    { name: "FOLIAR BOOST - 500ML", qty: 1, unit: "BTL" },
+  ];
+  const topItems = opts.topItems ?? defaultItems;
+
   return {
     vchCode: opts.vchCode,
     invoiceNo: opts.invoiceNo,
-    counterType: opts.counterType ?? "POS COUNTER 1",
+    counterType: opts.counterType ?? "RETAIL 1",
     channel: opts.channel ?? "counter",
     amount: b.total,
     total: b.total,
@@ -916,19 +1139,29 @@ function buildSampleSale(opts: {
     balance: b.balanceDisplay,
     balanceLabel: b.balanceLabel,
     isBalanceDue: b.isBalanceDue,
+    discountTotal: opts.discountTotal ?? 0,
+    tenders: opts.tenders ?? {
+      cash: b.tendered,
+      card: 0,
+      cheque: 0,
+      credit: b.isBalanceDue ? b.balanceDisplay : 0,
+    },
     hidden: false,
     payment: opts.payment,
     saleTime,
-    party: opts.party ?? "Walk-in Customer",
-    lines: 3,
+    party: opts.party === undefined ? "Walk-in Customer" : opts.party,
+    createdBy: opts.createdBy ?? "MKC",
+    lines: opts.lines ?? topItems.length,
+    topItems,
     detectedAt: now.toISOString(),
+    highValue: opts.highValue,
     preview: true,
   };
 }
 
 /** Interactive preview & verification buttons on Settings > Alerts & limits. */
 export function LiveSalePreviewButton() {
-  const seqRef = useRef(1041);
+  const seqRef = useRef(30901);
   const [countdown, setCountdown] = useState<number | null>(null);
 
   const fire = (payload: LiveSaleNotification | LiveSaleNotification[]) => {
@@ -947,12 +1180,41 @@ export function LiveSalePreviewButton() {
 
   const fireOverpayment = () => {
     const n = nextNo();
-    fire(buildSampleSale({ vchCode: 990000 + n, invoiceNo: `${n}`, total: 1850, tendered: 2000, payment: "Cash" }));
+    fire(
+      buildSampleSale({
+        vchCode: 990000 + n,
+        invoiceNo: `A-${n}`,
+        total: 1850,
+        tendered: 2000,
+        discountTotal: 150,
+        payment: "Cash",
+        counterType: "RETAIL 1",
+        party: "Rathnayake Farms",
+        lines: 3,
+        topItems: [
+          { name: "VOVO LANKEM - 1KG", qty: 2, unit: "Kgs." },
+          { name: "ZEES HARCROS - 400ML", qty: 1, unit: "BTL" },
+          { name: "SPRAYER NOZZLE BRASS", qty: 1, unit: "PCS" },
+        ],
+      }),
+    );
   };
 
   const fireExact = () => {
     const n = nextNo();
-    fire(buildSampleSale({ vchCode: 990000 + n, invoiceNo: `${n}`, total: 1850, tendered: 1850, payment: "Cash" }));
+    fire(
+      buildSampleSale({
+        vchCode: 990000 + n,
+        invoiceNo: `A-${n}`,
+        total: 1850,
+        tendered: 1850,
+        payment: "Cash + Card",
+        tenders: { cash: 1000, card: 850, cheque: 0, credit: 0 },
+        counterType: "RETAIL 2",
+        party: null,
+        lines: 2,
+      }),
+    );
   };
 
   const fireBalanceDue = () => {
@@ -960,22 +1222,32 @@ export function LiveSalePreviewButton() {
     fire(
       buildSampleSale({
         vchCode: 990000 + n,
-        invoiceNo: `${n}`,
+        invoiceNo: `W-${n}`,
+        channel: "dealer",
+        counterType: "WHOLESALE",
         total: 1850,
         tendered: 1000,
+        discountTotal: 240,
         payment: "Cash + Credit",
+        tenders: { cash: 1000, card: 0, cheque: 0, credit: 850 },
         party: "Gunathilaka Agro Stores",
+        lines: 4,
+        topItems: [
+          { name: "UREA BAUR - 50KG", qty: 4, unit: "BAG" },
+          { name: "MOP FERTILIZER - 50KG", qty: 2, unit: "BAG" },
+          { name: "VOVO LANKEM - 20KG", qty: 1, unit: "BAG" },
+        ],
       }),
     );
   };
 
   const fireFiveQuick = () => {
     const batch: LiveSaleNotification[] = [
-      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `${seqRef.current - 1}`, total: 1200, tendered: 1500, payment: "Cash" }),
-      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `${seqRef.current - 1}`, total: 640, tendered: 640, payment: "Card" }),
-      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `${seqRef.current - 1}`, total: 2750, tendered: 3000, payment: "Cash" }),
-      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `${seqRef.current - 1}`, total: 450, tendered: 500, payment: "Cash" }),
-      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `${seqRef.current - 1}`, total: 3200, tendered: 5000, payment: "Cash" }),
+      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 1200, tendered: 1500, payment: "Cash", lines: 2 }),
+      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 640, tendered: 640, payment: "Card", tenders: { cash: 0, card: 640, cheque: 0, credit: 0 }, lines: 1 }),
+      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `W-${seqRef.current - 1}`, channel: "dealer", counterType: "WHOLESALE", party: "Perera Agro", total: 2750, tendered: 3000, discountTotal: 250, payment: "Cash", lines: 3 }),
+      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 450, tendered: 500, payment: "Cash", lines: 1 }),
+      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 3200, tendered: 5000, payment: "Cash", lines: 4 }),
     ];
     fire(batch);
   };
@@ -990,7 +1262,17 @@ export function LiveSalePreviewButton() {
         window.clearInterval(iv);
         setCountdown(null);
         const n = nextNo();
-        fire(buildSampleSale({ vchCode: 990000 + n, invoiceNo: `${n}`, total: 1850, tendered: 2000, payment: "Cash" }));
+        fire(
+          buildSampleSale({
+            vchCode: 990000 + n,
+            invoiceNo: `A-${n}`,
+            total: 1850,
+            tendered: 2000,
+            discountTotal: 150,
+            payment: "Cash",
+            party: "Rathnayake Farms",
+          }),
+        );
       } else {
         setCountdown(left);
       }
@@ -1007,7 +1289,7 @@ export function LiveSalePreviewButton() {
         Overpayment (150.00)
       </button>
       <button type="button" onClick={fireExact} className={btnCls}>
-        Exact (0.00)
+        Exact · Split (0.00)
       </button>
       <button
         type="button"

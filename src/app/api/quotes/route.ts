@@ -11,6 +11,7 @@ import {
   type QuoteLineItem,
   type QuoteStatus,
 } from "@/lib/quotes-store";
+import { triggerSmsForQuote } from "@/lib/sms-service";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,7 @@ export async function POST(request: NextRequest) {
       detail: `${updated.quoteNo} (${updated.customerName}) -> ${updated.status}`,
       path: "/quotes",
     });
+    void triggerSmsForQuote(updated, auth.user.username).catch(() => undefined);
     revalidatePath("/quotes");
     return Response.json({ ok: true, quote: updated }, { headers: { "Cache-Control": "no-store" } });
   }
@@ -76,6 +78,7 @@ export async function POST(request: NextRequest) {
       detail: `${quote.quoteNo} for ${quote.customerName} (${quote.items.length} items, Rs ${quote.grandTotal})`,
       path: "/quotes",
     });
+    void triggerSmsForQuote(quote, auth.user.username).catch(() => undefined);
     revalidatePath("/quotes");
     return Response.json({ ok: true, quote }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {

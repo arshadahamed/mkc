@@ -14,6 +14,20 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.6.0] - 2026-12-16
+
+### Added
+- **Text.lk v3 SMS Gateway, Editable Templates & Delivery History** (`Settings → SMS gateway`, `/api/admin/sms`, `src/lib/sms-service.ts`, `src/lib/sms-templates.ts`):
+  - Server-only Text.lk v3 REST client (`POST https://app.text.lk/api/v3/sms/send` with `Authorization: Bearer <token>` and `type: "plain"` supporting English GSM-7, Sinhala `සිංහල`, and Tamil `தமிழ்` Unicode), handling both documented response formats (`status: "success" | true` and `data.uid | data.sms_id`), 10-second timeout without auto-retry, and automatic token redaction.
+  - Reusable Sri Lanka mobile normalizer (`0771234567`, `+94771234567` → `94771234567`), skipping missing/landline/invalid numbers with recorded reasons, and resolving party phones across record fields, Collections overrides, Customer Locations, Supplier Contacts, and read-only BUSY `MasterAddressInfo`.
+  - Non-blocking post-save event triggers (all starting switched **off**) with at-most-once `(event, recordKey)` deduplication across 10 system events: BUSY Sales (`sale_completed`, `credit_sale_due`), BUSY Receipts (`payment_received`), Collections promises & cheque status changes, Quotations (`quote_sent`), Route Dispatches & POD check-ins, Purchase Orders (`po_sent`), and End-of-Day Z-Reports (`day_close_saved`).
+  - Admin SMS Settings Studio (`/admin/settings?tab=sms`) with connection status, rate-limited **Send test SMS** button with credit warning, master & per-event switches, editable templates with click-to-insert `{placeholder}` chips, live sample preview, GSM-7 (`160`/`153`) vs Unicode (`70`/`67`) part counter & multi-part cost warning, reset-to-default, and filterable SMS history (`data/sms-history.json`) with manual **Resend** and **Check status** (`Delivered` confirmation).
+
+### Changed
+- **Live Sale Thermal Ticket Popup Redesign** (`src/components/live-sales-notifier.tsx`, `src/app/globals.css`, `/api/sales/live`, `src/lib/queries/vouchers.ts`):
+  - Upgraded in-app Live Sale corner popups to a 4-zone light/dark thermal settlement ticket featuring channel-tinted rims (Retail, Wholesale, Balance Due), clickable customer link (`ParentGrp = 116`), item mini-tape (`topItems` with `+N more` expander), line-discount savings pill, split tender chips (`Cash / Card / Chq / Credit`), cashier attribution (`Tran1.CreatedBy` / `CheckList`), keep-open `Pin`, and floating `+N queued` / `Dismiss all` controls.
+
+---
 ## [1.5.1] - 2026-12-15
 
 ### Added

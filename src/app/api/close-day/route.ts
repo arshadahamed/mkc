@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { adminAllowedHere, isSameOrigin, requireApiUser } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import { deleteDayClose, listDayCloses, saveDayClose } from "@/lib/day-close-store";
+import { triggerSmsForDayClose } from "@/lib/sms-service";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,7 @@ export async function POST(request: NextRequest) {
       detail: `${record.date} · Counted Rs ${record.countedCash} vs Expected Rs ${record.expectedCash} (Var ${record.variance >= 0 ? "+" : ""}${record.variance})`,
       path: `/close-day?day=${record.date}`,
     });
+    void triggerSmsForDayClose(record, auth.user.username).catch(() => undefined);
     revalidatePath("/close-day");
     return Response.json({ ok: true, record }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {

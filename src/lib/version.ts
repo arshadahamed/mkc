@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.5.1";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.6.0";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-15";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-16";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,16 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.6.0",
+    date: "2026-12-16",
+    title: "Text.lk v3 SMS Gateway, Editable Templates & Thermal Live Sale Popups",
+    highlights: [
+      "Integrated Text.lk v3 SMS Gateway (/admin/settings?tab=sms, /api/admin/sms) with server-only Bearer token security, rate-limited connection test button, Sri Lanka 947XXXXXXXX mobile normalization, and 10 non-blocking deduplicated post-save event triggers (all off by default).",
+      "Added an Editable SMS Template Studio with click-to-insert field placeholders, live sample preview, GSM-7 (160) vs Sinhala/Tamil/Emoji Unicode (70) SMS part counter & multi-part billing warnings, plus filterable SMS Delivery History with manual Resend and Text.lk Delivered status checks.",
+      "Redesigned Live Sale corner popups into a 4-zone light/dark thermal settlement ticket showing customer links, top billed items, discount savings, split tender chips, cashier attribution, Pin keep-open toggle, and floating queue controls.",
+    ],
+  },
   {
     version: "1.5.1",
     date: "2026-12-15",

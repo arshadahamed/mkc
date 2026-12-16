@@ -14,6 +14,9 @@ export async function register() {
     // Proactive owner push alerts & daily closing digest scheduler (Telegram / Webhook).
     const { ensurePushSchedule } = await import("@/lib/push-channels");
     ensurePushSchedule();
+    // Read-only BUSY Sales & Receipt SMS watcher (Text.lk v3; active only when enabled in Settings).
+    const { ensureSmsBusySchedule } = await import("@/lib/sms-service");
+    ensureSmsBusySchedule();
     const { getPool, screenEngine, withEngine } = await import("@/lib/db");
     const engine = await screenEngine();
     if (engine === "mssql") await getPool();

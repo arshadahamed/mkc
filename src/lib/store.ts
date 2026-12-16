@@ -5,6 +5,12 @@ import { randomUUID } from "node:crypto";
 import type { AuthApp } from "@/lib/auth/auth-apps";
 import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { DEFAULT_COST_CODE, normalizeCostCodeDigits, type CostCodeSettings } from "@/lib/cost-code";
+import {
+  DEFAULT_SMS_EVENTS,
+  DEFAULT_SMS_TEMPLATES,
+  SMS_EVENT_KEYS,
+  type SmsEventKey,
+} from "@/lib/sms-templates";
 
 /**
  * Small file-based store for the web app's own data (users, settings, activity log).
@@ -133,6 +139,7 @@ export interface Settings {
   liveSales: LiveSalesSettings;
   negativeStockAlerts: NegativeStockAlertSettings;
   pushChannels: PushChannelSettings;
+  sms: SmsSettings;
   performance: PerformanceSettings;
 }
 
@@ -354,6 +361,18 @@ export interface AiSettings {
 /** Who needs an administrator's approval before signing in from a new device. */
 export interface DevicePolicy {
   approval: "off" | "viewers" | "everyone";
+}
+
+/** Text.lk v3 SMS gateway configuration, per-event switches (all off by default), and editable templates. */
+export interface SmsSettings {
+  /** Master switch for automatic event SMS (starts false). */
+  enabled: boolean;
+  /** Optional mobile number for owner-facing SMS events such as End-of-Day Z-Report. */
+  ownerPhone: string;
+  /** Per-event automatic SMS toggles (every event starts false). */
+  events: Record<SmsEventKey, boolean>;
+  /** Editable SMS template string per event. */
+  templates: Record<SmsEventKey, string>;
 }
 
 export interface ActivityEntry {
@@ -765,6 +784,12 @@ export const DEFAULT_SETTINGS: Settings = {
     alertDeletedVouchers: true,
     alertChequeMaturity: true,
   },
+  sms: {
+    enabled: false,
+    ownerPhone: "",
+    events: { ...DEFAULT_SMS_EVENTS },
+    templates: { ...DEFAULT_SMS_TEMPLATES },
+  },
   performance: {
     cacheEnabled: true,
     versionCheckSeconds: 20,
@@ -829,6 +854,19 @@ function withDefaults(raw: Partial<Settings>): Settings {
       ...d.pushChannels,
       ...raw.pushChannels,
       dailyDigestHour: Math.min(23, Math.max(0, Math.floor(Number(raw.pushChannels?.dailyDigestHour ?? d.pushChannels.dailyDigestHour)))),
+    },
+    sms: {
+      enabled: Boolean(raw.sms?.enabled),
+      ownerPhone: typeof raw.sms?.ownerPhone === "string" ? raw.sms.ownerPhone.trim().slice(0, 40) : d.sms.ownerPhone,
+      events: Object.fromEntries(
+        SMS_EVENT_KEYS.map((k) => [k, Boolean(raw.sms?.events?.[k])]),
+      ) as Record<SmsEventKey, boolean>,
+      templates: Object.fromEntries(
+        SMS_EVENT_KEYS.map((k) => {
+          const saved = raw.sms?.templates?.[k];
+          return [k, typeof saved === "string" && saved.trim() ? saved : d.sms.templates[k]];
+        }),
+      ) as Record<SmsEventKey, string>,
     },
     performance: { ...d.performance, ...raw.performance },
   };

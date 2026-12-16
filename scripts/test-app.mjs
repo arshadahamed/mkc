@@ -1365,13 +1365,333 @@ try {
     const vouchersSrc = fs.readFileSync(path.join(srcRoot, "lib", "queries", "vouchers.ts"), "utf8");
     const liveMatch = vouchersSrc.match(/export async function getNewSalesAfter[\s\S]*?queryMany\(\s*`([\s\S]*?)`/);
     assert.ok(liveMatch, "getNewSalesAfter SQL must exist in vouchers.ts");
-    const liveSql = liveMatch[1].replace(/\$\{VCH\.SALES\}/g, "9");
+    const liveSql = liveMatch[1]
+      .replace(/\$\{VCH\.SALES\}/g, "9")
+      .replace(/\$\{GROUP\.CUSTOMERS\}/g, "116")
+      .replace(/\$\{GROUP\.CASH_IN_HAND\}/g, "111");
     assertReadOnly(liveSql);
     const translated = toMySql(liveSql, { after: 54000 });
     assert.ok(
-      translated.sql.includes("CashRecdAmt") && translated.sql.includes("LIMIT 20"),
-      "Live sales SQL must include CashRecdAmt and translate TOP 20 -> LIMIT 20",
+      translated.sql.includes("CashRecdAmt") && translated.sql.includes("CreatedBy") && translated.sql.includes("LIMIT 20"),
+      "Live sales SQL must include CashRecdAmt, CreatedBy, and translate TOP 20 -> LIMIT 20",
     );
+
+    const linesMatch = vouchersSrc.match(/const \[lineRows, auditRows\] = await queryMany\(\s*`([\s\S]*?)`/);
+    assert.ok(linesMatch, "getNewSalesAfter line-items & CheckList SQL must exist in vouchers.ts");
+    const linesSql = linesMatch[1].replace(/\$\{vchCodes\.join\(","\)\}/g, "54227,54228");
+    assertReadOnly(linesSql);
+    const linesTranslated = toMySql(linesSql, {});
+    assert.ok(
+      linesTranslated.sql.includes("IFNULL(") && linesTranslated.sql.includes("Tran2") && linesTranslated.sql.includes("CheckList"),
+      "Line items & CheckList SQL must translate cleanly",
+    );
+  });
+
+  // ---- 6h. Text.lk v3 SMS Gateway (Strictly Mocked — Never Sends Real SMS) ----
+  await runTest("Text.lk SMS template engine, GSM-7 vs Sinhala/Tamil/Emoji part calculator, and Sri Lanka phone normalizer", () => {
+    const tpl = loadTs("lib/sms-templates.ts");
+
+    // 1. All automatic SMS switches default to OFF
+    assert.equal(Object.values(tpl.DEFAULT_SMS_EVENTS).every((v) => v === false), true);
+    assert.equal(tpl.SMS_EVENTS.length, 10);
+
+    // 2. Sri Lanka phone normalization (local 07x, +94, 0094, 9-digit, multi-number with landline)
+    assert.deepEqual(tpl.normalizeSriLankaSmsPhone("0771234567"), { ok: true, phone: "94771234567" });
+    assert.deepEqual(tpl.normalizeSriLankaSmsPhone("+94 77-123-4567"), { ok: true, phone: "94771234567" });
+    assert.deepEqual(tpl.normalizeSriLankaSmsPhone("0094 71 987 6543"), { ok: true, phone: "94719876543" });
+    assert.deepEqual(tpl.normalizeSriLankaSmsPhone("761112233"), { ok: true, phone: "94761112233" });
+    assert.deepEqual(tpl.normalizeSriLankaSmsPhone("0372223344 / 0771234567"), { ok: true, phone: "94771234567" });
+
+    // Invalid, missing & landline rejection with explicit reason
+    const missing = tpl.normalizeSriLankaSmsPhone("   ");
+    assert.equal(missing.ok, false);
+    assert.match(missing.reason, /missing/i);
+
+    const landline = tpl.normalizeSriLankaSmsPhone("037 222 3344");
+    assert.equal(landline.ok, false);
+    assert.match(landline.reason, /landline/i);
+
+    const bad = tpl.normalizeSriLankaSmsPhone("12345");
+    assert.equal(bad.ok, false);
+    assert.match(bad.reason, /invalid/i);
+
+    // 3. GSM-7 (160 single / 153 multi) vs Unicode Sinhala, Tamil & Emoji (70 single / 67 multi)
+    const gsmSingle = tpl.measureSms("A".repeat(160));
+    assert.equal(gsmSingle.encoding, "gsm7");
+    assert.equal(gsmSingle.parts, 1);
+    assert.equal(gsmSingle.isMultiPart, false);
+
+    const gsmMulti = tpl.measureSms("A".repeat(161));
+    assert.equal(gsmMulti.encoding, "gsm7");
+    assert.equal(gsmMulti.parts, 2);
+    assert.equal(gsmMulti.isMultiPart, true);
+
+    const sinhala = tpl.measureSms("ආයුබෝවන් M.K.C. Trade Center වෙතින් ඔබගේ බිල්පත ලැබුණි.");
+    assert.equal(sinhala.encoding, "unicode");
+    assert.equal(sinhala.singleLimit, 70);
+    assert.equal(sinhala.parts, 1);
+
+    const tamilMulti = tpl.measureSms("வணக்கம் ".repeat(12)); // 96 UTF-16 code units -> 2 Unicode parts (67/part)
+    assert.equal(tamilMulti.encoding, "unicode");
+    assert.equal(tamilMulti.parts, 2);
+    assert.equal(tamilMulti.isMultiPart, true);
+
+    // 4. Template validation blocks empty, unknown placeholder, or unclosed braces
+    assert.equal(tpl.validateSmsTemplate("sale_completed", "   ").ok, false);
+    const unknownPh = tpl.validateSmsTemplate("sale_completed", "Hello {customer_name}, secret {api_token}");
+    assert.equal(unknownPh.ok, false);
+    assert.match(unknownPh.error, /Unknown placeholder "\{api_token\}"/);
+    assert.equal(tpl.validateSmsTemplate("sale_completed", "Broken {customer_name").ok, false);
+
+    // 5. Rendering blocks any unfilled placeholder
+    const unfilled = tpl.renderSmsTemplate(
+      "sale_completed",
+      "Bill #{invoice_no} for {customer_name}: Rs.{total}",
+      { invoice_no: "A-100", customer_name: "", total: "1,500.00" },
+    );
+    assert.equal(unfilled.ok, false);
+    assert.match(unfilled.error, /\{customer_name\}/);
+  });
+
+  await runTest("Text.lk v3 SMS service: mocked connection test, both response formats, 10 events, dedup, template edit/reset, outage resilience, manual resend & token secrecy", async () => {
+    const store = loadTs("lib/store.ts");
+    const tpl = loadTs("lib/sms-templates.ts");
+    const sms = loadTs("lib/sms-service.ts");
+
+    const prevToken = process.env.TEXTLK_API_TOKEN;
+    const prevSender = process.env.TEXTLK_SENDER_ID;
+    const prevBase = process.env.TEXTLK_BASE_URL;
+
+    const FAKE_TOKEN = "TLK_FAKE_UNIT_TEST_SECRET_9988776655";
+    process.env.TEXTLK_API_TOKEN = FAKE_TOKEN;
+    process.env.TEXTLK_SENDER_ID = "MKCTC";
+    process.env.TEXTLK_BASE_URL = "https://app.text.lk/api/v3";
+
+    const calls = [];
+    let mockHandler = async () => new Response(JSON.stringify({ status: "success", data: { uid: "tlk_default" } }), { status: 200 });
+
+    sms.setSmsFetchForTests(async (url, init) => {
+      calls.push({ url: String(url), init });
+      return mockHandler(String(url), init);
+    });
+    sms.resetSmsTestStateForTests();
+
+    try {
+      // 0. Default settings must have automatic SMS turned OFF
+      const initialSettings = await store.getSettings();
+      assert.equal(initialSettings.sms.enabled, false);
+      for (const k of tpl.SMS_EVENT_KEYS) {
+        assert.equal(initialSettings.sms.events[k], false, `Event ${k} must start OFF`);
+      }
+
+      // Block legacy /api/http/ endpoint
+      assert.ok(sms.validateTextLkBaseUrl("https://app.text.lk/api/http") !== null);
+      assert.ok(sms.validateTextLkBaseUrl("http://app.text.lk/api/v3") !== null);
+      assert.equal(sms.validateTextLkBaseUrl("https://app.text.lk/api/v3"), null);
+
+      // Public connection info never leaks token
+      const connInfo = sms.getPublicSmsConnectionInfo();
+      assert.equal(connInfo.configured, true);
+      assert.equal(connInfo.senderId, "MKCTC");
+      assert.equal(JSON.stringify(connInfo).includes(FAKE_TOKEN), false);
+
+      // 1. Test SMS with valid token (Format A: status="success", data.uid) + wrong token error + token redaction
+      mockHandler = async (url, init) => {
+        assert.equal(url, "https://app.text.lk/api/v3/sms/send");
+        assert.equal(init.method, "POST");
+        assert.equal(init.headers.Authorization, `Bearer ${FAKE_TOKEN}`);
+        assert.equal(init.headers.Accept, "application/json");
+        const body = JSON.parse(init.body);
+        assert.equal(body.type, "plain");
+        assert.equal(body.sender_id, "MKCTC");
+        assert.equal(body.recipient, "94771234567");
+        return new Response(JSON.stringify({ status: "success", data: { uid: "uid_test_101", status: "queued" } }), { status: 200 });
+      };
+      const testOk = await sms.sendTestSms({ rawPhone: "077 123 4567", triggeredBy: "admin" });
+      assert.equal(testOk.ok, true);
+      assert.equal(testOk.entry?.status, "sent", "Accepted SMS must be 'sent', not 'delivered' until confirmed");
+      assert.equal(testOk.entry?.providerId, "uid_test_101");
+
+      // Rapid repeat test click hits server cooldown without calling Text.lk again
+      const countBeforeCooldown = calls.length;
+      const cooldownRes = await sms.sendTestSms({ rawPhone: "0771234567", triggeredBy: "admin" });
+      assert.equal(cooldownRes.ok, false);
+      assert.ok(cooldownRes.cooldownSeconds >= 1);
+      assert.equal(calls.length, countBeforeCooldown);
+
+      // Wrong token / 401 response that accidentally echoes the secret token must be redacted everywhere
+      sms.resetSmsTestStateForTests();
+      mockHandler = async () =>
+        new Response(
+          JSON.stringify({ status: "error", message: `Unauthenticated token ${FAKE_TOKEN} (Bearer ${FAKE_TOKEN})` }),
+          { status: 401 },
+        );
+      const testBadTok = await sms.sendTestSms({ rawPhone: "+94771234567", triggeredBy: "admin" });
+      assert.equal(testBadTok.ok, false);
+      assert.match(testBadTok.error, /HTTP 401/);
+      assert.equal(testBadTok.error.includes(FAKE_TOKEN), false, "Error must never contain raw token");
+      assert.equal(testBadTok.entry?.error?.includes(FAKE_TOKEN), false, "Logged error must never contain raw token");
+
+      // Also verify Format B (status: true, data: { sms_id: "90881" })
+      mockHandler = async () =>
+        new Response(JSON.stringify({ status: true, data: { sms_id: 90881 } }), { status: 200 });
+
+      // Enable master + all 10 events for isolated event verification
+      await store.updateSettings((s) => ({
+        ...s,
+        companyName: "M.K.C. Trade Center",
+        business: { ...s.business, phone: "0372253344" },
+        sms: {
+          ...s.sms,
+          enabled: true,
+          ownerPhone: "0770001122",
+          events: Object.fromEntries(tpl.SMS_EVENT_KEYS.map((k) => [k, true])),
+        },
+      }));
+
+      // 2. All 10 events render real values and deduplicate once per (event, recordKey) even on concurrent double-trigger
+      const eventPayloads = [
+        ["sale_completed", "vch:5001", "0771112233", { customer_name: "Lalith Agro", invoice_no: "A-5001", total: "1,850.00", paid: "2,000.00", balance: "150.00", date: "16 Dec 2026" }],
+        ["credit_sale_due", "vch:5002", "+94772223344", { customer_name: "Lalith Agro", invoice_no: "W-5002", total: "13,870.00", paid: "0.00", balance_due: "13,870.00", date: "16 Dec 2026" }],
+        ["payment_received", "rec:6001", "0713334455", { customer_name: "Lalith Agro", receipt_no: "R-6001", amount: "25,000.00", payment_mode: "Cash", date: "16 Dec 2026" }],
+        ["collection_followup", "fu:1", "0774445566", { customer_name: "Lalith Agro", promised_amount: "50,000.00", promised_date: "20 Dec 2026", date: "16 Dec 2026" }],
+        ["cheque_status_changed", "chq:1:bounced", "0775556677", { customer_name: "Lalith Agro", cheque_no: "482910", bank: "BOC", amount: "45,000.00", status: "BOUNCED", date: "16 Dec 2026" }],
+        ["quote_sent", "qt:1", "0776667788", { customer_name: "Rathnayake Farms", quote_no: "QT-2026-0001", item_count: "4", total: "18,450.00", valid_until: "23 Dec 2026" }],
+        ["dispatch_out", "dsp:1:stop:701", "0777778899", { customer_name: "Rathnayake Farms", dispatch_no: "DSP-2026-0001", invoice_nos: "W-1520", total: "13,870.00", driver: "Kamal (WP LB-4521)", date: "16 Dec 2026" }],
+        ["dispatch_delivered", "dsp:1:pod:701:delivered", "0778889900", { customer_name: "Rathnayake Farms", dispatch_no: "DSP-2026-0001", status: "DELIVERED", collected: "13,870.00", date: "16 Dec 2026" }],
+        ["po_sent", "po:1", "0769990011", { supplier_name: "Lankem Ceylon", rep_name: "Nimal", po_no: "PO-2026-0001", item_count: "6", total: "145,000.00", date: "16 Dec 2026" }],
+        ["day_close_saved", "day:2026-12-16", "0770001122", { date: "16 Dec 2026", net_sales: "482,500.00", bills_count: "94", counted_cash: "215,400.00", expected_cash: "215,400.00", variance: "0.00", closed_by: "admin" }],
+      ];
+
+      for (const [ev, key, phone, values] of eventPayloads) {
+        const before = calls.length;
+        const [first, second] = await Promise.all([
+          sms.sendEventSms({ event: ev, recordKey: key, rawPhone: phone, values, triggeredBy: "test" }),
+          sms.sendEventSms({ event: ev, recordKey: key, rawPhone: phone, values, triggeredBy: "test" }),
+        ]);
+        const actions = [first.action, second.action].sort();
+        assert.deepEqual(actions, ["duplicate", "sent"], `Event ${ev} must send once and deduplicate concurrent call`);
+        assert.equal(calls.length, before + 1, `Event ${ev} must call Text.lk exactly once`);
+        const winner = first.action === "sent" ? first : second;
+        assert.equal(winner.entry.providerId, "90881");
+        assert.equal(tpl.hasUnfilledPlaceholders(winner.entry.message), false);
+      }
+
+      // 3. Invalid / landline / missing phone skipped and logged without calling Text.lk
+      const beforeSkip = calls.length;
+      const skipRes = await sms.sendEventSms({
+        event: "sale_completed",
+        recordKey: "vch:landline-only",
+        rawPhone: "0372223344",
+        values: { customer_name: "Town Hardware", invoice_no: "A-5099", total: "500.00", paid: "500.00", balance: "0.00", date: "16 Dec 2026" },
+      });
+      assert.equal(skipRes.action, "skipped");
+      assert.equal(skipRes.entry.status, "skipped");
+      assert.match(skipRes.entry.error, /landline/i);
+      assert.equal(calls.length, beforeSkip);
+
+      // 4. Edited template (including Sinhala Unicode) is used for next SMS, and reset restores default
+      await store.updateSettings((s) => ({
+        ...s,
+        sms: {
+          ...s.sms,
+          templates: {
+            ...s.sms.templates,
+            quote_sent: "මිල ගණන් {quote_no}: {customer_name} සඳහා Rs.{total} ({valid_until} දක්වා).",
+          },
+        },
+      }));
+      const customRes = await sms.sendEventSms({
+        event: "quote_sent",
+        recordKey: "qt:sinhala-2",
+        rawPhone: "+94771234567",
+        values: { customer_name: "සමන්", quote_no: "QT-2026-0002", item_count: "2", total: "4,200.00", valid_until: "25 Dec 2026" },
+      });
+      assert.equal(customRes.action, "sent");
+      assert.ok(customRes.entry.message.includes("මිල ගණන් QT-2026-0002: සමන් සඳහා Rs.4,200.00"));
+      assert.equal(customRes.entry.encoding, "unicode");
+
+      // Reset template to default and verify next SMS uses default template
+      await store.updateSettings((s) => ({
+        ...s,
+        sms: {
+          ...s.sms,
+          templates: {
+            ...s.sms.templates,
+            quote_sent: tpl.DEFAULT_SMS_TEMPLATES.quote_sent,
+          },
+        },
+      }));
+      const resetRes = await sms.sendEventSms({
+        event: "quote_sent",
+        recordKey: "qt:default-3",
+        rawPhone: "0771234567",
+        values: { customer_name: "Rathnayake Farms", quote_no: "QT-2026-0003", item_count: "3", total: "9,100.00", valid_until: "28 Dec 2026" },
+      });
+      assert.equal(resetRes.action, "sent");
+      assert.ok(resetRes.entry.message.startsWith("Dear Rathnayake Farms, quotation QT-2026-0003"));
+
+      // 5. Text.lk outage / timeout never throws, never auto-retries, logs failed, and manual Resend + Delivery Check work
+      mockHandler = async () => {
+        const err = new Error("The operation was aborted due to timeout");
+        err.name = "TimeoutError";
+        throw err;
+      };
+      const beforeOutage = calls.length;
+      const outageRes = await sms.sendEventSms({
+        event: "payment_received",
+        recordKey: "rec:outage-1",
+        rawPhone: "0771234567",
+        values: { customer_name: "Lalith Agro", receipt_no: "R-7777", amount: "10,000.00", payment_mode: "Cash", date: "16 Dec 2026" },
+      });
+      assert.equal(outageRes.action, "failed");
+      assert.equal(calls.length, beforeOutage + 1, "Must NOT auto-retry on timeout");
+      assert.match(outageRes.entry.error, /timed out/i);
+
+      // Gateway recovers -> manual Resend succeeds, then Check status upgrades 'sent' -> 'delivered'
+      mockHandler = async (url) => {
+        if (url.endsWith("/sms/uid_recovered_77")) {
+          return new Response(JSON.stringify({ status: "success", data: { uid: "uid_recovered_77", status: "delivered" } }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ status: "success", data: { uid: "uid_recovered_77" } }), { status: 200 });
+      };
+      const resent = await sms.resendFailedSms(outageRes.entry.id, "admin");
+      assert.equal(resent.ok, true);
+      assert.equal(resent.entry?.status, "sent");
+      assert.equal(resent.entry?.providerId, "uid_recovered_77");
+      assert.equal(resent.entry?.resendCount, 1);
+
+      const delivered = await sms.refreshSmsDeliveryStatus(outageRes.entry.id);
+      assert.equal(delivered.ok, true);
+      assert.equal(delivered.entry?.status, "delivered");
+
+      // 6. Token secrecy audit across disk logs, .env.example, and SQL read-only/MySQL compatibility
+      const historyOnDisk = fs.readFileSync(path.join(tempDataDir, "sms-history.json"), "utf8");
+      const activityOnDisk = fs.readFileSync(path.join(tempDataDir, "activity.jsonl"), "utf8");
+      const envExample = fs.readFileSync(path.join(root, ".env.example"), "utf8");
+      assert.equal(historyOnDisk.includes(FAKE_TOKEN), false, "sms-history.json must never contain token");
+      assert.equal(activityOnDisk.includes(FAKE_TOKEN), false, "activity.jsonl must never contain token");
+      assert.ok(envExample.includes("TEXTLK_API_TOKEN=") && !envExample.includes(FAKE_TOKEN));
+
+      for (const [label, sqlText, params] of [
+        ["SQL_PARTY_PHONE", sms.SQL_PARTY_PHONE, { code: 501 }],
+        ["SQL_LATEST_RECEIPT_CODE", sms.SQL_LATEST_RECEIPT_CODE, {}],
+        ["SQL_NEW_RECEIPTS_AFTER", sms.SQL_NEW_RECEIPTS_AFTER, { after: 40000 }],
+      ]) {
+        assertReadOnly(sqlText);
+        const tr = toMySql(sqlText, params);
+        assert.ok(tr.sql.length > 25, `${label} must translate cleanly to MySQL`);
+      }
+    } finally {
+      sms.setSmsFetchForTests(null);
+      sms.resetSmsTestStateForTests();
+      if (prevToken === undefined) delete process.env.TEXTLK_API_TOKEN;
+      else process.env.TEXTLK_API_TOKEN = prevToken;
+      if (prevSender === undefined) delete process.env.TEXTLK_SENDER_ID;
+      else process.env.TEXTLK_SENDER_ID = prevSender;
+      if (prevBase === undefined) delete process.env.TEXTLK_BASE_URL;
+      else process.env.TEXTLK_BASE_URL = prevBase;
+    }
   });
 
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----
@@ -1505,11 +1825,11 @@ try {
     });
 
     await runTest(`LIVE Phase 3 APIs (/api/ai/chat, /api/admin/push-channels, /api/price-list/offline-snapshot) enforce auth & CSRF`, async () => {
-      for (const ep of ["/api/ai/chat", "/api/admin/push-channels", "/api/price-list/offline-snapshot"]) {
+      for (const ep of ["/api/ai/chat", "/api/admin/push-channels", "/api/admin/sms", "/api/price-list/offline-snapshot"]) {
         const getRes = await fetch(`${baseUrl}${ep}`, { redirect: "manual" });
         assert.equal(getRes.status, 401, `GET ${ep} must return 401`);
       }
-      for (const ep of ["/api/ai/chat", "/api/admin/push-channels"]) {
+      for (const ep of ["/api/ai/chat", "/api/admin/push-channels", "/api/admin/sms"]) {
         const postRes = await fetch(`${baseUrl}${ep}`, {
           method: "POST",
           redirect: "manual",

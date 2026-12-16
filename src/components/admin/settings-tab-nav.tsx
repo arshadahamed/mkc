@@ -8,6 +8,7 @@ import {
   Gauge,
   LayoutDashboard,
   Megaphone,
+  MessageSquareText,
   Palette,
   ShieldCheck,
   Sparkles,
@@ -29,6 +30,7 @@ const ICONS = {
   pricing: Tags,
   targets: Target,
   alerts: BellRing,
+  sms: MessageSquareText,
   notices: Megaphone,
   ai: Sparkles,
   performance: Gauge,
@@ -47,6 +49,7 @@ export function SettingsTabNav({
   activeKey,
   liveSalesEnabled,
   negativeStockEnabled = false,
+  smsEnabled = false,
   activeNotices,
   maintenanceModeEnabled = false,
 }: {
@@ -54,6 +57,7 @@ export function SettingsTabNav({
   activeKey: string;
   liveSalesEnabled: boolean;
   negativeStockEnabled?: boolean;
+  smsEnabled?: boolean;
   activeNotices: number;
   maintenanceModeEnabled?: boolean;
 }) {
@@ -108,6 +112,9 @@ export function SettingsTabNav({
                         <span className="size-2 rounded-full bg-danger" title="Negative stock sale alerts on" />
                       )}
                     </span>
+                  )}
+                  {t.key === "sms" && smsEnabled && (
+                    <span className="size-2 shrink-0 rounded-full bg-brand" title="Automatic Text.lk SMS notifications on" aria-hidden />
                   )}
                   {t.key === "notices" && activeNotices > 0 && (
                     <span className="tnum rounded-full bg-coconut-soft px-1.5 py-0.5 text-[0.65rem] font-bold text-coconut-ink">

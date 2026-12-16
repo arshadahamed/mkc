@@ -1,6 +1,6 @@
 import "server-only";
 import { query, queryMany } from "@/lib/db";
-import { VCH } from "@/lib/busy";
+import { GROUP, VCH } from "@/lib/busy";
 import { likeText } from "./common";
 
 export interface VoucherRow {
@@ -412,18 +412,28 @@ WHERE r.VchCode = @vchCode ORDER BY r.SrNo;
   };
 }
 
+export interface LiveSaleItemPreview {
+  name: string;
+  qty: number;
+  unit: string | null;
+}
+
 export interface LiveSaleRow {
   vchCode: number;
   vchNo: string;
   seriesCode: number | null;
   series: string | null;
+  partyCode: number | null;
   party: string | null;
+  createdBy: string | null;
   amount: number;
   cash: number;
   cashRecd: number;
   card: number;
   cheque: number;
+  discountTotal: number;
   lines: number;
+  topItems: LiveSaleItemPreview[];
   date: Date;
   createdAt: Date | null;
 }
@@ -453,13 +463,14 @@ SELECT TOP 20
        LTRIM(RTRIM(t.VchNo)) AS vchNo,
        t.VchSeriesCode AS seriesCode,
        s.Name AS series,
-       a.Name AS party,
+       CASE WHEN a.MasterType = 2 AND ISNULL(a.ParentGrp, 0) = ${GROUP.CUSTOMERS} THEN a.Code ELSE NULL END AS partyCode,
+       CASE WHEN a.MasterType = 2 AND ISNULL(a.ParentGrp, 0) <> ${GROUP.CASH_IN_HAND} THEN a.Name ELSE NULL END AS party,
+       NULLIF(LTRIM(RTRIM(t.CreatedBy)), '') AS createdBy,
        t.VchAmtBaseCur AS amount,
        ISNULL(p.CashAmt, 0) AS cash,
        ISNULL(p.CashRecdAmt, 0) AS cashRecd,
        ISNULL(p.CCAmt1 + p.CCAmt2 + p.CCAmt3, 0) AS card,
        ISNULL(p.ChequeAmt, 0) AS cheque,
-       (SELECT COUNT(*) FROM Tran2 x WHERE x.VchCode = t.VchCode AND x.RecType = 2) AS lines,
        t.Date AS date,
        t.CreationTime AS createdAt
 FROM Tran1 t
@@ -477,18 +488,89 @@ WHERE VchType = ${VCH.SALES} AND VchCode > @after;
     { fresh: true, database: null },
   );
 
-  const list = (rows as unknown as LiveSaleRow[]).map((r) => ({
-    ...r,
-    vchCode: Number(r.vchCode),
-    seriesCode: r.seriesCode === null || r.seriesCode === undefined ? null : Number(r.seriesCode),
-    amount: Number(r.amount ?? 0),
-    cash: Number(r.cash ?? 0),
-    cashRecd: Number(r.cashRecd ?? 0),
-    card: Number(r.card ?? 0),
-    cheque: Number(r.cheque ?? 0),
-    lines: Number(r.lines ?? 0),
-    createdAt: r.createdAt ?? null,
-  }));
+  const rawRows = rows as unknown as Array<Omit<LiveSaleRow, "discountTotal" | "lines" | "topItems">>;
+  const vchCodes = rawRows
+    .map((r) => Number(r.vchCode))
+    .filter((n) => Number.isSafeInteger(n) && n > 0);
+
+  const lineStats = new Map<number, { lines: number; discountTotal: number; topItems: LiveSaleItemPreview[] }>();
+  const creatorByCode = new Map<number, string>();
+  if (vchCodes.length > 0) {
+    const [lineRows, auditRows] = await queryMany(
+      `
+SELECT l.VchCode AS vchCode,
+       i.Name AS itemName,
+       ABS(l.D1) AS qty,
+       ISNULL(u.Name, mu.Name) AS unit,
+       ABS(l.D1) * ISNULL(l.D10, 0) AS discAmt
+FROM Tran2 l
+LEFT JOIN Master1 i ON i.Code = l.MasterCode1
+LEFT JOIN Master1 u ON u.Code = l.CM3
+LEFT JOIN Master1 mu ON mu.Code = l.CM2
+WHERE l.RecType = 2 AND l.VchCode IN (${vchCodes.join(",")})
+ORDER BY l.VchCode, l.SrNo;
+
+SELECT Code AS vchCode, NULLIF(LTRIM(RTRIM(UserName)), '') AS userName
+FROM CheckList
+WHERE Type = 2 AND Action = 1 AND Code IN (${vchCodes.join(",")})
+ORDER BY ActionTime;`,
+      {},
+      { fresh: true, database: null },
+    );
+
+    for (const ar of auditRows as unknown as Array<{ vchCode: number; userName: string | null }>) {
+      const code = Number(ar.vchCode);
+      if (ar.userName && !creatorByCode.has(code)) {
+        creatorByCode.set(code, String(ar.userName).trim());
+      }
+    }
+
+    for (const lr of lineRows as unknown as Array<{
+      vchCode: number;
+      itemName: string | null;
+      qty: number;
+      unit: string | null;
+      discAmt: number;
+    }>) {
+      const code = Number(lr.vchCode);
+      let entry = lineStats.get(code);
+      if (!entry) {
+        entry = { lines: 0, discountTotal: 0, topItems: [] };
+        lineStats.set(code, entry);
+      }
+      entry.lines += 1;
+      entry.discountTotal += Number(lr.discAmt ?? 0);
+      if (entry.topItems.length < 3 && lr.itemName) {
+        entry.topItems.push({
+          name: String(lr.itemName).trim(),
+          qty: Number(lr.qty ?? 0),
+          unit: lr.unit ? String(lr.unit).trim() : null,
+        });
+      }
+    }
+  }
+
+  const list: LiveSaleRow[] = rawRows.map((r) => {
+    const vchCode = Number(r.vchCode);
+    const st = lineStats.get(vchCode);
+    return {
+      ...r,
+      vchCode,
+      seriesCode: r.seriesCode === null || r.seriesCode === undefined ? null : Number(r.seriesCode),
+      partyCode: r.partyCode === null || r.partyCode === undefined ? null : Number(r.partyCode),
+      party: r.party ? String(r.party).trim() : null,
+      createdBy: (r.createdBy ? String(r.createdBy).trim() : null) ?? creatorByCode.get(vchCode) ?? null,
+      amount: Number(r.amount ?? 0),
+      cash: Number(r.cash ?? 0),
+      cashRecd: Number(r.cashRecd ?? 0),
+      card: Number(r.card ?? 0),
+      cheque: Number(r.cheque ?? 0),
+      discountTotal: Math.round(Number(st?.discountTotal ?? 0) * 100) / 100,
+      lines: st?.lines ?? 0,
+      topItems: st?.topItems ?? [],
+      createdAt: r.createdAt ?? null,
+    };
+  });
   // Chronological order so popups stack naturally oldest -> newest.
   list.reverse();
   const totalNew = Number(countRows[0]?.newCount ?? list.length);

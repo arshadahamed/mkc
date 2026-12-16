@@ -13,6 +13,7 @@ import {
   type PoStatus,
   type PurchaseOrderLine,
 } from "@/lib/procurement-store";
+import { triggerSmsForPurchaseOrder } from "@/lib/sms-service";
 
 export const dynamic = "force-dynamic";
 
@@ -85,6 +86,7 @@ export async function POST(request: NextRequest) {
       detail: `${updated.poNo} (${updated.supplierName}) -> ${updated.status}`,
       path: "/suppliers/reorder",
     });
+    void triggerSmsForPurchaseOrder(updated, auth.user.username).catch(() => undefined);
     revalidatePath("/suppliers");
     revalidatePath("/suppliers/reorder");
     return Response.json({ ok: true, order: updated }, { headers: { "Cache-Control": "no-store" } });
@@ -110,6 +112,7 @@ export async function POST(request: NextRequest) {
       detail: `${order.poNo} for ${order.supplierName} (${order.items.length} items, est Rs ${order.totalEst})`,
       path: "/suppliers/reorder",
     });
+    void triggerSmsForPurchaseOrder(order, auth.user.username).catch(() => undefined);
     revalidatePath("/suppliers");
     revalidatePath("/suppliers/reorder");
     return Response.json({ ok: true, order }, { headers: { "Cache-Control": "no-store" } });
