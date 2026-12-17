@@ -1,5 +1,6 @@
 import "server-only";
 import { promises as fs } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { dataPath, getSettings, updateSettings, type BrandAsset, type Branding } from "@/lib/store";
 
 /**
@@ -31,6 +32,23 @@ export function sniffImage(b: Uint8Array): string | null {
 
 const folder = () => dataPath("branding");
 
+async function renameSafe(src: string, dest: string) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      await fs.rename(src, dest);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if ((code === "EPERM" || code === "EBUSY" || code === "EACCES") && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 30 * (attempt + 1)));
+        continue;
+      }
+      await fs.rm(src, { force: true }).catch(() => undefined);
+      throw err;
+    }
+  }
+}
+
 export async function saveBrandAsset(kind: BrandKind, bytes: Uint8Array, by: string): Promise<BrandAsset | { error: string }> {
   const limit = BRAND_LIMITS[kind];
   if (!bytes.length) return { error: "Choose an image file." };
@@ -40,9 +58,9 @@ export async function saveBrandAsset(kind: BrandKind, bytes: Uint8Array, by: str
 
   await fs.mkdir(folder(), { recursive: true });
   const file = `${kind}.${EXT[type]}`;
-  const tmp = dataPath("branding", `${file}.tmp`);
+  const tmp = dataPath("branding", `${file}.${process.pid}.${Date.now()}.${randomUUID().slice(0, 6)}.tmp`);
   await fs.writeFile(tmp, bytes);
-  await fs.rename(tmp, dataPath("branding", file));
+  await renameSafe(tmp, dataPath("branding", file));
   const asset: BrandAsset = { file, type, bytes: bytes.length, updatedAt: new Date().toISOString(), by };
   let old: BrandAsset | undefined;
   await updateSettings((s) => {

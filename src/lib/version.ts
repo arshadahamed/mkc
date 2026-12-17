@@ -15,7 +15,7 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.6.1";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.6.2";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
 const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-17";
 const isProd = process.env.NODE_ENV === "production";
@@ -30,6 +30,16 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.6.2",
+    date: "2026-12-17",
+    title: "Security Audit Hardening & Reliability Bug Fixes",
+    highlights: [
+      "Redacted sealed Telegram/Webhook credentials from Settings backups, enforced ai.enabled and multi-turn customer name anonymization on BusyPos AI Copilot, and hardened outbound Webhook/Telegram/Text.lk clients against SSRF, redirects, and token leaks.",
+      "Fixed brute-force login lockout eviction under username floods, prevented viewers from overwriting admin Price Monitor thresholds, blocked prototype keys in Cheque Tracker, and added WAITFOR protection to sql-guard.",
+      "Fixed Text.lk SMS resend concurrency, burst watermarks, braces in real customer names, Sri Lanka local-date fallbacks, Market Basket default clamping/privacy mutation, and midnight (00:00) digest hour saving.",
+    ],
+  },
   {
     version: "1.6.1",
     date: "2026-12-17",

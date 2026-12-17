@@ -71,7 +71,45 @@ export function openWebhookUrl(sealed?: string): string | null {
   return sealed ? openSecret(sealed, WEBHOOK_PURPOSE) : null;
 }
 
-/** Rejects non-HTTP(S) and link-local / cloud metadata addresses to prevent SSRF. */
+/** Checks whether a hostname resolves structurally to loopback, link-local, RFC1918 private LAN, or IPv6 private space. */
+function isPrivateOrLoopbackHost(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host === "::1" ||
+    host === "::" ||
+    host === "0.0.0.0" ||
+    host.startsWith("fe80:") ||
+    host.startsWith("fc") ||
+    host.startsWith("fd")
+  ) {
+    return true;
+  }
+  // IPv6-mapped IPv4 e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1
+  if (host.startsWith("::ffff:")) {
+    const tail = host.slice(7);
+    if (tail.includes(":")) return true;
+    return isPrivateOrLoopbackHost(tail);
+  }
+  // Single integer / hex / octal IP representations (e.g. 2130706433, 0x7f000001)
+  if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) return true;
+
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  }
+  return false;
+}
+
+/** Rejects non-HTTPS, loopback, link-local, cloud metadata, and private LAN addresses to prevent SSRF. */
 export function validateWebhookUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return "Enter a webhook URL.";
@@ -81,18 +119,14 @@ export function validateWebhookUrl(raw: string): string | null {
   } catch {
     return "Webhook URL is not valid.";
   }
-  if (u.protocol !== "https:" && u.protocol !== "http:") {
-    return "Webhook URL must start with https:// or http://.";
+  if (u.protocol !== "https:") {
+    return "Webhook URL must start with https://.";
   }
-  const host = u.hostname.toLowerCase();
-  if (
-    host === "localhost" ||
-    host === "::1" ||
-    host.startsWith("127.") ||
-    host.startsWith("169.254.") ||
-    host === "0.0.0.0"
-  ) {
-    return "Webhook URL cannot target localhost or link-local metadata addresses.";
+  if (u.username || u.password) {
+    return "Webhook URL cannot contain embedded credentials.";
+  }
+  if (isPrivateOrLoopbackHost(u.hostname)) {
+    return "Webhook URL cannot target localhost, private LAN, or link-local metadata addresses.";
   }
   return null;
 }
@@ -161,11 +195,23 @@ export async function wasPushSent(key: string): Promise<boolean> {
 
 /* ---------- Transports ---------- */
 
+function redactTelegramError(err: unknown, botToken: string): string {
+  let msg = (err instanceof Error ? err.message : String(err || "Telegram connection failed")).slice(0, 300);
+  msg = msg.replace(/bot[0-9]+:[A-Za-z0-9_-]+/gi, "bot[REDACTED]");
+  if (botToken && botToken.length >= 4) {
+    msg = msg.split(botToken).join("[REDACTED]");
+    const enc = encodeURIComponent(botToken);
+    if (enc !== botToken) msg = msg.split(enc).join("[REDACTED]");
+  }
+  return msg;
+}
+
 async function sendTelegram(botToken: string, chatId: string, text: string): Promise<{ ok: boolean; error?: string }> {
   try {
     const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      redirect: "error",
       body: JSON.stringify({
         chat_id: chatId.trim(),
         text,
@@ -175,11 +221,11 @@ async function sendTelegram(botToken: string, chatId: string, text: string): Pro
     });
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { description?: string };
-      return { ok: false, error: body.description || `Telegram HTTP ${res.status}` };
+      return { ok: false, error: redactTelegramError(body.description || `Telegram HTTP ${res.status}`, botToken) };
     }
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: (err as Error).message || "Telegram connection failed" };
+    return { ok: false, error: redactTelegramError(err, botToken) };
   }
 }
 
@@ -190,6 +236,8 @@ async function sendWebhook(url: string, title: string, text: string, kind: PushD
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      // Block redirects so a public endpoint cannot 302-redirect into localhost/internal services.
+      redirect: "error",
       // Compatible with Slack (`text`), Discord (`content`), and generic JSON webhooks
       body: JSON.stringify({
         title,

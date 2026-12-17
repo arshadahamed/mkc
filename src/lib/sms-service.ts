@@ -4,7 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { GROUP, VCH } from "@/lib/busy";
 import { query } from "@/lib/db";
-import { date as fmtDate, money } from "@/lib/format";
+import { date as fmtDate, localDay, money } from "@/lib/format";
 import { computeBusyTendered, computeSaleBalance } from "@/lib/live-sale-math";
 import { getSettings, logActivity } from "@/lib/store";
 import {
@@ -92,12 +92,14 @@ type SmsFetchFn = typeof fetch;
 const globalHolder = globalThis as unknown as {
   __mkcSmsFetchOverride?: SmsFetchFn | null;
   __mkcSmsInFlight?: Set<string>;
+  __mkcSmsResendInFlight?: Set<string>;
   __mkcSmsLastTestAt?: number;
   __mkcSmsTimer?: ReturnType<typeof setInterval>;
   __mkcSmsTickBusy?: boolean;
 };
 
 const inFlightKeys = (globalHolder.__mkcSmsInFlight ??= new Set<string>());
+const inFlightResends = (globalHolder.__mkcSmsResendInFlight ??= new Set<string>());
 
 /** Allows automated tests to mock Text.lk HTTP calls without ever making real network requests. */
 export function setSmsFetchForTests(fn: SmsFetchFn | null): void {
@@ -108,6 +110,7 @@ export function setSmsFetchForTests(fn: SmsFetchFn | null): void {
 export function resetSmsTestStateForTests(): void {
   globalHolder.__mkcSmsLastTestAt = 0;
   inFlightKeys.clear();
+  inFlightResends.clear();
 }
 
 function getFetch(): SmsFetchFn {
@@ -123,6 +126,39 @@ interface SmsEnvCredentials {
   baseUrlError: string | null;
 }
 
+function isPrivateHost(rawHost: string): boolean {
+  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!host) return true;
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host === "::1" ||
+    host === "::" ||
+    host === "0.0.0.0" ||
+    host.startsWith("fe80:") ||
+    host.startsWith("fc") ||
+    host.startsWith("fd")
+  ) {
+    return true;
+  }
+  if (host.startsWith("::ffff:")) {
+    const tail = host.slice(7);
+    return tail.includes(":") ? true : isPrivateHost(tail);
+  }
+  if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) return true;
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}
+
 export function validateTextLkBaseUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim().replace(/\/+$/, "");
   if (!trimmed) return "TEXTLK_BASE_URL cannot be empty.";
@@ -135,18 +171,14 @@ export function validateTextLkBaseUrl(rawUrl: string): string | null {
   if (parsed.protocol !== "https:") {
     return "TEXTLK_BASE_URL must use https://.";
   }
+  if (parsed.username || parsed.password) {
+    return "TEXTLK_BASE_URL cannot contain embedded credentials.";
+  }
   if (/\/api\/http(\/|$)/i.test(parsed.pathname)) {
     return "Text.lk HTTP query-string API (/api/http/) is blocked for security; use v3 (/api/v3).";
   }
-  const host = parsed.hostname.toLowerCase();
-  if (
-    host === "localhost" ||
-    host === "::1" ||
-    host === "0.0.0.0" ||
-    host.startsWith("127.") ||
-    host.startsWith("169.254.")
-  ) {
-    return "TEXTLK_BASE_URL cannot target localhost or link-local addresses.";
+  if (isPrivateHost(parsed.hostname)) {
+    return "TEXTLK_BASE_URL cannot target localhost, private LAN, or link-local addresses.";
   }
   return null;
 }
@@ -239,6 +271,7 @@ export async function sendTextLkV3Sms(opts: {
     const doFetch = getFetch();
     res = await doFetch(url, {
       method: "POST",
+      redirect: "error",
       headers: {
         Authorization: `Bearer ${creds.token}`,
         "Content-Type": "application/json",
@@ -372,9 +405,24 @@ async function writeStoreUnsafe(store: SmsHistoryStoreFile): Promise<void> {
     dedupKeys: trimDedupKeys(store.dedupKeys),
     watermarks: store.watermarks,
   };
-  const tmp = `${historyFile()}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = `${historyFile()}.${process.pid}.${Date.now()}.${randomUUID().slice(0, 6)}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(normalized, null, 2), "utf8");
   await renameSafe(tmp, historyFile());
+}
+
+/** Releases a claimed dedupKey only if an internal error occurred BEFORE any gateway send attempt. */
+async function releaseDedupKey(dedupKey: string): Promise<void> {
+  try {
+    await serial(async () => {
+      const store = await readStoreUnsafe();
+      if (store.dedupKeys[dedupKey] && !store.entries.some((e) => e.dedupKey === dedupKey)) {
+        delete store.dedupKeys[dedupKey];
+        await writeStoreUnsafe(store);
+      }
+    });
+  } catch {
+    /* best-effort cleanup */
+  }
 }
 
 /** Atomically claims `${event}:${recordKey}` once across concurrent requests and restarts. */
@@ -563,6 +611,8 @@ export type SendEventSmsOutcome =
   | { action: "sent" | "delivered" | "failed" | "skipped"; entry: SmsHistoryEntry };
 
 export async function sendEventSms(input: SendEventSmsInput): Promise<SendEventSmsOutcome> {
+  let claimedDedupKey: string | null = null;
+  let gatewayAttempted = false;
   try {
     const settings = await getSettings();
     if (!settings.sms.enabled || !settings.sms.events[input.event]) {
@@ -577,6 +627,7 @@ export async function sendEventSms(input: SendEventSmsInput): Promise<SendEventS
     if (!claimed) {
       return { action: "duplicate" };
     }
+    claimedDedupKey = dedupKey;
 
     const creds = readSmsCredentials();
     const def = SMS_EVENT_MAP[input.event];
@@ -654,6 +705,7 @@ export async function sendEventSms(input: SendEventSmsInput): Promise<SendEventS
       return { action: "failed", entry: failedEntry };
     }
 
+    gatewayAttempted = true;
     const sendRes = await sendTextLkV3Sms({
       recipient: phoneNorm.phone,
       message: rendered.message,
@@ -688,7 +740,10 @@ export async function sendEventSms(input: SendEventSmsInput): Promise<SendEventS
 
     return { action: status, entry };
   } catch (err) {
-    // Never allow an unexpected SMS error to bubble up into a sale or app action
+    // Only release dedupKey if failure happened BEFORE calling Text.lk (never retry after send attempt).
+    if (claimedDedupKey && !gatewayAttempted) {
+      await releaseDedupKey(claimedDedupKey);
+    }
     void err;
     return { action: "disabled" };
   }
@@ -771,55 +826,63 @@ export async function resendFailedSms(
   historyId: string,
   triggeredBy: string,
 ): Promise<{ ok: boolean; entry?: SmsHistoryEntry; error?: string }> {
-  const store = await readStoreUnsafe();
-  const target = store.entries.find((e) => e.id === historyId);
-  if (!target) {
-    return { ok: false, error: "SMS history record not found." };
+  if (inFlightResends.has(historyId)) {
+    return { ok: false, error: "A resend is already in progress for this SMS." };
   }
-  if (target.status !== "failed") {
-    return { ok: false, error: "Only failed SMS messages can be resent." };
+  inFlightResends.add(historyId);
+  try {
+    const store = await readStoreUnsafe();
+    const target = store.entries.find((e) => e.id === historyId);
+    if (!target) {
+      return { ok: false, error: "SMS history record not found." };
+    }
+    if (target.status !== "failed") {
+      return { ok: false, error: "Only failed SMS messages can be resent." };
+    }
+
+    const norm = normalizeSriLankaSmsPhone(target.recipient || target.rawPhone);
+    if (!norm.ok) {
+      return { ok: false, error: norm.reason };
+    }
+    if (!target.message.trim() || hasUnfilledPlaceholders(target.message)) {
+      return { ok: false, error: "Cannot resend a message with empty text or unfilled placeholders." };
+    }
+
+    const creds = readSmsCredentials();
+    const sendRes = await sendTextLkV3Sms({
+      recipient: norm.phone,
+      message: target.message,
+      senderId: creds.senderId,
+    });
+    const nowIso = new Date().toISOString();
+
+    const updated = await updateHistoryEntry(historyId, (prev) => ({
+      ...prev,
+      updatedAt: nowIso,
+      recipient: norm.phone,
+      senderId: creds.senderId,
+      status: sendRes.ok ? sendRes.deliveryStatus : "failed",
+      providerId: sendRes.ok ? sendRes.providerId : prev.providerId,
+      providerStatus: sendRes.ok ? sendRes.providerStatus : prev.providerStatus,
+      error: sendRes.ok ? null : sendRes.error,
+      triggeredBy,
+      resendCount: (prev.resendCount || 0) + 1,
+      lastResentAt: nowIso,
+    }));
+
+    await logActivity({
+      username: triggeredBy,
+      action: sendRes.ok ? "Resent failed SMS" : "SMS resend attempt failed",
+      detail: `${target.eventLabel} -> ${norm.phone}${sendRes.ok ? ` (ID ${sendRes.providerId})` : ` (${sendRes.error})`}`,
+      path: "/admin/settings?tab=sms",
+    });
+
+    return sendRes.ok
+      ? { ok: true, entry: updated ?? undefined }
+      : { ok: false, entry: updated ?? undefined, error: sendRes.error };
+  } finally {
+    inFlightResends.delete(historyId);
   }
-
-  const norm = normalizeSriLankaSmsPhone(target.recipient || target.rawPhone);
-  if (!norm.ok) {
-    return { ok: false, error: norm.reason };
-  }
-  if (!target.message.trim() || hasUnfilledPlaceholders(target.message)) {
-    return { ok: false, error: "Cannot resend a message with empty text or unfilled placeholders." };
-  }
-
-  const creds = readSmsCredentials();
-  const sendRes = await sendTextLkV3Sms({
-    recipient: norm.phone,
-    message: target.message,
-    senderId: creds.senderId,
-  });
-  const nowIso = new Date().toISOString();
-
-  const updated = await updateHistoryEntry(historyId, (prev) => ({
-    ...prev,
-    updatedAt: nowIso,
-    recipient: norm.phone,
-    senderId: creds.senderId,
-    status: sendRes.ok ? sendRes.deliveryStatus : "failed",
-    providerId: sendRes.ok ? sendRes.providerId : prev.providerId,
-    providerStatus: sendRes.ok ? sendRes.providerStatus : prev.providerStatus,
-    error: sendRes.ok ? null : sendRes.error,
-    triggeredBy,
-    resendCount: (prev.resendCount || 0) + 1,
-    lastResentAt: nowIso,
-  }));
-
-  await logActivity({
-    username: triggeredBy,
-    action: sendRes.ok ? "Resent failed SMS" : "SMS resend attempt failed",
-    detail: `${target.eventLabel} -> ${norm.phone}${sendRes.ok ? ` (ID ${sendRes.providerId})` : ` (${sendRes.error})`}`,
-    path: "/admin/settings?tab=sms",
-  });
-
-  return sendRes.ok
-    ? { ok: true, entry: updated ?? undefined }
-    : { ok: false, entry: updated ?? undefined, error: sendRes.error };
 }
 
 export async function refreshSmsDeliveryStatus(
@@ -841,6 +904,7 @@ export async function refreshSmsDeliveryStatus(
     const doFetch = getFetch();
     res = await doFetch(`${creds.baseUrl}/sms/${encodeURIComponent(target.providerId)}`, {
       method: "GET",
+      redirect: "error",
       headers: {
         Authorization: `Bearer ${creds.token}`,
         Accept: "application/json",
@@ -895,9 +959,13 @@ export async function refreshSmsDeliveryStatus(
 /* ---------- Domain Event Trigger Helpers (All Fire-and-Forget Safe) ---------- */
 
 function formatIsoDayLabel(iso: string | null | undefined): string {
-  if (!iso) return fmtDate(new Date());
-  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00Z` : iso);
-  return fmtDate(d) || iso;
+  if (!iso) return fmtDate(new Date(`${localDay()}T00:00:00Z`));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    return fmtDate(new Date(`${iso}T00:00:00Z`)) || iso;
+  }
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return fmtDate(new Date(`${localDay(parsed)}T00:00:00Z`)) || iso;
 }
 
 export async function triggerSmsForFollowUp(
@@ -924,7 +992,7 @@ export async function triggerSmsForFollowUp(
       customer_name: followUp.partyName,
       promised_amount: money(followUp.promisedAmount),
       promised_date: formatIsoDayLabel(followUp.promisedDate),
-      date: formatIsoDayLabel(followUp.createdAt.slice(0, 10)),
+      date: formatIsoDayLabel(followUp.createdAt),
     },
     triggeredBy,
   });
@@ -967,7 +1035,7 @@ export async function triggerSmsForChequeStatus(
         bank,
         amount: money(amount),
         status: record.status.toUpperCase(),
-        date: fmtDate(new Date()),
+        date: formatIsoDayLabel(null),
       },
       triggeredBy,
     });
@@ -1087,7 +1155,7 @@ export async function triggerSmsForDispatchStop(
       dispatch_no: dispatch.dispatchNo,
       status: stop.status.toUpperCase(),
       collected: money(collected),
-      date: formatIsoDayLabel(stop.checkedInAt?.slice(0, 10)),
+      date: formatIsoDayLabel(stop.checkedInAt),
     },
     triggeredBy,
   });
@@ -1132,7 +1200,7 @@ export async function triggerSmsForPurchaseOrder(
       po_no: order.poNo,
       item_count: String(order.items.length),
       total: money(order.totalEst),
-      date: formatIsoDayLabel(order.updatedAt.slice(0, 10)),
+      date: formatIsoDayLabel(order.updatedAt),
     },
     triggeredBy,
   });
@@ -1220,7 +1288,7 @@ JOIN plines pl ON pl.VchCode = cb.VchCode AND pl.rn = 1
 JOIN Master1 cust ON cust.Code = pl.partyCode
 LEFT JOIN Master1 acc ON acc.Code = cb.accountCode
 LEFT JOIN MasterAddressInfo ad ON ad.MasterCode = pl.partyCode
-ORDER BY cb.VchCode DESC;
+ORDER BY cb.VchCode ASC;
 `;
 
 interface NewBusyReceiptRow {
@@ -1304,13 +1372,7 @@ export async function runScheduledSmsBusyTick(): Promise<void> {
         });
       } else {
         const { latestCode, sales } = await getNewSalesAfter(store.watermarks.saleVchCode);
-        if (latestCode > store.watermarks.saleVchCode) {
-          await serial(async () => {
-            const cur = await readStoreUnsafe();
-            cur.watermarks.saleVchCode = Math.max(cur.watermarks.saleVchCode ?? 0, latestCode);
-            await writeStoreUnsafe(cur);
-          });
-        }
+        let maxProcessedSale = store.watermarks.saleVchCode;
         for (const s of sales) {
           const hasPosTender = s.cash > 0.005 || s.cashRecd > 0.005 || s.card > 0.005 || s.cheque > 0.005;
           const tenderedVal = hasPosTender
@@ -1321,7 +1383,7 @@ export async function runScheduledSmsBusyTick(): Promise<void> {
           const amounts = computeSaleBalance({ total: s.amount, tendered: tenderedVal });
           const customerName = s.party?.trim() || "Customer";
           const invNo = s.vchNo || `#${s.vchCode}`;
-          const dateLabel = fmtDate(s.date) || fmtDate(new Date());
+          const dateLabel = fmtDate(s.date) || formatIsoDayLabel(null);
 
           if (amounts.isBalanceDue) {
             if (settings.sms.events.credit_sale_due) {
@@ -1358,6 +1420,15 @@ export async function runScheduledSmsBusyTick(): Promise<void> {
               triggeredBy: s.createdBy || "busy-pos",
             });
           }
+          if (s.vchCode > maxProcessedSale) maxProcessedSale = s.vchCode;
+        }
+        const nextSaleWatermark = sales.length > 0 ? maxProcessedSale : Math.max(maxProcessedSale, latestCode);
+        if (nextSaleWatermark > store.watermarks.saleVchCode) {
+          await serial(async () => {
+            const cur = await readStoreUnsafe();
+            cur.watermarks.saleVchCode = Math.max(cur.watermarks.saleVchCode ?? 0, nextSaleWatermark);
+            await writeStoreUnsafe(cur);
+          });
         }
       }
     }
@@ -1380,28 +1451,35 @@ export async function runScheduledSmsBusyTick(): Promise<void> {
             { after: freshStore.watermarks.receiptVchCode },
             { fresh: true, database: null },
           );
-          await serial(async () => {
-            const cur = await readStoreUnsafe();
-            cur.watermarks.receiptVchCode = Math.max(cur.watermarks.receiptVchCode ?? 0, latestRec);
-            await writeStoreUnsafe(cur);
-          });
-          const chronological = [...rows].reverse();
-          for (const r of chronological) {
+          let maxProcessedRec = freshStore.watermarks.receiptVchCode;
+          for (const r of rows) {
+            const vchCode = Number(r.vchCode);
             const customerName = String(r.partyName || "Customer").trim();
             await sendEventSms({
               event: "payment_received",
-              recordKey: `receipt:${r.vchCode}`,
+              recordKey: `receipt:${vchCode}`,
               rawPhone: r.partyPhone,
               partyCode: Number(r.partyCode),
               partyName: customerName,
               values: {
                 customer_name: customerName,
-                receipt_no: String(r.vchNo || `#${r.vchCode}`).trim(),
+                receipt_no: String(r.vchNo || `#${vchCode}`).trim(),
                 amount: money(r.amount),
                 payment_mode: formatReceiptMode(r.accountName),
-                date: fmtDate(r.date) || fmtDate(new Date()),
+                date: fmtDate(r.date) || formatIsoDayLabel(null),
               },
               triggeredBy: "busy-pos",
+            });
+            if (vchCode > maxProcessedRec) maxProcessedRec = vchCode;
+          }
+          // If fewer than 20 customer receipts matched (e.g. non-customer receipts), advance to latestRec;
+          // otherwise advance to the 20th processed receipt so bursts >20 continue cleanly next tick.
+          const nextRecWatermark = rows.length >= 20 ? maxProcessedRec : Math.max(maxProcessedRec, latestRec);
+          if (nextRecWatermark > freshStore.watermarks.receiptVchCode) {
+            await serial(async () => {
+              const cur = await readStoreUnsafe();
+              cur.watermarks.receiptVchCode = Math.max(cur.watermarks.receiptVchCode ?? 0, nextRecWatermark);
+              await writeStoreUnsafe(cur);
             });
           }
         }

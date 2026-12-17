@@ -151,7 +151,11 @@ export function SmsSettingsPanel({
       };
       if (Array.isArray(data.history)) setHistory(data.history);
       if (data.counts) setCounts(data.counts);
-      setCooldownSec(data.cooldownSeconds ?? 5);
+      if (typeof data.cooldownSeconds === "number" && data.cooldownSeconds > 0) {
+        setCooldownSec(data.cooldownSeconds);
+      } else if (res.status !== 400) {
+        setCooldownSec(5);
+      }
 
       if (!res.ok || !data.ok) {
         setTestNotice({

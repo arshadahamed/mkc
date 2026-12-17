@@ -123,8 +123,8 @@ export async function POST(request: NextRequest) {
         dailyDigestEnabled:
           body.dailyDigestEnabled !== undefined ? Boolean(body.dailyDigestEnabled) : p.dailyDigestEnabled,
         dailyDigestHour:
-          body.dailyDigestHour !== undefined
-            ? Math.min(23, Math.max(0, Math.floor(Number(body.dailyDigestHour) || 20)))
+          body.dailyDigestHour !== undefined && body.dailyDigestHour !== "" && Number.isFinite(Number(body.dailyDigestHour))
+            ? Math.min(23, Math.max(0, Math.floor(Number(body.dailyDigestHour))))
             : p.dailyDigestHour,
         alertNegativeStock:
           body.alertNegativeStock !== undefined ? Boolean(body.alertNegativeStock) : p.alertNegativeStock,

@@ -14,6 +14,20 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.6.2] - 2026-12-17
+
+### Security
+- **Settings Backup Credential Redaction** (`/api/admin/settings-export`): Redacted sealed `pushChannels.telegramBotTokenSealed` and `pushChannels.webhookUrlSealed` ciphertexts from exported settings JSON backups alongside `ai.apiKeySealed`.
+- **AI Copilot Privacy & Enablement Enforcement** (`src/lib/ai/chat.ts`, `src/lib/ai/tools.ts`): Enforced `settings.ai.enabled` on `/api/ai/chat`, persisted per-thread `maskMap` + `maskedContent` so customer names stay anonymized across multi-turn follow-ups when *"Hide customer names"* is enabled, and prevented raw tool errors from leaking to DeepSeek.
+- **Outbound SSRF, Redirect & Token-Leak Hardening** (`src/lib/push-channels.ts`, `src/lib/sms-service.ts`): Required HTTPS with no embedded credentials, blocked RFC1918 LAN, CGNAT, IPv6 private/mapped loopback, and integer IP targets, blocked HTTP redirects (`redirect: "error"`) on outbound webhook/Telegram/Text.lk requests, and redacted Telegram bot tokens from error logs.
+- **Login Lockout Flood Resistance & Store Hardening** (`src/lib/auth/lockouts.ts`, `src/lib/collections-store.ts`, `src/lib/sql-guard.ts`, `src/components/live-sales-notifier.tsx`): Prevented unknown-username flooding from resetting in-progress failure counters or evicting active lockouts, blocked prototype keys and bounded Cheque Tracker records (`2,000` max), blocked `WAITFOR` in `sql-guard`, and guarded Service Worker navigation against protocol-relative `//` URLs.
+
+### Fixed
+- **Price Monitor Watchlist & Error Safety** (`/api/price-monitor`, `src/lib/price-monitor.ts`): Preserved admin-configured cost/margin thresholds when non-admin viewers pin or annotate watched items, sanitized returned entries for viewers, and avoided returning raw SQL driver errors on scan failure.
+- **Text.lk SMS Concurrency, Watermarks, Braces & Sri Lanka Dates** (`src/lib/sms-service.ts`, `src/lib/sms-templates.ts`, `src/components/admin/sms-settings-panel.tsx`, `src/lib/quotes-store.ts`, `src/lib/dispatch-store.ts`): Added concurrent resend locking, sanitized `{`/`}` inside runtime party names, advanced BUSY voucher watermarks in ascending order per processed batch, prevented false 5s cooldowns on HTTP `400` phone-format errors, and switched UTC date fallbacks to local Sri Lanka shop dates (`localDay()`).
+- **Market Basket & Push Digest Fixes** (`/api/analysis/market-basket`, `/api/admin/push-channels`, `src/lib/branding.ts`): Fixed missing query params clamping to minimum thresholds (`Number(null) -> 0`), stopped mutating shared basket results in privacy mode, fixed midnight (`00:00`) daily digest hour resetting to `20:00`, and made brand image writes Windows-safe with unique temp names and retryable rename.
+
+---
 ## [1.6.1] - 2026-12-17
 
 ### Added

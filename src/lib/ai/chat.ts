@@ -17,6 +17,8 @@ export interface CopilotMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  /** Anonymized message sent/received from DeepSeek when `includeCustomerNames` is off. */
+  maskedContent?: string;
   toolsUsed?: string[];
   model?: string;
   createdAt: string;
@@ -27,6 +29,8 @@ export interface CopilotThread {
   userId: string;
   title: string;
   language: CopilotLang;
+  /** Optional `CUST_XX -> realName` map so multi-turn follow-ups keep real names off DeepSeek. */
+  maskMap?: Record<string, string>;
   messages: CopilotMessage[];
   createdAt: string;
   updatedAt: string;
@@ -132,6 +136,9 @@ export async function askBusyPosCopilot(opts: {
   if (!text) throw new AiError("Enter a question to ask BusyPos AI.", "bad_reply");
 
   const settings = await getSettings();
+  if (!settings.ai.enabled) {
+    throw new AiError("BusyPos AI is turned off in Settings → AI insights.", "not_configured");
+  }
   const lang: CopilotLang = opts.language ?? settings.ai.language ?? "en";
   const today = new Date().toLocaleDateString("en-CA");
   const usageKey = `${today}:${opts.userId}`;
@@ -147,7 +154,8 @@ export async function askBusyPosCopilot(opts: {
     ? store.threads.find((t) => t.id === opts.threadId && t.userId === opts.userId) ?? null
     : null;
 
-  const masker = createNameMasker(Boolean(settings.ai.includeCustomerNames));
+  const allowRealNames = Boolean(settings.ai.includeCustomerNames);
+  const masker = createNameMasker(allowRealNames, existingThread?.maskMap);
 
   const systemPrompt = [
     `You are BusyPos AI Copilot for ${settings.companyName}, an agro-inputs, fertilizer & hardware trading business in Sri Lanka (currency: LKR / Rs.).`,
@@ -157,15 +165,18 @@ export async function askBusyPosCopilot(opts: {
     `If the user asks to draft a WhatsApp reminder or supplier message, write it ready to copy and send.`,
   ].join("\n");
 
+  const maskForExternal = (raw: string) => (allowRealNames ? raw : masker.scrubKnownNames(raw));
+
   const historyMsgs: ToolChatMessage[] = (existingThread?.messages ?? []).slice(-8).map((m) => ({
     role: m.role,
-    content: m.content,
+    content: allowRealNames ? m.content : m.maskedContent ?? maskForExternal(m.content),
   }));
 
+  const maskedUserText = maskForExternal(text);
   const messages: ToolChatMessage[] = [
     { role: "system", content: systemPrompt },
     ...historyMsgs,
-    { role: "user", content: text },
+    { role: "user", content: maskedUserText },
   ];
 
   const toolsUsedSet = new Set<string>();
@@ -210,8 +221,8 @@ export async function askBusyPosCopilot(opts: {
       let result: unknown;
       try {
         result = await executeCopilotTool(fnName, args, masker);
-      } catch (err) {
-        result = { error: (err as Error).message || "Tool lookup failed." };
+      } catch {
+        result = { error: "Tool lookup failed." };
       }
       messages.push({
         role: "tool",
@@ -230,19 +241,29 @@ export async function askBusyPosCopilot(opts: {
     finalContent = synth.content;
   }
 
-  const restoredContent = masker.restore(finalContent.trim());
+  const maskedReplyText = finalContent.trim();
+  const restoredContent = masker.restore(maskedReplyText);
   const toolsUsed = [...toolsUsedSet];
   const now = new Date().toISOString();
 
-  const userMsg: CopilotMessage = { id: randomUUID(), role: "user", content: text, createdAt: now };
+  const userMsg: CopilotMessage = {
+    id: randomUUID(),
+    role: "user",
+    content: text,
+    ...(allowRealNames ? {} : { maskedContent: maskedUserText }),
+    createdAt: now,
+  };
   const replyMsg: CopilotMessage = {
     id: randomUUID(),
     role: "assistant",
     content: restoredContent,
+    ...(allowRealNames ? {} : { maskedContent: maskedReplyText }),
     toolsUsed: toolsUsed.length > 0 ? toolsUsed : undefined,
     model: usedModel,
     createdAt: new Date().toISOString(),
   };
+
+  const mergedMaskMap = allowRealNames ? undefined : { ...masker.map };
 
   const savedThread = await serial(async () => {
     const latest = await readStore();
@@ -254,6 +275,7 @@ export async function askBusyPosCopilot(opts: {
       thread = {
         ...cur,
         language: lang,
+        maskMap: mergedMaskMap ? { ...(cur.maskMap ?? {}), ...mergedMaskMap } : cur.maskMap,
         messages: [...cur.messages, userMsg, replyMsg].slice(-40),
         updatedAt: replyMsg.createdAt,
       };
@@ -264,6 +286,7 @@ export async function askBusyPosCopilot(opts: {
         userId: opts.userId,
         title: text.slice(0, 70),
         language: lang,
+        maskMap: mergedMaskMap,
         messages: [userMsg, replyMsg],
         createdAt: now,
         updatedAt: replyMsg.createdAt,

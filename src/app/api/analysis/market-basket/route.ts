@@ -28,7 +28,9 @@ export async function GET(request: NextRequest) {
     channelRaw === "dealer" || channelRaw === "counter" ? channelRaw : "all";
 
   const parseNum = (key: string, fallback: number, min: number, max: number) => {
-    const v = Number(sp.get(key));
+    const raw = sp.get(key);
+    if (raw === null || raw.trim() === "") return fallback;
+    const v = Number(raw);
     return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
   };
 
@@ -48,14 +50,15 @@ export async function GET(request: NextRequest) {
   });
 
   const isPrivate = figuresHidden(auth.user);
-  if (isPrivate) {
-    result.rules = result.rules.map((r) => ({ ...r, avgBasketAmount: 0 }));
-    result.frequentPairs = result.frequentPairs.map((p) => ({ ...p, avgBasketAmount: 0 }));
-    result.frequentTriplets = result.frequentTriplets.map((t) => ({ ...t, avgBasketAmount: 0 }));
-  }
+  const payload = isPrivate
+    ? {
+        ...result,
+        rules: result.rules.map((r) => ({ ...r, avgBasketAmount: 0 })),
+        frequentPairs: result.frequentPairs.map((p) => ({ ...p, avgBasketAmount: 0 })),
+        frequentTriplets: result.frequentTriplets.map((t) => ({ ...t, avgBasketAmount: 0 })),
+        privacyHidden: true,
+      }
+    : { ...result, privacyHidden: false };
 
-  return Response.json(
-    { ...result, privacyHidden: isPrivate },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+  return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
 }

@@ -150,6 +150,7 @@ export const TOOL_LABELS: Record<string, string> = {
 export interface NameMasker {
   mask: (realName: string) => string;
   restore: (text: string) => string;
+  scrubKnownNames: (text: string) => string;
   map: Record<string, string>;
 }
 
@@ -157,10 +158,21 @@ export interface NameMasker {
  * Creates a reversible anonymizer when `includeCustomerNames === false`.
  * Keeps real customer names off external AI APIs while restoring them locally for the admin.
  */
-export function createNameMasker(allowRealNames: boolean): NameMasker {
+export function createNameMasker(allowRealNames: boolean, initialMap?: Record<string, string>): NameMasker {
   const realToCode = new Map<string, string>();
   const codeToReal: Record<string, string> = {};
   let seq = 0;
+
+  if (!allowRealNames && initialMap && typeof initialMap === "object") {
+    for (const [code, real] of Object.entries(initialMap)) {
+      if (!/^CUST_\d+$/.test(code) || typeof real !== "string" || !real.trim()) continue;
+      const clean = real.trim();
+      codeToReal[code] = clean;
+      realToCode.set(clean, code);
+      const n = Number(code.slice(5));
+      if (Number.isInteger(n) && n > seq) seq = n;
+    }
+  }
 
   return {
     map: codeToReal,
@@ -177,8 +189,18 @@ export function createNameMasker(allowRealNames: boolean): NameMasker {
     restore(text: string): string {
       if (allowRealNames || Object.keys(codeToReal).length === 0) return text;
       let out = text;
-      for (const [code, real] of Object.entries(codeToReal)) {
+      // Sort longest codes first so CUST_10 is replaced before CUST_1
+      for (const [code, real] of Object.entries(codeToReal).sort((a, b) => b[0].length - a[0].length)) {
         out = out.replaceAll(code, real);
+      }
+      return out;
+    },
+    scrubKnownNames(text: string): string {
+      if (allowRealNames || realToCode.size === 0) return text;
+      let out = text;
+      // Sort longest real names first to prevent partial replacements
+      for (const [real, code] of [...realToCode.entries()].sort((a, b) => b[0].length - a[0].length)) {
+        out = out.replaceAll(real, code);
       }
       return out;
     },

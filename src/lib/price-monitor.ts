@@ -462,16 +462,20 @@ export async function isItemWatched(code: number): Promise<boolean> {
 export async function upsertWatchlistItem(input: {
   code: number;
   addedBy: string;
+  /** Pass `undefined` to preserve any existing admin-configured threshold; pass `null` to clear. */
   minMarginPct?: number | null;
+  /** Pass `undefined` to preserve any existing admin-configured ceiling; pass `null` to clear. */
   maxCost?: number | null;
   note?: string;
 }): Promise<WatchlistEntry> {
   if (!Number.isInteger(input.code) || input.code <= 0) throw new Error("Invalid product code.");
-  const minMarginPct =
+  const hasMinMargin = input.minMarginPct !== undefined;
+  const hasMaxCost = input.maxCost !== undefined;
+  const parsedMinMargin =
     input.minMarginPct !== undefined && input.minMarginPct !== null && Number.isFinite(input.minMarginPct)
       ? Math.max(0, Math.min(95, Math.round(input.minMarginPct * 10) / 10))
       : null;
-  const maxCost =
+  const parsedMaxCost =
     input.maxCost !== undefined && input.maxCost !== null && Number.isFinite(input.maxCost) && input.maxCost > 0
       ? Math.round(input.maxCost * 100) / 100
       : null;
@@ -484,8 +488,8 @@ export async function upsertWatchlistItem(input: {
       code: input.code,
       addedAt: existing?.addedAt ?? new Date().toISOString(),
       addedBy: existing?.addedBy ?? input.addedBy,
-      minMarginPct,
-      maxCost,
+      minMarginPct: hasMinMargin ? parsedMinMargin : (existing?.minMarginPct ?? null),
+      maxCost: hasMaxCost ? parsedMaxCost : (existing?.maxCost ?? null),
       note,
     };
     store.watchlist = [entry, ...store.watchlist.filter((w) => w.code !== input.code)].slice(0, 250);

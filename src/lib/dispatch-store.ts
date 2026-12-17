@@ -2,6 +2,7 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { localDay } from "@/lib/format";
 
 /**
  * Atomic JSON store for Live Delivery Dispatch Runs, Van Load Manifests & Driver POD / Collection Check-ins (`data/route-dispatches.json`).
@@ -192,7 +193,7 @@ export async function createDispatch(
     }
     const dispatchNo = `${prefix}${String(maxSeq + 1).padStart(4, "0")}`;
     const now = new Date().toISOString();
-    const dayFallback = now.slice(0, 10);
+    const dayFallback = localDay();
 
     const record: RouteDispatchRecord = {
       id: randomUUID(),

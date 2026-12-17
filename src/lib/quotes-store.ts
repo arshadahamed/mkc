@@ -2,6 +2,7 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { localDay } from "@/lib/format";
 
 /**
  * Atomic JSON store for Multi-Item Counter Quotations & Pro-Forma Orders (`data/quotes.json`).
@@ -159,7 +160,7 @@ export async function createQuote(
     }
     const quoteNo = `${prefix}${String(maxSeq + 1).padStart(4, "0")}`;
     const now = new Date().toISOString();
-    const defaultValid = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+    const defaultValid = localDay(new Date(Date.now() + 7 * 86_400_000));
     const validUntil = input.validUntil && /^\d{4}-\d{2}-\d{2}$/.test(input.validUntil) ? input.validUntil : defaultValid;
 
     const record: QuoteRecord = {

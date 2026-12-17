@@ -217,12 +217,16 @@ export async function saveCustomerPhoneOverride(partyCode: number, phone: string
 
 // ---------- Cheque Tracker CRUD ----------
 
+const SAFE_CHEQUE_KEY = /^[A-Za-z0-9:_-]{1,64}$/;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_CHEQUE_RECORDS = 2000;
+
 export async function getChequeTracker(): Promise<ChequeTrackerData> {
   const raw = await readJson<Partial<ChequeTrackerData>>(chequeFile(), {});
   const records: Record<string, ChequeTrackRecord> = {};
   if (raw.records && typeof raw.records === "object") {
     for (const [k, v] of Object.entries(raw.records)) {
-      if (!v || typeof v !== "object") continue;
+      if (!SAFE_CHEQUE_KEY.test(k) || FORBIDDEN_KEYS.has(k) || !v || typeof v !== "object") continue;
       const rec = v as Partial<ChequeTrackRecord>;
       records[k] = {
         entryKey: k,
@@ -254,8 +258,8 @@ export async function upsertChequeTrack(
   },
   by: string,
 ): Promise<ChequeTrackRecord> {
-  const key = input.entryKey.trim().slice(0, 80);
-  if (!key || !Number.isInteger(input.vchCode) || input.vchCode <= 0) {
+  const key = input.entryKey.trim().slice(0, 64);
+  if (!key || !SAFE_CHEQUE_KEY.test(key) || FORBIDDEN_KEYS.has(key) || !Number.isInteger(input.vchCode) || input.vchCode <= 0) {
     throw new Error("Invalid cheque entry identifier.");
   }
   if (!CHEQUE_STATUSES.includes(input.status)) {
@@ -276,8 +280,17 @@ export async function upsertChequeTrack(
       updatedAt: new Date().toISOString(),
       updatedBy: by,
     };
-    const next = { ...data.records, [key]: record };
-    await writeJson(chequeFile(), { records: next });
+    const merged: Record<string, ChequeTrackRecord> = { ...data.records, [key]: record };
+    const entries = Object.entries(merged);
+    const bounded =
+      entries.length > MAX_CHEQUE_RECORDS
+        ? Object.fromEntries(
+            entries
+              .sort((a, b) => b[1].updatedAt.localeCompare(a[1].updatedAt))
+              .slice(0, MAX_CHEQUE_RECORDS),
+          )
+        : merged;
+    await writeJson(chequeFile(), { records: bounded });
     return record;
   });
 }

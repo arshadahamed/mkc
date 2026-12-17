@@ -926,7 +926,13 @@ export function LiveSalesNotifier({
     }
     const onSwMessage = (event: MessageEvent) => {
       const data = event.data as { type?: unknown; url?: unknown } | null;
-      if (data && data.type === "mkc:open-sale" && typeof data.url === "string" && data.url.startsWith("/")) {
+      if (
+        data &&
+        data.type === "mkc:open-sale" &&
+        typeof data.url === "string" &&
+        data.url.startsWith("/") &&
+        !data.url.startsWith("//")
+      ) {
         router.push(data.url);
       }
     };

@@ -1754,6 +1754,81 @@ try {
     }
   });
 
+  // ---- 6i. Security Audit Hardening Regression Tests ----
+  await runTest("Security audit regressions: lockout flood resistance, SSRF private-IP guard, prototype key guard, AI multi-turn masking, viewer watchlist preservation, SMS brace safety & WAITFOR block", async () => {
+    const lockouts = loadTs("lib/auth/lockouts.ts");
+    const push = loadTs("lib/push-channels.ts");
+    const sms = loadTs("lib/sms-service.ts");
+    const tpl = loadTs("lib/sms-templates.ts");
+    const colStore = loadTs("lib/collections-store.ts");
+    const aiTools = loadTs("lib/ai/tools.ts");
+    const pm = loadTs("lib/price-monitor.ts");
+
+    // 1. SQL guard refuses WAITFOR timing probes
+    assert.throws(() => assertReadOnly("SELECT 1; WAITFOR DELAY '0:0:5'"), ReadOnlyViolation);
+
+    // 2. Lockout flood resistance: 550 random usernames must NOT wipe admin's 4/5 failure counter
+    lockouts.clearAllLockouts();
+    for (let i = 0; i < 4; i++) lockouts.recordFailureCount("admin", 5, 60_000);
+    for (let i = 0; i < 550; i++) lockouts.recordFailureCount(`flood_${i}`, 5, 60_000);
+    const fifth = lockouts.recordFailureCount("admin", 5, 60_000);
+    assert.equal(fifth, 5, "Flooding unknown usernames must not reset admin's failure counter");
+    assert.ok(lockouts.lockedFor("admin") > 0, "admin must be locked on 5th failure despite flood");
+    lockouts.clearAllLockouts();
+
+    // 3. Strict SSRF guards on webhook URLs and Text.lk base URLs
+    const ssrfTargets = [
+      "http://hooks.slack.com/services/T/B/X",
+      "https://10.0.0.5/hook",
+      "https://192.168.1.20/hook",
+      "https://172.16.0.10/hook",
+      "https://169.254.169.254/latest/meta-data",
+      "https://[::ffff:127.0.0.1]/hook",
+      "https://2130706433/hook",
+      "https://user:pass@hooks.slack.com/services/T/B/X",
+    ];
+    for (const u of ssrfTargets) {
+      assert.ok(push.validateWebhookUrl(u) !== null, `Webhook SSRF guard must reject ${u}`);
+      assert.ok(sms.validateTextLkBaseUrl(u) !== null, `Text.lk SSRF guard must reject ${u}`);
+    }
+
+    // 4. Cheque tracker rejects prototype pollution keys
+    await assert.rejects(
+      () => colStore.upsertChequeTrack({ entryKey: "__proto__", vchCode: 9001, status: "deposited" }, "admin"),
+      /Invalid cheque entry identifier/,
+    );
+    await assert.rejects(
+      () => colStore.upsertChequeTrack({ entryKey: "constructor", vchCode: 9001, status: "deposited" }, "admin"),
+      /Invalid cheque entry identifier/,
+    );
+
+    // 5. AI multi-turn name anonymizer preserves mapping & scrubs restored names before sending next turn
+    const turn1 = aiTools.createNameMasker(false);
+    assert.equal(turn1.mask("Lalith Agro Center"), "CUST_01");
+    const turn2 = aiTools.createNameMasker(false, turn1.map);
+    assert.equal(turn2.mask("Lalith Agro Center"), "CUST_01");
+    assert.equal(turn2.mask("Galgamuwa Traders"), "CUST_02");
+    const scrubbed = turn2.scrubKnownNames("Follow up with Lalith Agro Center and Galgamuwa Traders");
+    assert.equal(scrubbed.includes("Lalith Agro Center"), false);
+    assert.ok(scrubbed.includes("CUST_01") && scrubbed.includes("CUST_02"));
+
+    // 6. Viewer pinning/updating note on a watched item preserves existing admin cost/margin thresholds
+    await pm.upsertWatchlistItem({ code: 4225, addedBy: "admin", minMarginPct: 12.5, maxCost: 1100, note: "Admin note" });
+    const afterViewer = await pm.upsertWatchlistItem({ code: 4225, addedBy: "viewer", minMarginPct: undefined, maxCost: undefined, note: "Viewer note" });
+    assert.equal(afterViewer.minMarginPct, 12.5, "Viewer update must preserve admin minMarginPct");
+    assert.equal(afterViewer.maxCost, 1100, "Viewer update must preserve admin maxCost");
+    assert.equal(afterViewer.note, "Viewer note");
+
+    // 7. SMS template rendering handles braces inside real BUSY customer names without failing
+    const braceRender = tpl.renderSmsTemplate(
+      "sale_completed",
+      "Dear {customer_name}, bill #{invoice_no}: Rs.{total}",
+      { customer_name: "Kandy Agro {Branch 2}", invoice_no: "A-900", total: "1,200.00" },
+    );
+    assert.equal(braceRender.ok, true);
+    assert.ok(braceRender.message.includes("Kandy Agro (Branch 2)"));
+  });
+
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----
   const liveIdx = process.argv.indexOf("--live");
   if (liveIdx >= 0) {

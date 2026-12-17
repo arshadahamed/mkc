@@ -391,7 +391,9 @@ export function renderSmsTemplate(
       missing.push(`{${key}}`);
       return `{${key}}`;
     }
-    return str;
+    // Neutralize stray braces inside real runtime names (e.g. "Agro {Main}") so they cannot
+    // mimic an unfilled placeholder token or trigger false rejection.
+    return str.replace(/\{/g, "(").replace(/\}/g, ")");
   });
 
   if (missing.length > 0) {

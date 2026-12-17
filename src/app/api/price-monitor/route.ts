@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { adminAllowedHere, canAccess, clientIp, figuresHidden, isSameOrigin, requireApiUser } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import { getPriceLevels } from "@/lib/price-levels";
-import { redactEventForViewer } from "@/lib/price-monitor-core";
+import { redactEventForViewer, sanitizeWatchlistForViewer } from "@/lib/price-monitor-core";
 import {
   getMonitorStatus,
   getUnifiedProductPriceTimeline,
@@ -135,9 +135,9 @@ export async function POST(request: NextRequest) {
         },
         { headers: { "Cache-Control": "no-store" } },
       );
-    } catch (err) {
+    } catch {
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : "Could not scan BUSY prices." },
+        { error: "Could not scan BUSY prices right now. Check the database connection." },
         { status: 500 },
       );
     }
@@ -148,12 +148,15 @@ export async function POST(request: NextRequest) {
     if (!Number.isInteger(code) || code <= 0) {
       return NextResponse.json({ error: "Please choose a valid product." }, { status: 400 });
     }
-    const minMarginPct =
-      isAdmin && body.minMarginPct !== null && body.minMarginPct !== undefined && body.minMarginPct !== ""
+    // Non-admins pass `undefined` so existing admin-configured cost/margin thresholds are preserved.
+    const minMarginPct = !isAdmin
+      ? undefined
+      : body.minMarginPct !== null && body.minMarginPct !== undefined && body.minMarginPct !== ""
         ? Number(body.minMarginPct)
         : null;
-    const maxCost =
-      isAdmin && body.maxCost !== null && body.maxCost !== undefined && body.maxCost !== ""
+    const maxCost = !isAdmin
+      ? undefined
+      : body.maxCost !== null && body.maxCost !== undefined && body.maxCost !== ""
         ? Number(body.maxCost)
         : null;
     const note = typeof body.note === "string" ? body.note : undefined;
@@ -161,8 +164,8 @@ export async function POST(request: NextRequest) {
     const entry = await upsertWatchlistItem({
       code,
       addedBy: user.username,
-      minMarginPct: minMarginPct !== null && Number.isFinite(minMarginPct) ? minMarginPct : null,
-      maxCost: maxCost !== null && Number.isFinite(maxCost) ? maxCost : null,
+      minMarginPct: minMarginPct === undefined ? undefined : minMarginPct !== null && Number.isFinite(minMarginPct) ? minMarginPct : null,
+      maxCost: maxCost === undefined ? undefined : maxCost !== null && Number.isFinite(maxCost) ? maxCost : null,
       note,
     });
     await logActivity({
@@ -174,7 +177,10 @@ export async function POST(request: NextRequest) {
       ip,
     }).catch(() => undefined);
 
-    return NextResponse.json({ ok: true, entry }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(
+      { ok: true, entry: isAdmin ? entry : sanitizeWatchlistForViewer(entry) },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   }
 
   if (action === "unwatch") {
