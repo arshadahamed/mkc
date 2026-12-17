@@ -43,6 +43,7 @@ import {
 } from "@/lib/store";
 import { parseAllowedIps } from "@/lib/auth/ip-fence";
 import { COST_IDLE_DISPLAY, COST_REVEAL_MODES, COST_VIEWER_ACCESS, duplicateCostCodeSymbols, type CostCodeDigits, type CostIdleDisplay, type CostRevealMode, type CostViewerAccess } from "@/lib/cost-code";
+import { countEnabledLiveSalesFields, detectLiveSalesPreset, LIVE_SALES_FIELD_KEYS, type LiveSalesPopupFields } from "@/lib/live-sale-math";
 import { hoursText, TIME } from "@/lib/auth/hours";
 import { clearAllLockouts } from "@/lib/auth/lockouts";
 import { accountName, listSalesCustomers, monthlyTotals } from "@/lib/queries/reports";
@@ -448,17 +449,30 @@ export async function saveLiveSalesAction(_prev: FormState, form: FormData): Pro
   const quietFrom = String(form.get("quietFrom") ?? "20:00").trim();
   const quietTo = String(form.get("quietTo") ?? "07:00").trim();
 
+  const hasFieldInputs = form.get("hasPopupFields") === "1";
+  const curFields = (await getSettings()).liveSales.fields;
+  const fields: LiveSalesPopupFields = hasFieldInputs
+    ? (Object.fromEntries(
+        LIVE_SALES_FIELD_KEYS.map((k) => [k, form.get(`field_${k}`) === "on"]),
+      ) as LiveSalesPopupFields)
+    : curFields;
+
   if (!LIVE_SALES_INTERVALS.includes(intervalSeconds)) return { error: "Choose one of the listed check intervals." };
   if (audienceRaw !== "everyone" && audienceRaw !== "admins") return { error: "Choose who receives live sales notifications." };
   if (!LIVE_SALES_CHANNELS.includes(channelRaw as LiveSalesChannel)) return { error: "Choose a valid sales channel filter." };
   if (!Number.isFinite(minRaw) || minRaw < 0 || minRaw > 1e9) return { error: "Minimum bill amount must be 0 or a positive LKR value." };
   if (!Number.isFinite(highRaw) || highRaw < 0 || highRaw > 1e9) return { error: "High-value VIP threshold must be 0 (off) or a positive LKR value." };
   if (quietHoursEnabled && (!TIME.test(quietFrom) || !TIME.test(quietTo))) return { error: "Enter quiet hours as HH:MM, e.g. 20:00 and 07:00." };
+  if (countEnabledLiveSalesFields(fields) === 0) {
+    return { error: "Select at least one detail to display on the live sales popup." };
+  }
 
   const audience = audienceRaw as "everyone" | "admins";
   const channelFilter = channelRaw as LiveSalesChannel;
   const minAmount = Math.round(minRaw);
   const highValueThreshold = Math.round(highRaw);
+  const activeFieldNames = LIVE_SALES_FIELD_KEYS.filter((k) => fields[k]);
+  const presetName = detectLiveSalesPreset(fields);
 
   await updateSettings((s) => ({
     ...s,
@@ -474,20 +488,21 @@ export async function saveLiveSalesAction(_prev: FormState, form: FormData): Pro
       quietHoursEnabled,
       quietFrom,
       quietTo,
+      fields,
     },
   }));
   await done(
     admin,
     "Changed settings",
     enabled
-      ? `Live sales alerts: on (${intervalSeconds}s, ${audience}, windows=${windowsNotifications ? "on" : "off"}, sound=${sound ? "on" : "off"}, channel=${channelFilter}, min=Rs ${minAmount.toLocaleString("en-LK")}, VIP>=Rs ${highValueThreshold.toLocaleString("en-LK")}, quiet=${quietHoursEnabled ? `${quietFrom}-${quietTo}` : "off"})`
-      : "Live sales notifications: off",
+      ? `Live sales alerts: on (${intervalSeconds}s, ${audience}, details=${presetName}[${activeFieldNames.join(",")}], windows=${windowsNotifications ? "on" : "off"}, sound=${sound ? "on" : "off"}, channel=${channelFilter}, min=Rs ${minAmount.toLocaleString("en-LK")}, VIP>=Rs ${highValueThreshold.toLocaleString("en-LK")}, quiet=${quietHoursEnabled ? `${quietFrom}-${quietTo}` : "off"})`
+      : `Live sales notifications: off (details=${presetName}[${activeFieldNames.join(",")}])`,
     true,
   );
   return {
     ok: enabled
-      ? `Live sales alerts saved (${intervalSeconds}s · ${channelFilter} channels${minAmount ? ` · bills ≥ Rs ${minAmount.toLocaleString("en-LK")}` : ""}).`
-      : "Live sales notifications turned off.",
+      ? `Live sales alerts saved (${activeFieldNames.length} popup detail${activeFieldNames.length === 1 ? "" : "s"} · ${intervalSeconds}s · ${channelFilter} channels${minAmount ? ` · bills ≥ Rs ${minAmount.toLocaleString("en-LK")}` : ""}).`
+      : "Live sales notifications turned off (your popup detail choices were saved).",
   };
 }
 

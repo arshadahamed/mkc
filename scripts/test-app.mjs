@@ -306,8 +306,17 @@ try {
     });
     assert.equal((await store.getUserByUsername("counter1"))?.id, viewer.id);
 
-    const updated = await store.updateUser(viewer.id, { displayName: "Counter Staff 1" });
+    const updated = await store.updateUser(viewer.id, {
+      displayName: "Counter Staff 1",
+      prefs: { hideSystemNotifications: true },
+    });
     assert.equal(updated.displayName, "Counter Staff 1");
+    assert.equal(updated.prefs?.hideSystemNotifications, true);
+
+    const unhidden = await store.updateUser(viewer.id, {
+      prefs: { ...updated.prefs, hideSystemNotifications: false },
+    });
+    assert.equal(unhidden.prefs?.hideSystemNotifications, false);
 
     const settings = await store.saveSettings({ companyName: "MKC Test" });
     assert.equal(settings.companyName, "MKC Test");
@@ -1299,6 +1308,11 @@ try {
       computeSaleBalance,
       formatBusySaleTime,
       claimUnseenSaleIds,
+      DEFAULT_LIVE_SALES_FIELDS,
+      LIVE_SALES_FIELD_PRESETS,
+      normalizeLiveSalesFields,
+      countEnabledLiveSalesFields,
+      detectLiveSalesPreset,
     } = loadTs("lib/live-sale-math.ts");
     const { money } = loadTs("lib/format.ts");
     const store = loadTs("lib/store.ts");
@@ -1356,10 +1370,56 @@ try {
     const replay = claimUnseenSaleIds([1043, 1044, 1045, 1046], burst.updatedLedger);
     assert.deepEqual(replay.claimed, [1046], "Previously alerted sale IDs must never re-alert");
 
-    // 7. Settings defaults: Windows notifications ON, sound OFF by default
+    // 7. Settings defaults: Windows notifications ON, sound OFF, minimal 4 popup details by default
     const freshDefaults = store.DEFAULT_SETTINGS ?? (await store.getSettings());
     assert.equal(freshDefaults.liveSales.windowsNotifications, true);
     assert.equal(freshDefaults.liveSales.sound, false);
+    assert.deepEqual(freshDefaults.liveSales.fields, DEFAULT_LIVE_SALES_FIELDS);
+    assert.equal(freshDefaults.liveSales.fields.counter, true);
+    assert.equal(freshDefaults.liveSales.fields.customer, true);
+    assert.equal(freshDefaults.liveSales.fields.invoiceNo, true);
+    assert.equal(freshDefaults.liveSales.fields.amount, true);
+    assert.equal(freshDefaults.liveSales.fields.payment, false);
+    assert.equal(freshDefaults.liveSales.fields.settlement, false);
+    assert.equal(freshDefaults.liveSales.fields.items, false);
+    assert.equal(freshDefaults.liveSales.fields.discount, false);
+    assert.equal(freshDefaults.liveSales.fields.meta, false);
+    assert.equal(countEnabledLiveSalesFields(freshDefaults.liveSales.fields), 4);
+    assert.equal(detectLiveSalesPreset(freshDefaults.liveSales.fields), "minimal");
+
+    // Custom popup details normalization, preset detection, empty-guard fallback & persistence
+    const customFields = normalizeLiveSalesFields({
+      counter: true,
+      customer: false,
+      invoiceNo: true,
+      amount: true,
+      payment: true,
+    });
+    assert.equal(customFields.customer, false);
+    assert.equal(customFields.payment, true);
+    assert.equal(countEnabledLiveSalesFields(customFields), 4);
+    assert.equal(detectLiveSalesPreset(customFields), "custom");
+    assert.equal(detectLiveSalesPreset(LIVE_SALES_FIELD_PRESETS.standard.fields), "standard");
+    assert.equal(detectLiveSalesPreset(LIVE_SALES_FIELD_PRESETS.detailed.fields), "detailed");
+
+    const allOffFallback = normalizeLiveSalesFields({
+      counter: false,
+      customer: false,
+      invoiceNo: false,
+      amount: false,
+      payment: false,
+      settlement: false,
+      items: false,
+      discount: false,
+      meta: false,
+    });
+    assert.deepEqual(allOffFallback, DEFAULT_LIVE_SALES_FIELDS, "All-off fields must fall back to minimal defaults");
+
+    const savedLive = await store.updateSettings((s) => ({
+      ...s,
+      liveSales: { ...s.liveSales, fields: customFields },
+    }));
+    assert.deepEqual(savedLive.liveSales.fields, customFields);
 
     // 8. Live sales SQL passes read-only guard and T-SQL -> MySQL translation
     const vouchersSrc = fs.readFileSync(path.join(srcRoot, "lib", "queries", "vouchers.ts"), "utf8");

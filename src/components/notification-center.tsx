@@ -9,6 +9,7 @@ import {
   Bell,
   BellRing,
   CheckCheck,
+  Eye,
   EyeOff,
   Loader2,
   Megaphone,
@@ -35,11 +36,13 @@ import type {
 import { LIVE_NEG_STOCK_HAZARD_EVENT, NegativeStockPreviewButton } from "@/components/negative-stock-notifier";
 import { FIGURES_HIDDEN } from "@/components/privacy";
 import { date, int, money, qty } from "@/lib/format";
+import { saveNotificationPrefsAction } from "@/lib/prefs-actions";
 
 export const OPEN_NOTIFICATIONS_EVENT = "mkc:open-notifications";
 export const LIVE_SALE_ARRIVED_EVENT = "mkc:live-sale-arrived";
 
 const SEEN_STORAGE_PREFIX = "mkc_notif_seen_v1";
+const HIDE_SYSTEM_STORAGE_PREFIX = "mkc_notif_hide_system_v1";
 
 type TabKey = "all" | "hazards" | "sales" | "system";
 
@@ -52,6 +55,7 @@ interface NotificationStoreState {
   loading: boolean;
   loadedOnce: boolean;
   error: boolean;
+  hideSystem: boolean;
   payload: NotificationCenterPayload | null;
   liveHazards: NotificationHazardItem[];
   liveSales: LiveSaleFeedItem[];
@@ -64,6 +68,7 @@ function emptyState(): NotificationStoreState {
     loading: false,
     loadedOnce: false,
     error: false,
+    hideSystem: false,
     payload: null,
     liveHazards: [],
     liveSales: [],
@@ -78,6 +83,10 @@ let inflight: Promise<void> | null = null;
 
 function seenStorageKey(userKey: string) {
   return userKey ? `${SEEN_STORAGE_PREFIX}:${userKey}` : SEEN_STORAGE_PREFIX;
+}
+
+function hideSystemStorageKey(userKey: string) {
+  return userKey ? `${HIDE_SYSTEM_STORAGE_PREFIX}:${userKey}` : HIDE_SYSTEM_STORAGE_PREFIX;
 }
 
 function emit() {
@@ -99,12 +108,44 @@ function readSeenForUser(userKey: string): Set<string> {
   return new Set<string>();
 }
 
-function syncUserScope(userKey: string) {
+function readHideSystemForUser(userKey: string, fallback: boolean): boolean {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(hideSystemStorageKey(userKey));
+    if (raw === "1") return true;
+    if (raw === "0") return false;
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+function persistHideSystem(hide: boolean) {
+  try {
+    window.localStorage.setItem(hideSystemStorageKey(activeUserKey), hide ? "1" : "0");
+  } catch {
+    // ignore
+  }
+}
+
+function syncUserScope(userKey: string, initialHideSystem = false) {
   if (activeUserKey === userKey) return;
   activeUserKey = userKey;
   inflight = null;
-  state = { ...emptyState(), seenIds: readSeenForUser(userKey) };
+  state = {
+    ...emptyState(),
+    seenIds: readSeenForUser(userKey),
+    hideSystem: readHideSystemForUser(userKey, initialHideSystem),
+  };
   emit();
+}
+
+function setHideSystemNotifications(hide: boolean) {
+  if (state.hideSystem === hide) return;
+  persistHideSystem(hide);
+  state = { ...state, hideSystem: hide };
+  emit();
+  void saveNotificationPrefsAction(hide).catch(() => undefined);
 }
 
 function resetNotificationStore() {
@@ -204,8 +245,10 @@ function allCurrentIds(s: NotificationStoreState): string[] {
     if (!liveHazardKeys.has(h.id)) ids.push(h.id);
   }
   for (const sale of s.liveSales) ids.push(sale.id);
-  for (const n of s.payload?.notices ?? []) ids.push(n.id);
-  for (const sys of s.payload?.systemAlerts ?? []) ids.push(sys.id);
+  if (!s.hideSystem) {
+    for (const n of s.payload?.notices ?? []) ids.push(n.id);
+    for (const sys of s.payload?.systemAlerts ?? []) ids.push(sys.id);
+  }
   return ids;
 }
 
@@ -230,11 +273,13 @@ function unreadStats(s: NotificationStoreState) {
   for (const sale of s.liveSales) {
     if (!s.seenIds.has(sale.id)) unreadTotal += 1;
   }
-  for (const n of s.payload?.notices ?? []) {
-    if (!s.seenIds.has(n.id)) unreadTotal += 1;
-  }
-  for (const sys of s.payload?.systemAlerts ?? []) {
-    if (!s.seenIds.has(sys.id)) unreadTotal += 1;
+  if (!s.hideSystem) {
+    for (const n of s.payload?.notices ?? []) {
+      if (!s.seenIds.has(n.id)) unreadTotal += 1;
+    }
+    for (const sys of s.payload?.systemAlerts ?? []) {
+      if (!s.seenIds.has(sys.id)) unreadTotal += 1;
+    }
   }
   return { unreadTotal, unreadHazards };
 }
@@ -253,7 +298,10 @@ export function NotificationCenterTrigger({
   const snap = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const { unreadTotal, unreadHazards } = useMemo(() => unreadStats(snap), [snap]);
 
-  const badgeCount = snap.loadedOnce || snap.liveHazards.length > 0 || snap.liveSales.length > 0 ? unreadTotal : initialCount;
+  const badgeCount =
+    snap.loadedOnce || snap.liveHazards.length > 0 || snap.liveSales.length > 0 || snap.hideSystem
+      ? unreadTotal
+      : initialCount;
   const hasHazard = unreadHazards > 0;
   const Icon = hasHazard ? BellRing : Bell;
   const badgeText = badgeCount > 99 ? "99+" : String(badgeCount);
@@ -369,9 +417,11 @@ function usePrivacyFlag(initial: boolean): boolean {
 export function NotificationCenterModal({
   initialPrivacyHidden,
   userKey,
+  initialHideSystem = false,
 }: {
   initialPrivacyHidden: boolean;
   userKey: string;
+  initialHideSystem?: boolean;
 }) {
   const snap = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const [tab, setTab] = useState<TabKey>("all");
@@ -380,7 +430,7 @@ export function NotificationCenterModal({
 
   // Isolate notification store per signed-in user and clear on unmount (sign-out) so accounts never leak cached data.
   useEffect(() => {
-    syncUserScope(userKey);
+    syncUserScope(userKey, initialHideSystem);
     const t = window.setTimeout(() => {
       void fetchNotifications(true);
     }, 1600);
@@ -388,7 +438,7 @@ export function NotificationCenterModal({
       window.clearTimeout(t);
       resetNotificationStore();
     };
-  }, [userKey]);
+  }, [userKey, initialHideSystem]);
 
   // Refresh feed when privacy mode unlocks so newly permitted amounts appear immediately.
   useEffect(() => {
@@ -496,18 +546,34 @@ export function NotificationCenterModal({
   const canItems = snap.payload?.canItems ?? false;
   const canSales = snap.payload?.canSales ?? false;
   const alarm = snap.payload?.alarm;
+  const hideSystem = snap.hideSystem;
   const systemTotal = notices.length + systemAlerts.length;
-  const totalItems = hazards.length + liveSales.length + systemTotal;
+  const visibleSystemTotal = hideSystem ? 0 : systemTotal;
+  const totalItems = hazards.length + liveSales.length + visibleSystemTotal;
+  const effectiveTab: TabKey = hideSystem && tab === "system" ? "all" : tab;
 
-  const showHazards = tab === "all" || tab === "hazards";
-  const showSales = tab === "all" || tab === "sales";
-  const showSystem = tab === "all" || tab === "system";
+  const showHazards = effectiveTab === "all" || effectiveTab === "hazards";
+  const showSales = effectiveTab === "all" || effectiveTab === "sales";
+  const showSystem = !hideSystem && (effectiveTab === "all" || effectiveTab === "system");
 
   const activeEmpty =
-    (tab === "all" && totalItems === 0) ||
-    (tab === "hazards" && hazards.length === 0) ||
-    (tab === "sales" && liveSales.length === 0) ||
-    (tab === "system" && systemTotal === 0);
+    (effectiveTab === "all" && totalItems === 0) ||
+    (effectiveTab === "hazards" && hazards.length === 0) ||
+    (effectiveTab === "sales" && liveSales.length === 0) ||
+    (effectiveTab === "system" && visibleSystemTotal === 0);
+
+  const tabOptions: ReadonlyArray<readonly [TabKey, string, number]> = hideSystem
+    ? [
+        ["all", "All", totalItems],
+        ["hazards", "Stock Hazards", hazards.length],
+        ["sales", "Live Sales", liveSales.length],
+      ]
+    : [
+        ["all", "All", totalItems],
+        ["hazards", "Stock Hazards", hazards.length],
+        ["sales", "Live Sales", liveSales.length],
+        ["system", "Notices & System", systemTotal],
+      ];
 
   return createPortal(
     <div
@@ -557,7 +623,9 @@ export function NotificationCenterModal({
                 )}
               </div>
               <p className="mt-0.5 truncate text-xs text-ink-3">
-                Negative-stock hazards, live bills, shop notices &amp; system alerts
+                {hideSystem
+                  ? "Negative-stock hazards & live bills · Notices & system hidden"
+                  : "Negative-stock hazards, live bills, shop notices & system alerts"}
               </p>
             </div>
           </div>
@@ -596,52 +664,76 @@ export function NotificationCenterModal({
           </div>
         </div>
 
-        {/* Category Filter Tabs */}
-        <div
-          role="tablist"
-          aria-label="Notification categories"
-          className="flex gap-1.5 overflow-x-auto border-b border-rule bg-canvas/70 px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-5"
-        >
-          {(
-            [
-              ["all", "All", totalItems],
-              ["hazards", "Stock Hazards", hazards.length],
-              ["sales", "Live Sales", liveSales.length],
-              ["system", "Notices & System", systemTotal],
-            ] as const
-          ).map(([key, label, count]) => {
-            const active = tab === key;
-            const isDangerTab = key === "hazards" && count > 0;
-            return (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setTab(key)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                  active
-                    ? isDangerTab
-                      ? "border-danger bg-danger text-white shadow-2xs"
-                      : "border-slate bg-slate text-white shadow-2xs"
-                    : "border-rule bg-surface text-ink-2 hover:border-brand/40 hover:text-ink"
-                }`}
-              >
-                <span>{label}</span>
-                <span
-                  className={`tnum rounded-full px-1.5 py-0.25 text-[0.65rem] font-bold ${
+        {/* Category Filter Tabs + Notices & System Visibility Toggle */}
+        <div className="flex items-center justify-between gap-2 overflow-x-auto border-b border-rule bg-canvas/70 px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-5">
+          <div role="tablist" aria-label="Notification categories" className="flex items-center gap-1.5">
+            {tabOptions.map(([key, label, count]) => {
+              const active = effectiveTab === key;
+              const isDangerTab = key === "hazards" && count > 0;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setTab(key)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
                     active
-                      ? "bg-white/20 text-white"
-                      : isDangerTab
-                        ? "bg-danger-soft text-danger"
-                        : "bg-sunken text-ink-3"
+                      ? isDangerTab
+                        ? "border-danger bg-danger text-white shadow-2xs"
+                        : "border-slate bg-slate text-white shadow-2xs"
+                      : "border-rule bg-surface text-ink-2 hover:border-brand/40 hover:text-ink"
                   }`}
                 >
-                  {int(count)}
-                </span>
-              </button>
-            );
-          })}
+                  <span>{label}</span>
+                  <span
+                    className={`tnum rounded-full px-1.5 py-0.25 text-[0.65rem] font-bold ${
+                      active
+                        ? "bg-white/20 text-white"
+                        : isDangerTab
+                          ? "bg-danger-soft text-danger"
+                          : "bg-sunken text-ink-3"
+                    }`}
+                  >
+                    {int(count)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={hideSystem}
+            onClick={() => setHideSystemNotifications(!hideSystem)}
+            title={
+              hideSystem
+                ? "Make Notices & System Alerts visible in Notifications"
+                : "Hide Notices & System Alerts in Notifications"
+            }
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${
+              hideSystem
+                ? "border-brand/40 bg-brand-soft/70 text-brand-strong hover:bg-brand-soft"
+                : "border-rule bg-surface text-ink-2 hover:border-brand/40 hover:text-ink"
+            }`}
+          >
+            {hideSystem ? (
+              <>
+                <Eye size={12.5} aria-hidden />
+                <span>Show Notices &amp; System</span>
+                {systemTotal > 0 && (
+                  <span className="tnum rounded-full bg-brand/15 px-1.5 py-0.25 text-[0.65rem] font-bold text-brand-strong">
+                    {int(systemTotal)}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <EyeOff size={12.5} className="text-ink-3" aria-hidden />
+                <span>Hide notices</span>
+              </>
+            )}
+          </button>
         </div>
 
         {/* Body Feed */}
@@ -657,19 +749,35 @@ export function NotificationCenterModal({
                 <ShieldCheck size={22} aria-hidden />
               </span>
               <div className="font-display text-sm font-bold text-ink">
-                {tab === "hazards"
+                {effectiveTab === "hazards"
                   ? "No negative-stock hazard sales"
-                  : tab === "sales"
+                  : effectiveTab === "sales"
                     ? "No live sales received in this tab yet"
-                    : tab === "system"
+                    : effectiveTab === "system"
                       ? "No active notices or system warnings"
                       : "All clear — no active alerts"}
               </div>
               <p className="max-w-[34ch] text-xs text-ink-3">
-                {tab === "sales"
+                {effectiveTab === "sales"
                   ? "New BUSY invoices posted while you keep this app open will stream here automatically."
-                  : "When a product is sold under negative stock or an urgent notice is posted, it appears here immediately."}
+                  : hideSystem
+                    ? "Watching live negative-stock hazards and incoming sales bills."
+                    : "When a product is sold under negative stock or an urgent notice is posted, it appears here immediately."}
               </p>
+              {hideSystem && effectiveTab === "all" && (
+                <button
+                  type="button"
+                  onClick={() => setHideSystemNotifications(false)}
+                  className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-brand/35 bg-brand-soft/60 px-3 py-1 text-xs font-semibold text-brand-strong transition-colors hover:bg-brand-soft"
+                >
+                  <Eye size={12.5} aria-hidden />
+                  <span>
+                    {systemTotal > 0
+                      ? `Show ${int(systemTotal)} hidden notice${systemTotal === 1 ? "" : "s"} & system alert${systemTotal === 1 ? "" : "s"}`
+                      : "Show Notices & System Alerts"}
+                  </span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="flex flex-col gap-4">
@@ -794,10 +902,21 @@ export function NotificationCenterModal({
               {/* 2. System & Security Alerts + Shop Notices */}
               {showSystem && (systemAlerts.length > 0 || notices.length > 0) && (
                 <section aria-label="Shop notices and system alerts">
-                  <h3 className="mb-2 flex items-center gap-1.5 text-[0.7rem] font-extrabold uppercase tracking-[0.12em] text-ink-3">
-                    <Megaphone size={13} aria-hidden />
-                    Notices &amp; System Alerts ({systemTotal})
-                  </h3>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-[0.7rem] font-extrabold uppercase tracking-[0.12em] text-ink-3">
+                      <Megaphone size={13} aria-hidden />
+                      Notices &amp; System Alerts ({systemTotal})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setHideSystemNotifications(true)}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.7rem] font-semibold text-ink-3 transition-colors hover:bg-sunken hover:text-ink"
+                      title="Hide Notices & System Alerts"
+                    >
+                      <EyeOff size={11.5} aria-hidden />
+                      Hide
+                    </button>
+                  </div>
 
                   <ul className="flex flex-col gap-2">
                     {systemAlerts.map((sys) => {
@@ -938,6 +1057,26 @@ export function NotificationCenterModal({
                     })}
                   </ul>
                 </section>
+              )}
+
+              {/* Collapsed indicator when Notices & System Alerts are hidden while other feed items are showing */}
+              {hideSystem && effectiveTab === "all" && systemTotal > 0 && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-rule bg-canvas/55 px-3 py-2 text-xs text-ink-3">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                    <EyeOff size={12.5} className="shrink-0" aria-hidden />
+                    <span className="truncate">
+                      Notices &amp; System Alerts hidden ({int(systemTotal)})
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHideSystemNotifications(false)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-brand/35 bg-brand-soft/65 px-2 py-0.5 text-[0.7rem] font-semibold text-brand-strong transition-colors hover:bg-brand-soft"
+                  >
+                    <Eye size={11.5} aria-hidden />
+                    Show
+                  </button>
+                </div>
               )}
             </div>
           )}

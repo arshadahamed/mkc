@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 import {
   AlertTriangle,
   ArrowUpRight,
   Banknote,
   BellRing,
-  Check,
   Clock,
   CreditCard,
   EyeOff,
@@ -22,7 +21,6 @@ import {
   Store,
   Tag,
   Truck,
-  User,
   Volume2,
   X,
 } from "lucide-react";
@@ -32,7 +30,14 @@ import type {
   LiveSaleTenderBreakdown,
 } from "@/app/api/sales/live/route";
 import { money, qty } from "@/lib/format";
-import { claimUnseenSaleIds, computeSaleBalance } from "@/lib/live-sale-math";
+import {
+  claimUnseenSaleIds,
+  computeSaleBalance,
+  DEFAULT_LIVE_SALES_FIELDS,
+  LIVE_SALES_FIELD_KEYS,
+  normalizeLiveSalesFields,
+  type LiveSalesPopupFields,
+} from "@/lib/live-sale-math";
 import { FIGURES_HIDDEN, useFiguresHidden } from "@/components/privacy";
 
 export const TEST_LIVE_SALE_EVENT = "mkc:test-live-sale";
@@ -50,8 +55,17 @@ const FOCUS_FRESH_MS = 4_500;
 const MAX_VISIBLE = 3;
 const AUTO_DISMISS_MS = 8_000;
 
+export type TestLiveSalePayload =
+  | LiveSaleNotification
+  | LiveSaleNotification[]
+  | {
+      sales: LiveSaleNotification | LiveSaleNotification[];
+      fields?: LiveSalesPopupFields;
+    };
+
 interface ToastItem extends LiveSaleNotification {
   uid: string;
+  fieldsOverride?: LiveSalesPopupFields;
 }
 
 interface ToastQueueState {
@@ -71,23 +85,26 @@ function formatInvoiceTag(invoiceNo: string): string {
   return clean.startsWith("#") ? clean : `#${clean}`;
 }
 
+function serializeFieldsKey(f: LiveSalesPopupFields): string {
+  return LIVE_SALES_FIELD_KEYS.map((k) => (f[k] ? "1" : "0")).join("");
+}
+
 function splitTenderChips(tenders?: LiveSaleTenderBreakdown | null): Array<{ label: string; amount: number }> {
   if (!tenders) return [];
   const active: Array<{ label: string; amount: number }> = [];
   if (tenders.cash > 0.005) active.push({ label: "Cash", amount: tenders.cash });
   if (tenders.card > 0.005) active.push({ label: "Card", amount: tenders.card });
   if (tenders.cheque > 0.005) active.push({ label: "Chq", amount: tenders.cheque });
-  // Only show individual tender chips when the customer split payment across 2+ modes (or partial tender + credit)
   const modesUsed = active.length + (tenders.credit > 0.005 ? 1 : 0);
   return modesUsed >= 2 ? active : [];
 }
 
 function PaymentModeIcon({ payment }: { payment: string | null }) {
   const p = (payment || "").toLowerCase();
-  if (p.includes("card")) return <CreditCard size={12} className="shrink-0 text-credit" aria-hidden />;
-  if (p.includes("cheque")) return <Landmark size={12} className="shrink-0 text-ink-3" aria-hidden />;
-  if (p === "credit") return <Clock size={12} className="shrink-0 text-coconut" aria-hidden />;
-  return <Banknote size={12} className="shrink-0 text-brand-strong" aria-hidden />;
+  if (p.includes("card")) return <CreditCard size={11.5} className="shrink-0 text-credit" aria-hidden />;
+  if (p.includes("cheque")) return <Landmark size={11.5} className="shrink-0 text-ink-3" aria-hidden />;
+  if (p === "credit") return <Clock size={11.5} className="shrink-0 text-coconut" aria-hidden />;
+  return <Banknote size={11.5} className="shrink-0 text-brand-strong" aria-hidden />;
 }
 
 /**
@@ -236,10 +253,12 @@ function claimPollerLease(tabId: string, leaseMs: number): boolean {
 
 /**
  * Dispatches a native Windows / OS desktop notification using the Service Worker
- * Notification API (with fallback to the Window Notification constructor).
+ * Notification API (with fallback to the Window Notification constructor), honoring
+ * the user's customized popup details and hidden-figures privacy state.
  */
 async function sendWindowsSaleNotification(
   sale: LiveSaleNotification,
+  fields: LiveSalesPopupFields,
   privacyHidden: boolean,
   onNavigate: (href: string) => void,
 ) {
@@ -247,15 +266,39 @@ async function sendWindowsSaleNotification(
   if (Notification.permission !== "granted") return;
 
   const tagNo = formatInvoiceTag(sale.invoiceNo);
-  const title = `New sale ${tagNo}`;
+  const titleParts = ["New sale"];
+  if (fields.invoiceNo) titleParts[0] = `New sale ${tagNo}`;
+  if (fields.counter) titleParts.push(sale.counterType);
+  const title = titleParts.join(" · ");
+
   const hideMoney =
     privacyHidden || sale.hidden || sale.total === null || sale.tendered === null || sale.balance === null;
-  const who = sale.party ? `${sale.party} · ` : "";
-  const body = hideMoney
-    ? `${who}${sale.counterType} · Click to view sale`
-    : `${who}Total ${money(sale.total)} · Tendered ${money(sale.tendered)} · ${sale.balanceLabel} ${money(sale.balance)}`;
+  const isDealer = sale.channel === "dealer";
+  const customerName = sale.party || (isDealer ? "Wholesale Account" : "Walk-in Customer");
+
+  const bodyParts: string[] = [];
+  if (fields.customer) bodyParts.push(customerName);
+  if (fields.amount) {
+    bodyParts.push(hideMoney ? "Amount hidden" : `LKR ${money(sale.total)}`);
+  }
+  if (fields.payment && !hideMoney && sale.payment) {
+    bodyParts.push(sale.payment);
+  }
+  if (fields.settlement && !hideMoney) {
+    bodyParts.push(`Tendered ${money(sale.tendered)} · ${sale.balanceLabel} ${money(sale.balance)}`);
+  }
+  if (fields.items && sale.lines > 0) {
+    bodyParts.push(`${sale.lines} ${sale.lines === 1 ? "item" : "items"}`);
+  }
+  if (fields.meta) {
+    const meta = [sale.saleTime, sale.createdBy ? `by ${sale.createdBy}` : ""].filter(Boolean).join(" ");
+    if (meta) bodyParts.push(meta);
+  }
+
+  const body = bodyParts.length > 0 ? bodyParts.join(" · ") : "Click to view sale";
   const url = sale.preview ? "/sales" : `/sales/${sale.vchCode}`;
   const tag = sale.preview ? `mkc-sale-preview-${sale.vchCode}-${Date.now()}` : `mkc-sale-${sale.vchCode}`;
+  const requireInteraction = fields.settlement && sale.isBalanceDue && !sale.preview;
 
   try {
     if ("serviceWorker" in navigator) {
@@ -266,7 +309,7 @@ async function sendWindowsSaleNotification(
           tag,
           icon: "/icons/icon-192.png",
           badge: "/icons/icon-192.png",
-          requireInteraction: sale.isBalanceDue && !sale.preview,
+          requireInteraction,
           data: { url, vchCode: sale.vchCode },
         });
         return;
@@ -281,7 +324,7 @@ async function sendWindowsSaleNotification(
       body,
       tag,
       icon: "/icons/icon-192.png",
-      requireInteraction: sale.isBalanceDue && !sale.preview,
+      requireInteraction,
     });
     n.onclick = () => {
       window.focus();
@@ -293,12 +336,390 @@ async function sendWindowsSaleNotification(
   }
 }
 
+function LiveSaleCardBody({
+  item,
+  fields,
+  privacyHidden,
+  staticPreview = false,
+  pinned = false,
+  onTogglePin,
+  onDismiss,
+}: {
+  item: LiveSaleNotification;
+  fields: LiveSalesPopupFields;
+  privacyHidden: boolean;
+  staticPreview?: boolean;
+  pinned?: boolean;
+  onTogglePin?: () => void;
+  onDismiss?: () => void;
+}) {
+  const [expandedItems, setExpandedItems] = useState(false);
+
+  const isDealer = item.channel === "dealer";
+  const hideMoney =
+    privacyHidden ||
+    item.hidden ||
+    item.total === null ||
+    item.tendered === null ||
+    item.balance === null;
+  const tagNo = formatInvoiceTag(item.invoiceNo);
+  const viewHref = item.preview ? "/sales" : `/sales/${item.vchCode}`;
+  const customerName = item.party || (isDealer ? "Wholesale Account" : "Walk-in Customer");
+  const canLinkCustomer = Boolean(item.party && item.partyCode && !item.preview && !staticPreview);
+
+  const showDueAccent = fields.settlement && item.isBalanceDue;
+  const showCounterInHeader = fields.counter && (fields.customer || fields.invoiceNo || fields.amount);
+  const showInvoiceInHeader = fields.invoiceNo && fields.customer;
+
+  const discountVal =
+    fields.discount && !hideMoney && typeof item.discountTotal === "number" && item.discountTotal > 0.005
+      ? item.discountTotal
+      : 0;
+  const showPaymentChip = fields.payment && !hideMoney;
+  const metaText = fields.meta
+    ? [item.saleTime, item.createdBy ? `by ${item.createdBy}` : ""].filter(Boolean).join(" · ")
+    : "";
+  const showMetaRow = showPaymentChip || discountVal > 0 || Boolean(metaText);
+
+  const previewItems = item.topItems ?? [];
+  const visibleItems = expandedItems ? previewItems : previewItems.slice(0, 2);
+  const hiddenPreviewCount = Math.max(0, previewItems.length - visibleItems.length);
+  const remainingBillLines = Math.max(0, item.lines - visibleItems.length);
+  const showItemsSection = fields.items && (visibleItems.length > 0 || item.lines > 0);
+
+  const tenderChips = fields.settlement && !hideMoney ? splitTenderChips(item.tenders) : [];
+
+  return (
+    <div className="relative z-10 flex flex-col gap-2 py-2.5 pl-3.5 pr-2.5">
+      {/* Row 1 — Live Dot, Counter Badge, Invoice # (when paired with Customer), VIP, and Quick Actions */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="lsn-dot" aria-hidden />
+
+          {showCounterInHeader ? (
+            <span
+              className={`inline-flex max-w-[10.5rem] items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.66rem] font-bold uppercase tracking-[0.03em] ${
+                isDealer
+                  ? "bg-coconut-soft/85 text-coconut-ink"
+                  : "bg-brand-soft/85 text-brand-strong"
+              }`}
+              title={isDealer ? "Wholesale / Dealer channel" : "Retail POS counter"}
+            >
+              {isDealer ? (
+                <Truck size={10.5} className="shrink-0" aria-hidden />
+              ) : (
+                <Store size={10.5} className="shrink-0" aria-hidden />
+              )}
+              <span className="truncate">{item.counterType}</span>
+            </span>
+          ) : (
+            <span className="text-[0.7rem] font-bold tracking-tight text-ink-2">
+              New sale
+            </span>
+          )}
+
+          {showInvoiceInHeader && (
+            staticPreview ? (
+              <span className="tnum shrink-0 rounded border border-rule/90 bg-canvas/85 px-1.5 py-0.5 font-mono text-[0.7rem] font-bold text-ink">
+                {tagNo}
+              </span>
+            ) : (
+              <Link
+                href={viewHref}
+                onClick={onDismiss}
+                title={`Open invoice ${tagNo}`}
+                className="tnum shrink-0 rounded border border-rule/90 bg-canvas/85 px-1.5 py-0.5 font-mono text-[0.7rem] font-bold text-ink transition-colors hover:border-brand/50 hover:bg-brand-soft/45 hover:text-brand-strong"
+              >
+                {tagNo}
+              </Link>
+            )
+          )}
+
+          {item.highValue && !hideMoney && (
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-coconut/45 bg-coconut-soft px-1.5 py-0.5 text-[0.6rem] font-extrabold uppercase tracking-wider text-coconut-ink">
+              <Sparkles size={8.5} aria-hidden />
+              VIP
+            </span>
+          )}
+
+          {item.preview && !staticPreview && (
+            <span className="shrink-0 rounded bg-sunken px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wider text-ink-3">
+              Test
+            </span>
+          )}
+        </div>
+
+        {staticPreview ? (
+          <span className="rounded-md bg-sunken/80 px-1.5 py-0.5 text-[0.62rem] font-semibold text-ink-3">
+            Preview
+          </span>
+        ) : (
+          <div className="flex shrink-0 items-center gap-0.5">
+            {!showDueAccent && onTogglePin && (
+              <button
+                type="button"
+                onClick={onTogglePin}
+                aria-pressed={pinned}
+                aria-label={pinned ? `Unpin sale ${tagNo}` : `Pin sale ${tagNo} open`}
+                title={pinned ? "Pinned open — click to resume auto-close" : "Keep popup open"}
+                className={`grid size-6.5 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
+                  pinned
+                    ? "bg-brand-soft text-brand-strong"
+                    : "text-ink-3/80 hover:bg-sunken hover:text-ink"
+                }`}
+              >
+                <Pin size={12} className={pinned ? "fill-current" : ""} aria-hidden />
+              </button>
+            )}
+            <Link
+              href={viewHref}
+              onClick={onDismiss}
+              aria-label={`View sale ${tagNo}`}
+              title="Open invoice"
+              className="grid size-6.5 place-items-center rounded-md text-ink-3 transition-colors hover:bg-brand-soft/65 hover:text-brand-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              <ArrowUpRight size={13.5} aria-hidden />
+            </Link>
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label={`Close alert for sale ${tagNo}`}
+              title="Dismiss"
+              className="grid size-6.5 place-items-center rounded-md text-ink-3 transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              <X size={13.5} aria-hidden />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Row 2 — Primary Glanceable Line: Customer (or Primary Identifier) on Left, Amount on Right */}
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          {fields.customer ? (
+            canLinkCustomer ? (
+              <Link
+                href={`/customers/${item.partyCode}`}
+                onClick={onDismiss}
+                className="block truncate text-[0.88rem] font-semibold leading-snug text-ink hover:text-brand-strong hover:underline"
+              >
+                {customerName}
+              </Link>
+            ) : (
+              <span
+                className={`block truncate leading-snug ${
+                  item.party
+                    ? "text-[0.88rem] font-semibold text-ink"
+                    : "text-[0.84rem] font-medium text-ink-2"
+                }`}
+              >
+                {customerName}
+              </span>
+            )
+          ) : fields.invoiceNo ? (
+            staticPreview ? (
+              <span className="tnum block truncate font-mono text-[0.9rem] font-bold text-ink">
+                Invoice {tagNo}
+              </span>
+            ) : (
+              <Link
+                href={viewHref}
+                onClick={onDismiss}
+                className="tnum block truncate font-mono text-[0.9rem] font-bold text-ink hover:text-brand-strong hover:underline"
+              >
+                Invoice {tagNo}
+              </Link>
+            )
+          ) : fields.counter ? (
+            <span className="inline-flex max-w-full items-center gap-1.5 text-[0.88rem] font-semibold text-ink">
+              {isDealer ? (
+                <Truck size={13} className="shrink-0 text-coconut" aria-hidden />
+              ) : (
+                <Store size={13} className="shrink-0 text-brand-strong" aria-hidden />
+              )}
+              <span className="truncate">{item.counterType}</span>
+            </span>
+          ) : (
+            <span className="block truncate text-[0.84rem] font-medium text-ink-2">
+              Sale posted
+            </span>
+          )}
+        </div>
+
+        {fields.amount ? (
+          hideMoney ? (
+            <span
+              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sunken px-2 py-0.5 text-[0.7rem] font-semibold text-ink-3"
+              title={privacyHidden ? "Hidden while privacy mode (Ctrl+Shift+H) is active" : undefined}
+            >
+              <EyeOff size={11.5} aria-hidden />
+              Hidden
+            </span>
+          ) : (
+            <div className="tnum flex shrink-0 items-baseline gap-1">
+              <span className="text-[0.64rem] font-semibold uppercase tracking-wider text-ink-3">
+                LKR
+              </span>
+              <span className="font-display text-[1.1rem] font-extrabold leading-none tracking-tight text-ink">
+                {money(item.total)}
+              </span>
+            </div>
+          )
+        ) : !staticPreview ? (
+          <Link
+            href={viewHref}
+            onClick={onDismiss}
+            className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-brand-strong hover:underline"
+          >
+            View
+            <ArrowUpRight size={12} aria-hidden />
+          </Link>
+        ) : null}
+      </div>
+
+      {/* Optional Row 3 — Secondary Meta Strip (Payment mode, Discount, Time & Cashier) */}
+      {showMetaRow && (
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.71rem] text-ink-3">
+          {showPaymentChip && (
+            <span className="inline-flex items-center gap-1 font-medium text-ink-2">
+              <PaymentModeIcon payment={item.payment} />
+              <span>{item.payment || "Cash"}</span>
+            </span>
+          )}
+          {discountVal > 0 && (
+            <span
+              className="tnum inline-flex items-center gap-0.5 rounded bg-coconut-soft px-1.5 py-0.25 text-[0.64rem] font-bold text-coconut-ink"
+              title="Total line discount granted on this bill"
+            >
+              <Tag size={9.5} aria-hidden />
+              -{money(discountVal)}
+            </span>
+          )}
+          {metaText && <span className="truncate">{metaText}</span>}
+        </div>
+      )}
+
+      {/* Optional Row 4 — Billed Items Preview */}
+      {showItemsSection && (
+        <div className="border-t border-rule/75 pt-1.5 text-[0.71rem]">
+          {visibleItems.length > 0 ? (
+            <ul className="space-y-0.5">
+              {visibleItems.map((it, idx) => (
+                <li key={`${it.name}-${idx}`} className="flex items-baseline justify-between gap-2">
+                  <span className="min-w-0 truncate text-ink-2">
+                    <span className="mr-1 text-ink-3" aria-hidden>
+                      •
+                    </span>
+                    {it.name}
+                  </span>
+                  <span className="tnum shrink-0 font-mono text-[0.67rem] font-semibold text-ink-3">
+                    {qty(it.qty)}
+                    {it.unit ? ` ${it.unit}` : ""}
+                  </span>
+                </li>
+              ))}
+              {remainingBillLines > 0 && (
+                <li className="flex items-center justify-between pt-0.5 text-[0.66rem] text-ink-3">
+                  {hiddenPreviewCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setExpandedItems(true)}
+                      className="font-semibold text-brand-strong hover:underline"
+                    >
+                      +{remainingBillLines} more {remainingBillLines === 1 ? "item" : "items"}
+                    </button>
+                  ) : (
+                    <span>
+                      +{remainingBillLines} more {remainingBillLines === 1 ? "item" : "items"}
+                    </span>
+                  )}
+                  <span className="tnum">{item.lines} lines</span>
+                </li>
+              )}
+            </ul>
+          ) : (
+            <div className="inline-flex items-center gap-1 text-ink-2">
+              <Package size={11} className="text-ink-3" aria-hidden />
+              <span className="tnum font-medium">
+                {item.lines} {item.lines === 1 ? "item" : "items"} billed
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Optional Row 5 — Tendered & Balance / Balance Due Breakdown */}
+      {fields.settlement && (
+        hideMoney ? (
+          <div className="lsn-settlement flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[0.71rem] font-semibold text-ink-2">
+            <span>{item.balanceLabel}</span>
+            <span className="inline-flex items-center gap-1 text-ink-3">
+              <EyeOff size={11.5} aria-hidden />
+              Hidden (Ctrl+Shift+H)
+            </span>
+          </div>
+        ) : (
+          <div className="lsn-settlement flex flex-wrap items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[0.72rem]">
+            <div className="flex min-w-0 flex-wrap items-center gap-1 text-ink-2">
+              <span className="text-ink-3">Paid</span>
+              <span className="tnum font-semibold text-ink">{money(item.tendered)}</span>
+              {tenderChips.map((tc) => (
+                <span
+                  key={tc.label}
+                  className="tnum rounded bg-surface/80 px-1 py-0.25 text-[0.62rem] font-semibold text-ink-3"
+                >
+                  {tc.label} {money(tc.amount)}
+                </span>
+              ))}
+            </div>
+
+            <div
+              className={`tnum inline-flex shrink-0 items-center gap-1 font-bold ${
+                item.isBalanceDue ? "text-danger" : "text-brand-strong"
+              }`}
+            >
+              {item.isBalanceDue && <AlertTriangle size={11.5} strokeWidth={2.4} aria-hidden />}
+              <span className="text-[0.67rem] font-semibold uppercase tracking-wide">
+                {item.balanceLabel}
+              </span>
+              <span className="font-display text-[0.84rem] font-extrabold">{money(item.balance)}</span>
+            </div>
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+/** Static embeddable preview of the redesigned live sales popup for Settings > Alerts & limits. */
+export function LiveSalePreviewCard({
+  item,
+  fields,
+}: {
+  item: LiveSaleNotification;
+  fields: LiveSalesPopupFields;
+}) {
+  const showDueAccent = fields.settlement && item.isBalanceDue;
+  return (
+    <div
+      data-due={showDueAccent ? "true" : "false"}
+      data-channel={item.channel}
+      className="lsn-toast w-full max-w-[21.5rem]"
+    >
+      <div className="lsn-edge" aria-hidden />
+      <LiveSaleCardBody item={item} fields={fields} privacyHidden={false} staticPreview />
+    </div>
+  );
+}
+
 function LiveSaleCard({
   item,
+  fields,
   privacyHidden,
   onDismiss,
 }: {
   item: ToastItem;
+  fields: LiveSalesPopupFields;
   privacyHidden: boolean;
   onDismiss: (uid: string) => void;
 }) {
@@ -311,11 +732,11 @@ function LiveSaleCard({
   const dismissingRef = useRef(false);
 
   const [pinned, setPinned] = useState(false);
-  const [expandedItems, setExpandedItems] = useState(false);
   const pinnedRef = useRef(false);
 
-  // "Balance due" stays open until closed; user can also pin any settled card open.
-  const sticky = item.isBalanceDue || pinned;
+  const activeFields = item.fieldsOverride ?? fields;
+  const stickyDue = activeFields.settlement && item.isBalanceDue;
+  const sticky = stickyDue || pinned;
 
   const dismissNow = useCallback(() => {
     if (dismissingRef.current) return;
@@ -329,21 +750,21 @@ function LiveSaleCard({
       return;
     }
     gsap.to(el, {
-      x: 20,
+      x: 18,
       opacity: 0,
       scale: 0.97,
-      duration: 0.18,
+      duration: 0.17,
       ease: "power2.in",
       onComplete: () => onDismiss(item.uid),
     });
   }, [item.uid, onDismiss]);
 
   const startTimer = useCallback(() => {
-    if (item.isBalanceDue || pinnedRef.current || hoveredRef.current || focusedRef.current) return;
+    if (stickyDue || pinnedRef.current || hoveredRef.current || focusedRef.current) return;
     if (timerRef.current) clearTimeout(timerRef.current);
     startedAtRef.current = Date.now();
     timerRef.current = setTimeout(dismissNow, Math.max(400, remainingRef.current));
-  }, [dismissNow, item.isBalanceDue]);
+  }, [dismissNow, stickyDue]);
 
   const pauseTimer = useCallback(() => {
     if (!timerRef.current) return;
@@ -371,8 +792,8 @@ function LiveSaleCard({
     if (el && !reduced) {
       gsap.fromTo(
         el,
-        { y: 14, opacity: 0, scale: 0.98 },
-        { y: 0, opacity: 1, scale: 1, duration: 0.24, ease: "power2.out", clearProps: "transform" },
+        { y: 12, opacity: 0, scale: 0.98 },
+        { y: 0, opacity: 1, scale: 1, duration: 0.22, ease: "power2.out", clearProps: "transform" },
       );
     }
     startTimer();
@@ -381,41 +802,13 @@ function LiveSaleCard({
     };
   }, [startTimer]);
 
-  const isDealer = item.channel === "dealer";
-  const hideMoney =
-    privacyHidden ||
-    item.hidden ||
-    item.total === null ||
-    item.tendered === null ||
-    item.balance === null;
-  const tagNo = formatInvoiceTag(item.invoiceNo);
-  const viewHref = item.preview ? "/sales" : `/sales/${item.vchCode}`;
-  const customerName = item.party || (isDealer ? "Wholesale Account" : "Walk-in Customer");
-  const canLinkCustomer = Boolean(item.party && item.partyCode && !item.preview);
-
-  const previewItems = item.topItems ?? [];
-  const visibleItems = expandedItems ? previewItems : previewItems.slice(0, 2);
-  const hiddenPreviewCount = Math.max(0, previewItems.length - visibleItems.length);
-  const remainingBillLines = Math.max(0, item.lines - visibleItems.length);
-
-  const discountVal = !hideMoney && typeof item.discountTotal === "number" && item.discountTotal > 0.005
-    ? item.discountTotal
-    : 0;
-  const tenderChips = hideMoney ? [] : splitTenderChips(item.tenders);
-
-  const balanceSubtext = item.isBalanceDue
-    ? "Unpaid credit · Stays open"
-    : (item.balance ?? 0) > 0.005
-      ? "Change to return"
-      : "Settled · Exact tender";
-
   return (
     <div
       ref={cardRef}
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      data-due={item.isBalanceDue ? "true" : "false"}
+      data-due={stickyDue ? "true" : "false"}
       data-channel={item.channel}
       onPointerEnter={() => {
         hoveredRef.current = true;
@@ -437,239 +830,18 @@ function LiveSaleCard({
       }}
       className="lsn-toast pointer-events-auto"
     >
-      <div className="lsn-rim" aria-hidden />
+      <div className="lsn-edge" aria-hidden />
       <div className="lsn-sheen" aria-hidden />
 
-      <div className="relative z-10 flex flex-col gap-2.5 p-3.5 sm:p-4">
-        {/* Zone 1 — Status, Register/Channel Badge, Invoice #, Pin & Close */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.7rem] font-extrabold tracking-tight ${
-                item.isBalanceDue
-                  ? "bg-danger-soft text-danger"
-                  : "bg-brand-soft text-brand-strong"
-              }`}
-            >
-              {item.isBalanceDue ? (
-                <AlertTriangle size={11} strokeWidth={2.5} aria-hidden />
-              ) : (
-                <Check size={11} strokeWidth={2.8} aria-hidden />
-              )}
-              <span>{item.preview ? "New sale · Preview" : "New sale"}</span>
-            </span>
+      <LiveSaleCardBody
+        item={item}
+        fields={activeFields}
+        privacyHidden={privacyHidden}
+        pinned={pinned}
+        onTogglePin={togglePin}
+        onDismiss={dismissNow}
+      />
 
-            <span
-              className={`inline-flex max-w-[9.5rem] items-center gap-1 rounded-full border px-2 py-0.5 text-[0.66rem] font-semibold ${
-                isDealer
-                  ? "border-coconut/35 bg-coconut-soft/75 text-coconut-ink"
-                  : "border-rule bg-sunken/80 text-ink-2"
-              }`}
-              title={isDealer ? "Wholesale / Dealer channel" : "Retail POS counter"}
-            >
-              {isDealer ? <Truck size={10} className="shrink-0" aria-hidden /> : <Store size={10} className="shrink-0" aria-hidden />}
-              <span className="truncate">{item.counterType}</span>
-            </span>
-
-            {item.highValue && !hideMoney && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-coconut/45 bg-coconut-soft px-1.5 py-0.5 text-[0.62rem] font-extrabold uppercase tracking-wider text-coconut-ink">
-                <Sparkles size={9} aria-hidden />
-                VIP
-              </span>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            <span className="tnum rounded-md border border-rule bg-canvas px-1.5 py-0.5 font-mono text-[0.72rem] font-bold text-ink">
-              {tagNo}
-            </span>
-            {!item.isBalanceDue && (
-              <button
-                type="button"
-                onClick={togglePin}
-                aria-pressed={pinned}
-                aria-label={pinned ? `Unpin sale ${tagNo}` : `Keep sale ${tagNo} open`}
-                title={pinned ? "Pinned open — click to resume auto-close" : "Keep this popup open"}
-                className={`grid size-7 shrink-0 place-items-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
-                  pinned
-                    ? "bg-brand-soft text-brand-strong"
-                    : "text-ink-3 hover:bg-sunken hover:text-ink"
-                }`}
-              >
-                <Pin size={12.5} className={pinned ? "fill-current" : ""} aria-hidden />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={dismissNow}
-              aria-label={`Close alert for sale ${tagNo}`}
-              className="-mr-1 grid size-7 shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-sunken hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-            >
-              <X size={14} aria-hidden />
-            </button>
-          </div>
-        </div>
-
-        {/* Zone 2 — Customer Identity & Billed Items Mini-Tape */}
-        <div className="lsn-basket rounded-xl px-3 py-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5 text-xs">
-              <User size={12.5} className="shrink-0 text-brand-strong" aria-hidden />
-              {canLinkCustomer ? (
-                <Link
-                  href={`/customers/${item.partyCode}`}
-                  onClick={dismissNow}
-                  className="truncate font-bold text-ink hover:text-brand-strong hover:underline"
-                >
-                  {customerName}
-                </Link>
-              ) : (
-                <span className={`truncate font-semibold ${item.party ? "text-ink" : "text-ink-2"}`}>
-                  {customerName}
-                </span>
-              )}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              {discountVal > 0 && (
-                <span
-                  className="tnum inline-flex items-center gap-0.5 rounded-md bg-coconut-soft px-1.5 py-0.5 text-[0.64rem] font-bold text-coconut-ink"
-                  title="Total line discount granted on this bill"
-                >
-                  <Tag size={9.5} aria-hidden />
-                  -{money(discountVal)}
-                </span>
-              )}
-              {item.lines > 0 && (
-                <span className="tnum inline-flex items-center gap-1 rounded-md bg-canvas px-1.5 py-0.5 text-[0.66rem] font-semibold text-ink-2">
-                  <Package size={10.5} className="text-ink-3" aria-hidden />
-                  {item.lines} {item.lines === 1 ? "item" : "items"}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {visibleItems.length > 0 && (
-            <ul className="mt-1.5 space-y-1 border-t border-rule/70 pt-1.5 text-[0.72rem]">
-              {visibleItems.map((it, idx) => (
-                <li key={`${it.name}-${idx}`} className="flex items-baseline justify-between gap-2">
-                  <span className="min-w-0 truncate text-ink-2">
-                    <span className="mr-1 text-ink-3" aria-hidden>•</span>
-                    {it.name}
-                  </span>
-                  <span className="tnum shrink-0 font-mono text-[0.68rem] font-semibold text-ink-3">
-                    {qty(it.qty)}
-                    {it.unit ? ` ${it.unit}` : ""}
-                  </span>
-                </li>
-              ))}
-              {remainingBillLines > 0 && (
-                <li className="pt-0.5 text-[0.67rem] font-medium text-ink-3">
-                  {hiddenPreviewCount > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setExpandedItems(true)}
-                      className="font-semibold text-brand-strong hover:underline"
-                    >
-                      +{remainingBillLines} more {remainingBillLines === 1 ? "item" : "items"} on bill
-                    </button>
-                  ) : (
-                    <span>+{remainingBillLines} more {remainingBillLines === 1 ? "item" : "items"} on bill</span>
-                  )}
-                </li>
-              )}
-            </ul>
-          )}
-        </div>
-
-        {/* Perforated Thermal Receipt Divider */}
-        <div className="lsn-divider" aria-hidden />
-
-        {/* Zone 3 — Settlement Figures: Total, Tendered (+ split chips), and Hero BALANCE / BALANCE DUE */}
-        {hideMoney ? (
-          <div
-            className="lsn-plate flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold text-ink-2"
-            title={privacyHidden ? "Hidden while privacy mode (Ctrl+Shift+H) is active" : undefined}
-          >
-            <span>{item.balanceLabel}</span>
-            <span className="inline-flex items-center gap-1.5">
-              <EyeOff size={13} aria-hidden />
-              Hidden (Ctrl+Shift+H)
-            </span>
-          </div>
-        ) : (
-          <div className="space-y-1.5">
-            <div className="flex items-baseline justify-between gap-3 px-0.5 text-xs">
-              <span className="font-medium text-ink-3">Total</span>
-              <span className="tnum font-semibold text-ink">
-                <span className="mr-1 text-[0.65rem] font-medium text-ink-3">LKR</span>
-                {money(item.total)}
-              </span>
-            </div>
-
-            <div className="flex items-baseline justify-between gap-2 px-0.5 text-xs">
-              <div className="flex min-w-0 flex-wrap items-center gap-1">
-                <span className="font-medium text-ink-3">Tendered</span>
-                {tenderChips.map((tc) => (
-                  <span
-                    key={tc.label}
-                    className="tnum rounded bg-sunken px-1.5 py-0.5 text-[0.63rem] font-semibold text-ink-2"
-                  >
-                    {tc.label} {money(tc.amount)}
-                  </span>
-                ))}
-              </div>
-              <span className="tnum shrink-0 font-semibold text-ink">{money(item.tendered)}</span>
-            </div>
-
-            <div className="lsn-plate flex items-center justify-between gap-3 rounded-xl px-3 py-2.5">
-              <div className="min-w-0">
-                <div
-                  className={`inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.08em] ${
-                    item.isBalanceDue ? "text-danger" : "text-brand-strong"
-                  }`}
-                >
-                  {item.isBalanceDue && <AlertTriangle size={13} strokeWidth={2.3} aria-hidden />}
-                  <span>{item.balanceLabel}</span>
-                </div>
-                <div className="mt-0.5 text-[0.67rem] font-medium text-ink-3">{balanceSubtext}</div>
-              </div>
-
-              <span
-                className={`tnum shrink-0 font-display text-[1.5rem] font-extrabold leading-none tracking-tight sm:text-[1.68rem] ${
-                  item.isBalanceDue ? "text-danger" : "text-ink"
-                }`}
-              >
-                {money(item.balance)}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Zone 4 — Footer: Payment Mode · Sale Time · Cashier + View Sale CTA */}
-        <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
-          <div className="flex min-w-0 items-center gap-1.5 text-[0.72rem] font-medium text-ink-3">
-            <PaymentModeIcon payment={item.payment} />
-            <span className="truncate">
-              {item.payment || "Cash"}
-              {item.saleTime ? ` · ${item.saleTime}` : ""}
-              {item.createdBy ? ` · by ${item.createdBy}` : ""}
-              {pinned && !item.isBalanceDue ? " · Pinned" : ""}
-            </span>
-          </div>
-
-          <Link
-            href={viewHref}
-            onClick={dismissNow}
-            className="inline-flex h-7.5 shrink-0 items-center gap-1 rounded-lg border border-brand/35 bg-brand-soft/65 px-2.5 text-xs font-bold text-brand-strong transition-colors hover:bg-brand hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-          >
-            View sale
-            <ArrowUpRight size={12} aria-hidden />
-          </Link>
-        </div>
-      </div>
-
-      {/* 8-second auto-dismiss countdown hairline (omitted when pinned or sticky Balance due) */}
       {!sticky && (
         <div className="lsn-progress-track" aria-hidden>
           <div className="lsn-progress-bar" style={{ animationDuration: `${AUTO_DISMISS_MS}ms` }} />
@@ -682,7 +854,7 @@ function LiveSaleCard({
 /**
  * Mounted once inside AppLayout.
  * Polls `/api/sales/live` across focused & minimized states, deduplicates across tabs/refreshes,
- * renders up to 3 corner popups (newest on top) with FIFO queueing, and dispatches native
+ * renders up to 3 minimal corner popups (newest on top) with FIFO queueing, and dispatches native
  * Service Worker Windows notifications when the app is minimized or unfocused.
  */
 export function LiveSalesNotifier({
@@ -690,22 +862,36 @@ export function LiveSalesNotifier({
   windowsNotifications = true,
   sound = false,
   intervalSeconds,
+  fields,
   initialPrivacyHidden,
 }: {
   enabled: boolean;
   windowsNotifications?: boolean;
   sound: boolean;
   intervalSeconds: number;
+  fields?: LiveSalesPopupFields;
   initialPrivacyHidden: boolean;
 }) {
   const router = useRouter();
   const [stack, setStack] = useState<ToastQueueState>({ visible: [], queue: [] });
   const privacyHidden = useFiguresHidden(initialPrivacyHidden);
 
+  const propFields = useMemo(() => normalizeLiveSalesFields(fields ?? DEFAULT_LIVE_SALES_FIELDS), [fields]);
+  const propFieldsKey = serializeFieldsKey(propFields);
+  const [polledOverride, setPolledOverride] = useState<{
+    baseKey: string;
+    fields: LiveSalesPopupFields;
+  } | null>(null);
+
+  const activeFields =
+    polledOverride && polledOverride.baseKey === propFieldsKey ? polledOverride.fields : propFields;
+
   const tabIdRef = useRef<string>("");
   const soundRef = useRef(sound);
   const winNotifRef = useRef(windowsNotifications);
   const privacyRef = useRef(privacyHidden);
+  const fieldsRef = useRef<LiveSalesPopupFields>(activeFields);
+  const propFieldsKeyRef = useRef(propFieldsKey);
   const seenMemRef = useRef<Set<number>>(new Set());
   const watermarkRef = useRef<number | null>(null);
 
@@ -726,6 +912,11 @@ export function LiveSalesNotifier({
   useEffect(() => {
     privacyRef.current = privacyHidden;
   }, [privacyHidden]);
+
+  useEffect(() => {
+    fieldsRef.current = activeFields;
+    propFieldsKeyRef.current = propFieldsKey;
+  }, [activeFields, propFieldsKey]);
 
   // Register Service Worker on secure origins (HTTPS or localhost) and listen for notification clicks.
   useEffect(() => {
@@ -817,27 +1008,31 @@ export function LiveSalesNotifier({
    * - Shows at most 3 at once, newest on top (index 0).
    * - Queues any extra sales in FIFO order so none overlap or get dropped.
    */
-  const enqueuePopupItems = useCallback((items: LiveSaleNotification[]) => {
-    if (!items.length) return;
-    const stamp = Date.now();
-    const incoming: ToastItem[] = items.map((s, idx) => ({
-      ...s,
-      uid: `${s.vchCode}-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-    }));
+  const enqueuePopupItems = useCallback(
+    (items: LiveSaleNotification[], fieldsOverride?: LiveSalesPopupFields) => {
+      if (!items.length) return;
+      const stamp = Date.now();
+      const incoming: ToastItem[] = items.map((s, idx) => ({
+        ...s,
+        fieldsOverride,
+        uid: `${s.vchCode}-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      }));
 
-    setStack((prev) => {
-      const nextVisible = [...prev.visible];
-      const nextQueue = [...prev.queue];
-      for (const toast of incoming) {
-        if (nextVisible.length < MAX_VISIBLE) {
-          nextVisible.unshift(toast);
-        } else {
-          nextQueue.push(toast);
+      setStack((prev) => {
+        const nextVisible = [...prev.visible];
+        const nextQueue = [...prev.queue];
+        for (const toast of incoming) {
+          if (nextVisible.length < MAX_VISIBLE) {
+            nextVisible.unshift(toast);
+          } else {
+            nextQueue.push(toast);
+          }
         }
-      }
-      return { visible: nextVisible, queue: nextQueue };
-    });
-  }, []);
+        return { visible: nextVisible, queue: nextQueue };
+      });
+    },
+    [],
+  );
 
   const dismiss = useCallback((uid: string) => {
     setStack((prev) => {
@@ -858,15 +1053,20 @@ export function LiveSalesNotifier({
   }, []);
 
   const alertClaimedSales = useCallback(
-    (sales: LiveSaleNotification[], opts: { isLeader: boolean; forceSound?: boolean }) => {
+    (
+      sales: LiveSaleNotification[],
+      opts: { isLeader: boolean; forceSound?: boolean; fieldsOverride?: LiveSalesPopupFields },
+    ) => {
       if (!sales.length) return;
       const appFocused = isAnyAppTabFocused();
+      const effectiveFields = opts.fieldsOverride ?? fieldsRef.current;
 
-      // Focused: popup only. Minimized / unfocused: Windows notification (+ queued card for when restored).
-      enqueuePopupItems(sales);
+      enqueuePopupItems(sales, opts.fieldsOverride);
       if (!appFocused && opts.isLeader && winNotifRef.current) {
         for (const sale of sales) {
-          void sendWindowsSaleNotification(sale, privacyRef.current, (href) => router.push(href));
+          void sendWindowsSaleNotification(sale, effectiveFields, privacyRef.current, (href) =>
+            router.push(href),
+          );
         }
       }
 
@@ -880,10 +1080,18 @@ export function LiveSalesNotifier({
   // Settings preview / test listener (always active so admins can verify all scenarios instantly).
   useEffect(() => {
     const onTest = (e: Event) => {
-      const detail = (e as CustomEvent<LiveSaleNotification | LiveSaleNotification[]>).detail;
+      const detail = (e as CustomEvent<TestLiveSalePayload>).detail;
       if (!detail) return;
-      const batch = (Array.isArray(detail) ? detail : [detail]).map((s) => ({ ...s, preview: true }));
-      alertClaimedSales(batch, { isLeader: true });
+      const wrapped =
+        typeof detail === "object" && !Array.isArray(detail) && "sales" in detail;
+      const rawSales = wrapped ? detail.sales : detail;
+      const fieldsOverride =
+        wrapped && detail.fields ? normalizeLiveSalesFields(detail.fields) : undefined;
+      const batch = (Array.isArray(rawSales) ? rawSales : [rawSales]).map((s) => ({
+        ...s,
+        preview: true,
+      }));
+      alertClaimedSales(batch, { isLeader: true, fieldsOverride });
     };
     window.addEventListener(TEST_LIVE_SALE_EVENT, onTest);
     return () => window.removeEventListener(TEST_LIVE_SALE_EVENT, onTest);
@@ -974,6 +1182,7 @@ export function LiveSalesNotifier({
           windowsNotifications?: boolean;
           sound?: boolean;
           intervalSeconds?: number;
+          fields?: Partial<LiveSalesPopupFields>;
           latestCode?: number;
           moreCount?: number;
           offline?: boolean;
@@ -984,6 +1193,13 @@ export function LiveSalesNotifier({
         if (data.enabled === false) return;
         if (typeof data.sound === "boolean") soundRef.current = data.sound;
         if (typeof data.windowsNotifications === "boolean") winNotifRef.current = data.windowsNotifications;
+        if (data.fields && typeof data.fields === "object") {
+          const nextFields = normalizeLiveSalesFields(data.fields);
+          if (serializeFieldsKey(nextFields) !== serializeFieldsKey(fieldsRef.current)) {
+            fieldsRef.current = nextFields;
+            setPolledOverride({ baseKey: propFieldsKeyRef.current, fields: nextFields });
+          }
+        }
 
         if (data.offline) {
           backoffMs = Math.min(60_000, backoffMs * 2);
@@ -1070,13 +1286,13 @@ export function LiveSalesNotifier({
     <div
       data-public
       aria-label="New sale alerts"
-      className="no-print pointer-events-none fixed inset-x-3 top-[calc(4rem+env(safe-area-inset-top))] z-50 flex flex-col gap-2.5 sm:left-auto sm:right-4 sm:w-[24.25rem] lg:bottom-5 lg:right-5 lg:top-auto"
+      className="no-print pointer-events-none fixed inset-x-3 top-[calc(4rem+env(safe-area-inset-top))] z-50 flex flex-col gap-2 sm:left-auto sm:right-4 sm:w-[21.5rem] lg:bottom-5 lg:right-5 lg:top-auto"
     >
       {showStackBar && (
         <div className="pointer-events-auto flex items-center justify-end gap-1.5 self-end">
           {stack.queue.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-rule bg-surface/95 px-2.5 py-1 text-[0.68rem] font-semibold text-ink-2 shadow-sm">
-              <Layers size={11} className="text-brand-strong" aria-hidden />
+            <span className="inline-flex items-center gap-1 rounded-full border border-rule bg-surface/95 px-2.5 py-0.5 text-[0.66rem] font-semibold text-ink-2 shadow-sm">
+              <Layers size={10.5} className="text-brand-strong" aria-hidden />
               +{stack.queue.length} queued
             </span>
           )}
@@ -1084,22 +1300,28 @@ export function LiveSalesNotifier({
             <button
               type="button"
               onClick={clearAll}
-              className="inline-flex items-center gap-1 rounded-full border border-rule bg-surface/95 px-2.5 py-1 text-[0.68rem] font-semibold text-ink-2 shadow-sm transition-colors hover:border-danger/40 hover:bg-danger-soft hover:text-danger"
+              className="inline-flex items-center gap-1 rounded-full border border-rule bg-surface/95 px-2.5 py-0.5 text-[0.66rem] font-semibold text-ink-2 shadow-sm transition-colors hover:border-danger/40 hover:bg-danger-soft hover:text-danger"
             >
-              <X size={11} aria-hidden />
-              Dismiss all ({stack.visible.length + stack.queue.length})
+              <X size={10.5} aria-hidden />
+              Clear all ({stack.visible.length + stack.queue.length})
             </button>
           )}
         </div>
       )}
       {stack.visible.map((t) => (
-        <LiveSaleCard key={t.uid} item={t} privacyHidden={privacyHidden} onDismiss={dismiss} />
+        <LiveSaleCard
+          key={t.uid}
+          item={t}
+          fields={activeFields}
+          privacyHidden={privacyHidden}
+          onDismiss={dismiss}
+        />
       ))}
     </div>
   );
 }
 
-function buildSampleSale(opts: {
+export function buildSampleSale(opts: {
   vchCode: number;
   invoiceNo: string;
   total: number;
@@ -1160,14 +1382,15 @@ function buildSampleSale(opts: {
 }
 
 /** Interactive preview & verification buttons on Settings > Alerts & limits. */
-export function LiveSalePreviewButton() {
+export function LiveSalePreviewButton({ fields }: { fields?: LiveSalesPopupFields } = {}) {
   const seqRef = useRef(30901);
   const [countdown, setCountdown] = useState<number | null>(null);
 
-  const fire = (payload: LiveSaleNotification | LiveSaleNotification[]) => {
+  const fire = (sales: LiveSaleNotification | LiveSaleNotification[]) => {
+    const detail: TestLiveSalePayload = fields ? { sales, fields } : sales;
     window.dispatchEvent(
-      new CustomEvent<LiveSaleNotification | LiveSaleNotification[]>(TEST_LIVE_SALE_EVENT, {
-        detail: payload,
+      new CustomEvent<TestLiveSalePayload>(TEST_LIVE_SALE_EVENT, {
+        detail,
       }),
     );
   };
@@ -1178,7 +1401,7 @@ export function LiveSalePreviewButton() {
     return n;
   };
 
-  const fireOverpayment = () => {
+  const fireCounterSale = () => {
     const n = nextNo();
     fire(
       buildSampleSale({
@@ -1200,7 +1423,7 @@ export function LiveSalePreviewButton() {
     );
   };
 
-  const fireExact = () => {
+  const fireWalkIn = () => {
     const n = nextNo();
     fire(
       buildSampleSale({
@@ -1217,7 +1440,7 @@ export function LiveSalePreviewButton() {
     );
   };
 
-  const fireBalanceDue = () => {
+  const fireWholesaleCredit = () => {
     const n = nextNo();
     fire(
       buildSampleSale({
@@ -1225,11 +1448,11 @@ export function LiveSalePreviewButton() {
         invoiceNo: `W-${n}`,
         channel: "dealer",
         counterType: "WHOLESALE",
-        total: 1850,
-        tendered: 1000,
-        discountTotal: 240,
+        total: 42500,
+        tendered: 10000,
+        discountTotal: 1200,
         payment: "Cash + Credit",
-        tenders: { cash: 1000, card: 0, cheque: 0, credit: 850 },
+        tenders: { cash: 10000, card: 0, cheque: 0, credit: 32500 },
         party: "Gunathilaka Agro Stores",
         lines: 4,
         topItems: [
@@ -1243,11 +1466,11 @@ export function LiveSalePreviewButton() {
 
   const fireFiveQuick = () => {
     const batch: LiveSaleNotification[] = [
-      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 1200, tendered: 1500, payment: "Cash", lines: 2 }),
-      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 640, tendered: 640, payment: "Card", tenders: { cash: 0, card: 640, cheque: 0, credit: 0 }, lines: 1 }),
-      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `W-${seqRef.current - 1}`, channel: "dealer", counterType: "WHOLESALE", party: "Perera Agro", total: 2750, tendered: 3000, discountTotal: 250, payment: "Cash", lines: 3 }),
-      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 450, tendered: 500, payment: "Cash", lines: 1 }),
-      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 3200, tendered: 5000, payment: "Cash", lines: 4 }),
+      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 1200, tendered: 1500, payment: "Cash", party: "Nimal Stores", lines: 2 }),
+      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 640, tendered: 640, payment: "Card", tenders: { cash: 0, card: 640, cheque: 0, credit: 0 }, party: null, lines: 1 }),
+      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `W-${seqRef.current - 1}`, channel: "dealer", counterType: "WHOLESALE", party: "Perera Agro", total: 27500, tendered: 30000, discountTotal: 750, payment: "Cash", lines: 3 }),
+      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 450, tendered: 500, payment: "Cash", party: null, lines: 1 }),
+      buildSampleSale({ vchCode: 990000 + nextNo(), invoiceNo: `A-${seqRef.current - 1}`, total: 3200, tendered: 5000, payment: "Cash", party: "Silva Traders", lines: 4 }),
     ];
     fire(batch);
   };
@@ -1280,24 +1503,24 @@ export function LiveSalePreviewButton() {
   };
 
   const btnCls =
-    "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-rule bg-surface px-3 text-xs font-semibold text-ink-2 transition-colors hover:border-brand hover:bg-brand-soft/45 hover:text-brand-strong";
+    "inline-flex h-8.5 items-center justify-center gap-1.5 rounded-lg border border-rule bg-surface px-2.5 text-xs font-semibold text-ink-2 transition-colors hover:border-brand hover:bg-brand-soft/45 hover:text-brand-strong";
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" onClick={fireOverpayment} className={btnCls}>
-        <BellRing size={13} aria-hidden />
-        Overpayment (150.00)
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button type="button" onClick={fireCounterSale} className={btnCls}>
+        <BellRing size={12.5} aria-hidden />
+        Retail sale
       </button>
-      <button type="button" onClick={fireExact} className={btnCls}>
-        Exact · Split (0.00)
+      <button type="button" onClick={fireWalkIn} className={btnCls}>
+        Walk-in · Split
       </button>
       <button
         type="button"
-        onClick={fireBalanceDue}
-        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-danger/35 bg-danger-soft/55 px-3 text-xs font-semibold text-danger transition-colors hover:bg-danger-soft"
+        onClick={fireWholesaleCredit}
+        className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-lg border border-coconut/40 bg-coconut-soft/55 px-2.5 text-xs font-semibold text-coconut-ink transition-colors hover:bg-coconut-soft"
       >
-        <AlertTriangle size={13} aria-hidden />
-        Balance due (850.00)
+        <Truck size={12.5} aria-hidden />
+        Wholesale credit
       </button>
       <button type="button" onClick={fireFiveQuick} className={btnCls}>
         5 quick sales
@@ -1307,11 +1530,11 @@ export function LiveSalePreviewButton() {
         onClick={fireDelayedBackground}
         disabled={countdown !== null}
         title="Click, then minimize or switch away from this window within 3 seconds to test the Windows notification"
-        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-brand/35 bg-brand-soft/50 px-3 text-xs font-semibold text-brand-strong transition-colors hover:bg-brand hover:text-white disabled:opacity-65"
+        className="inline-flex h-8.5 items-center justify-center gap-1.5 rounded-lg border border-brand/35 bg-brand-soft/50 px-2.5 text-xs font-semibold text-brand-strong transition-colors hover:bg-brand hover:text-white disabled:opacity-65"
       >
-        <Monitor size={13} aria-hidden />
-        {countdown !== null ? `Minimize window now (${countdown}s)…` : "Test Windows toast (3s)"}
-        <Volume2 size={12} className="opacity-65" aria-hidden />
+        <Monitor size={12.5} aria-hidden />
+        {countdown !== null ? `Minimize now (${countdown}s)…` : "Windows toast (3s)"}
+        <Volume2 size={11.5} className="opacity-65" aria-hidden />
       </button>
     </div>
   );

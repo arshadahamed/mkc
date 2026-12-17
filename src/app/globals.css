@@ -1980,7 +1980,7 @@ body.is-intro-sheen .brand-nav-shell::after {
 }
 
 /* ============================================================================
-   Live Sales Notification Popup — Creative CSS Architecture
+   Live Sales Notification Popup — Minimal Modern POS Ticker Toast
    ============================================================================ */
 
 @keyframes lsn-sheen-glide {
@@ -2006,142 +2006,144 @@ body.is-intro-sheen .brand-nav-shell::after {
   }
 }
 
+@keyframes lsn-pulse-ring {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(31, 107, 71, 0.36);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(31, 107, 71, 0);
+  }
+}
+
 @layer components {
   .lsn-toast {
     position: relative;
     overflow: hidden;
-    border-radius: 1.05rem;
-    border: 1px solid color-mix(in srgb, var(--color-brand) 24%, var(--color-rule));
+    border-radius: 0.95rem;
+    border: 1px solid color-mix(in srgb, var(--color-brand) 22%, var(--color-rule));
     background:
-      radial-gradient(240px circle at 8% 0%, color-mix(in srgb, var(--color-brand) 10%, transparent) 0%, transparent 70%),
-      var(--receipt-paper, var(--color-surface));
+      radial-gradient(200px circle at 0% 0%, color-mix(in srgb, var(--color-brand) 8%, transparent) 0%, transparent 72%),
+      color-mix(in srgb, var(--color-surface) 96%, var(--color-canvas));
     color: var(--color-ink);
     box-shadow:
-      0 24px 48px -16px rgba(15, 32, 24, 0.24),
-      0 8px 20px -10px rgba(15, 32, 24, 0.14),
-      inset 0 1px 0 rgba(255, 255, 255, 0.65);
+      0 18px 40px -14px rgba(15, 32, 24, 0.22),
+      0 6px 16px -8px rgba(15, 32, 24, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
   }
 
   .lsn-toast[data-channel="dealer"] {
-    border-color: color-mix(in srgb, var(--color-coconut) 34%, var(--color-rule));
+    border-color: color-mix(in srgb, var(--color-coconut) 32%, var(--color-rule));
     background:
-      radial-gradient(250px circle at 10% 0%, color-mix(in srgb, var(--color-coconut) 12%, transparent) 0%, transparent 70%),
-      var(--receipt-paper, var(--color-surface));
+      radial-gradient(210px circle at 0% 0%, color-mix(in srgb, var(--color-coconut) 10%, transparent) 0%, transparent 72%),
+      color-mix(in srgb, var(--color-surface) 96%, var(--color-canvas));
   }
 
   .lsn-toast[data-due="true"] {
-    border-color: color-mix(in srgb, var(--color-danger) 46%, var(--color-rule));
+    border-color: color-mix(in srgb, var(--color-danger) 42%, var(--color-rule));
     background:
-      radial-gradient(250px circle at 10% 0%, color-mix(in srgb, var(--color-danger) 13%, transparent) 0%, transparent 72%),
-      var(--receipt-paper, var(--color-surface));
+      radial-gradient(210px circle at 0% 0%, color-mix(in srgb, var(--color-danger) 10%, transparent) 0%, transparent 74%),
+      color-mix(in srgb, var(--color-surface) 96%, var(--color-canvas));
   }
 
   html[data-resolved-theme="dark"] .lsn-toast {
-    border-color: color-mix(in srgb, var(--color-brand-strong) 26%, var(--color-rule));
+    border-color: color-mix(in srgb, var(--color-brand-strong) 24%, var(--color-rule));
     background:
-      radial-gradient(260px circle at 10% 0%, rgba(45, 138, 92, 0.18) 0%, transparent 68%),
-      linear-gradient(155deg, #132226 0%, #16282c 58%, #111e21 100%);
+      radial-gradient(220px circle at 0% 0%, rgba(45, 138, 92, 0.18) 0%, transparent 70%),
+      linear-gradient(155deg, rgba(19, 34, 38, 0.96) 0%, rgba(21, 38, 42, 0.96) 58%, rgba(16, 29, 32, 0.96) 100%);
     box-shadow:
-      0 26px 52px -16px rgba(0, 0, 0, 0.78),
-      0 10px 24px -10px rgba(0, 0, 0, 0.55),
+      0 22px 46px -14px rgba(0, 0, 0, 0.72),
+      0 8px 20px -8px rgba(0, 0, 0, 0.5),
       inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
   html[data-resolved-theme="dark"] .lsn-toast[data-channel="dealer"] {
-    border-color: color-mix(in srgb, var(--color-coconut) 38%, var(--color-rule));
+    border-color: color-mix(in srgb, var(--color-coconut) 36%, var(--color-rule));
     background:
-      radial-gradient(260px circle at 10% 0%, rgba(240, 149, 47, 0.18) 0%, transparent 68%),
-      linear-gradient(155deg, #172225 0%, #1d282b 58%, #121c1f 100%);
+      radial-gradient(220px circle at 0% 0%, rgba(240, 149, 47, 0.17) 0%, transparent 70%),
+      linear-gradient(155deg, rgba(23, 34, 37, 0.96) 0%, rgba(28, 39, 42, 0.96) 58%, rgba(18, 28, 31, 0.96) 100%);
   }
 
   html[data-resolved-theme="dark"] .lsn-toast[data-due="true"] {
-    border-color: color-mix(in srgb, var(--color-danger) 48%, var(--color-rule));
+    border-color: color-mix(in srgb, var(--color-danger) 46%, var(--color-rule));
     background:
-      radial-gradient(260px circle at 10% 0%, rgba(248, 113, 113, 0.2) 0%, transparent 68%),
-      linear-gradient(155deg, #1e1619 0%, #24191c 58%, #161114 100%);
+      radial-gradient(220px circle at 0% 0%, rgba(248, 113, 113, 0.19) 0%, transparent 70%),
+      linear-gradient(155deg, rgba(30, 22, 25, 0.96) 0%, rgba(35, 24, 28, 0.96) 58%, rgba(22, 17, 20, 0.96) 100%);
   }
 
-  /* Top status accent ribbon */
-  .lsn-rim {
+  /* Left vertical channel & status accent rail */
+  .lsn-edge {
     position: absolute;
-    inset-inline: 0;
-    top: 0;
-    height: 3.5px;
-    background: linear-gradient(90deg, var(--color-brand-strong) 0%, var(--color-brand) 52%, #7bb752 100%);
+    inset-block: 0;
+    left: 0;
+    width: 3.5px;
+    background: linear-gradient(180deg, var(--color-brand) 0%, #56a874 100%);
   }
-  .lsn-toast[data-channel="dealer"] .lsn-rim {
-    background: linear-gradient(90deg, var(--color-coconut) 0%, #f59e0b 52%, var(--color-brand) 100%);
+  .lsn-toast[data-channel="dealer"] .lsn-edge {
+    background: linear-gradient(180deg, var(--color-coconut) 0%, #f59e0b 100%);
   }
-  .lsn-toast[data-due="true"] .lsn-rim {
-    background: linear-gradient(90deg, var(--color-danger) 0%, var(--color-coconut) 100%);
+  .lsn-toast[data-due="true"] .lsn-edge {
+    background: linear-gradient(180deg, var(--color-danger) 0%, var(--color-coconut) 100%);
+  }
+
+  /* Live arrival indicator dot */
+  .lsn-dot {
+    width: 0.44rem;
+    height: 0.44rem;
+    border-radius: 9999px;
+    flex-shrink: 0;
+    background: var(--color-brand);
+    animation: lsn-pulse-ring 2.2s ease-out 2;
+  }
+  .lsn-toast[data-channel="dealer"] .lsn-dot {
+    background: var(--color-coconut);
+  }
+  .lsn-toast[data-due="true"] .lsn-dot {
+    background: var(--color-danger);
   }
 
   /* Subtle one-shot entrance gleam */
   .lsn-sheen {
     position: absolute;
     inset: 0;
-    width: 46%;
+    width: 44%;
     pointer-events: none;
     background: linear-gradient(
       90deg,
       transparent 0%,
-      rgba(255, 255, 255, 0.05) 25%,
-      rgba(123, 183, 82, 0.14) 50%,
-      rgba(255, 255, 255, 0.05) 75%,
+      rgba(255, 255, 255, 0.04) 25%,
+      rgba(123, 183, 82, 0.12) 50%,
+      rgba(255, 255, 255, 0.04) 75%,
       transparent 100%
     );
-    animation: lsn-sheen-glide 820ms cubic-bezier(0.22, 1, 0.36, 1) 90ms forwards;
+    animation: lsn-sheen-glide 760ms cubic-bezier(0.22, 1, 0.36, 1) 80ms forwards;
   }
 
-  /* Customer & item mini-tape card */
-  .lsn-basket {
-    border: 1px solid color-mix(in srgb, var(--color-rule) 88%, transparent);
-    background: color-mix(in srgb, var(--color-sunken) 52%, var(--color-surface));
+  /* Optional compact settlement strip (only rendered when Tendered & Balance detail is enabled) */
+  .lsn-settlement {
+    border: 1px solid color-mix(in srgb, var(--color-brand) 22%, var(--color-rule));
+    background: color-mix(in srgb, var(--color-brand-soft) 45%, var(--color-surface));
   }
-  html[data-resolved-theme="dark"] .lsn-basket {
-    border-color: rgba(255, 255, 255, 0.08);
-    background: rgba(255, 255, 255, 0.035);
+  .lsn-toast[data-channel="dealer"] .lsn-settlement {
+    border-color: color-mix(in srgb, var(--color-coconut) 28%, var(--color-rule));
+    background: color-mix(in srgb, var(--color-coconut-soft) 42%, var(--color-surface));
   }
-
-  /* Perforated thermal-receipt dashed divider with subtle side notches */
-  .lsn-divider {
-    position: relative;
-    border-top: 1px dashed var(--color-rule);
+  .lsn-toast[data-due="true"] .lsn-settlement {
+    border-color: color-mix(in srgb, var(--color-danger) 38%, var(--color-rule));
+    background: color-mix(in srgb, var(--color-danger-soft) 68%, var(--color-surface));
   }
-  .lsn-divider::before,
-  .lsn-divider::after {
-    content: "";
-    position: absolute;
-    top: -5px;
-    width: 9px;
-    height: 9px;
-    border-radius: 9999px;
-    background: var(--color-canvas);
-    border: 1px solid var(--color-rule);
-  }
-  .lsn-divider::before {
-    left: -20px;
-  }
-  .lsn-divider::after {
-    right: -20px;
-  }
-
-  /* Prominent arm's-length balance plate */
-  .lsn-plate {
-    border: 1px solid color-mix(in srgb, var(--color-brand) 30%, var(--color-rule));
-    background: color-mix(in srgb, var(--color-brand-soft) 68%, var(--color-surface));
-  }
-  .lsn-toast[data-due="true"] .lsn-plate {
-    border-color: color-mix(in srgb, var(--color-danger) 42%, var(--color-rule));
-    background: color-mix(in srgb, var(--color-danger-soft) 80%, var(--color-surface));
+  html[data-resolved-theme="dark"] .lsn-settlement {
+    background: rgba(255, 255, 255, 0.04);
   }
 
   /* Auto-dismiss 8s countdown hairline (pauses smoothly while user hovers or focuses the toast) */
   .lsn-progress-track {
     position: relative;
-    height: 3px;
+    height: 2.5px;
     width: 100%;
-    background: var(--color-sunken);
+    background: color-mix(in srgb, var(--color-sunken) 80%, transparent);
   }
   .lsn-progress-bar {
     height: 100%;
@@ -2160,6 +2162,7 @@ body.is-intro-sheen .brand-nav-shell::after {
 
   @media (prefers-reduced-motion: reduce) {
     .lsn-sheen,
+    .lsn-dot,
     .lsn-progress-bar {
       animation: none;
     }

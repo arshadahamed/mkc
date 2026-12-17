@@ -162,11 +162,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const passwordExpired =
     settings.security.passwordMaxAgeDays > 0 && passwordAgeDays >= settings.security.passwordMaxAgeDays;
   const pendingDeviceCount = isAdminHere ? devices.filter((d) => d.status === "pending").length : 0;
-  const initialNotificationCount =
-    notices.length +
-    (pendingDeviceCount > 0 ? 1 : 0) +
-    (settings.maintenance.mode.enabled && user.role === "admin" ? 1 : 0) +
-    (passwordExpired ? 1 : 0);
+  const hideSystemNotifications = Boolean(user.prefs?.hideSystemNotifications);
+  const initialNotificationCount = hideSystemNotifications
+    ? 0
+    : notices.length +
+      (pendingDeviceCount > 0 ? 1 : 0) +
+      (settings.maintenance.mode.enabled && user.role === "admin" ? 1 : 0) +
+      (passwordExpired ? 1 : 0);
 
   return (
     <div className="lg:flex">
@@ -300,6 +302,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         windowsNotifications={settings.liveSales.windowsNotifications}
         sound={settings.liveSales.sound}
         intervalSeconds={settings.liveSales.intervalSeconds}
+        fields={settings.liveSales.fields}
         initialPrivacyHidden={isPrivate}
       />
       <NegativeStockNotifier
@@ -310,7 +313,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         intervalSeconds={settings.negativeStockAlerts.intervalSeconds}
         initialPrivacyHidden={isPrivate}
       />
-      <NotificationCenterModal initialPrivacyHidden={isPrivate} userKey={user.id} />
+      <NotificationCenterModal
+        initialPrivacyHidden={isPrivate}
+        userKey={user.id}
+        initialHideSystem={hideSystemNotifications}
+      />
       {canQuickLookup && <QuickLookupModal />}
       {isAdminHere && <AiCopilotDrawer />}
       {showWatermark && <ScreenWatermark username={user.username} company={brand.company} date={today} />}

@@ -14,6 +14,19 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.6.1] - 2026-12-17
+
+### Added
+- **Customizable Live Sales Popup Details & Live Card Preview** (`Settings → Alerts & limits`, `src/components/admin/live-sales-settings.tsx`, `src/lib/live-sale-math.ts`):
+  - Added a **Customize popup details** studio with 1-click presets (**Minimal**, **Standard**, **Full breakdown**), 9 individual field toggles (Counter name, Customer name, Invoice number, Amount, Payment mode, Tendered & balance, Billed items, Discount badge, Time & cashier), a real-time Retail/Wholesale visual preview card, and live test triggers.
+- **Hide & Show Notices & System Alerts in Notifications Modal** (`src/components/notification-center.tsx`, `src/lib/prefs-actions.ts`):
+  - Added one-click **Hide notices** / **Show Notices & System** controls in the Notifications modal category bar, section header, and collapsed indicator, synced per user (`user.prefs.hideSystemNotifications` + `localStorage`) and keeping header/mobile/hero unread bell badges accurate.
+
+### Changed
+- **Minimal Live Sales Popup UI/UX Redesign** (`src/components/live-sales-notifier.tsx`, `src/app/globals.css`, `/api/sales/live`):
+  - Streamlined the live sales corner popup into a compact modern ticker card showing minimal details by default (**Counter name**, **Customer name**, **Invoice number**, and **Amount**), dynamically adapting both the in-app popup and background Windows toast to the administrator's selected details.
+
+---
 ## [1.6.0] - 2026-12-16
 
 ### Added

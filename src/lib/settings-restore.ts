@@ -1,7 +1,8 @@
 import "server-only";
 import { z } from "zod";
-import { MODULES, type Settings } from "@/lib/store";
+import { LIVE_SALES_CHANNELS, MODULES, type Settings } from "@/lib/store";
 import { COST_IDLE_DISPLAY, COST_REVEAL_MODES, COST_VIEWER_ACCESS, normalizeCostCodeDigits } from "@/lib/cost-code";
+import { normalizeLiveSalesFields } from "@/lib/live-sale-math";
 import { TIME } from "@/lib/auth/hours";
 
 /**
@@ -96,9 +97,29 @@ const schema = z.object({
   liveSales: keep(
     z.object({
       enabled: keep(z.boolean()),
+      windowsNotifications: keep(z.boolean()),
       sound: keep(z.boolean()),
       intervalSeconds: keep(z.number().int().min(5).max(60)),
       audience: keep(z.enum(["everyone", "admins"])),
+      minAmount: keep(z.number().min(0).max(1e9)),
+      channelFilter: keep(z.enum(LIVE_SALES_CHANNELS)),
+      highValueThreshold: keep(z.number().min(0).max(1e9)),
+      quietHoursEnabled: keep(z.boolean()),
+      quietFrom: keep(z.string().regex(TIME)),
+      quietTo: keep(z.string().regex(TIME)),
+      fields: keep(
+        z.object({
+          counter: keep(z.boolean()),
+          customer: keep(z.boolean()),
+          invoiceNo: keep(z.boolean()),
+          amount: keep(z.boolean()),
+          payment: keep(z.boolean()),
+          settlement: keep(z.boolean()),
+          items: keep(z.boolean()),
+          discount: keep(z.boolean()),
+          meta: keep(z.boolean()),
+        }),
+      ),
     }),
   ),
   negativeStockAlerts: keep(
@@ -177,7 +198,14 @@ export function planRestore(json: unknown): RestorePlan | { error: string } {
     branding: { ...cur.branding, ...defined(b.branding), logo: cur.branding.logo, favicon: cur.branding.favicon },
     defaults: { ...cur.defaults, ...(defined(b.defaults) as Partial<Settings["defaults"]>) },
     maintenance: { ...cur.maintenance, ...defined(b.maintenance) },
-    liveSales: { ...cur.liveSales, ...defined(b.liveSales) },
+    liveSales: {
+      ...cur.liveSales,
+      ...defined(b.liveSales),
+      fields: normalizeLiveSalesFields({
+        ...cur.liveSales.fields,
+        ...defined(b.liveSales?.fields),
+      }),
+    },
     negativeStockAlerts: { ...cur.negativeStockAlerts, ...defined(b.negativeStockAlerts) },
     performance: { ...cur.performance, ...defined(b.performance) },
   });

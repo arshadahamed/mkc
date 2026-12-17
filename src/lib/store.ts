@@ -6,6 +6,12 @@ import type { AuthApp } from "@/lib/auth/auth-apps";
 import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { DEFAULT_COST_CODE, normalizeCostCodeDigits, type CostCodeSettings } from "@/lib/cost-code";
 import {
+  DEFAULT_LIVE_SALES_FIELDS,
+  normalizeLiveSalesFields,
+  type LiveSalesFieldKey,
+  type LiveSalesPopupFields,
+} from "@/lib/live-sale-math";
+import {
   DEFAULT_SMS_EVENTS,
   DEFAULT_SMS_TEMPLATES,
   SMS_EVENT_KEYS,
@@ -65,6 +71,8 @@ export interface UserPrefs {
   columns?: Record<string, string[]>;
   /** Figures hidden (for sessions without a device record); showing them again needs the password. */
   hiddenSince?: string;
+  /** Hide the "Notices & System Alerts" section and counts inside the Notifications modal. */
+  hideSystemNotifications?: boolean;
 }
 
 export type NoticeTone = "info" | "warning" | "urgent";
@@ -263,6 +271,8 @@ export interface MaintenanceSettings {
   mode: MaintenanceModeSettings;
 }
 
+export type { LiveSalesFieldKey, LiveSalesPopupFields };
+
 /** Live popup notifications whenever a new sales invoice is added to BUSY Tran1 (VchType = 9). */
 export interface LiveSalesSettings {
   enabled: boolean;
@@ -284,6 +294,8 @@ export interface LiveSalesSettings {
   quietHoursEnabled: boolean;
   quietFrom: string;
   quietTo: string;
+  /** Which details appear on the live sales popup card and OS desktop notification. */
+  fields: LiveSalesPopupFields;
 }
 
 /** Real-time hazard warning alarm whenever a sales invoice sells a product under/into negative stock. */
@@ -758,6 +770,7 @@ export const DEFAULT_SETTINGS: Settings = {
     quietHoursEnabled: false,
     quietFrom: "20:00",
     quietTo: "07:00",
+    fields: { ...DEFAULT_LIVE_SALES_FIELDS },
   },
   negativeStockAlerts: {
     enabled: true,
@@ -839,7 +852,11 @@ function withDefaults(raw: Partial<Settings>): Settings {
       ...raw.maintenance,
       mode: { ...d.maintenance.mode, ...raw.maintenance?.mode },
     },
-    liveSales: { ...d.liveSales, ...raw.liveSales },
+    liveSales: {
+      ...d.liveSales,
+      ...raw.liveSales,
+      fields: normalizeLiveSalesFields(raw.liveSales?.fields),
+    },
     negativeStockAlerts: {
       ...d.negativeStockAlerts,
       ...raw.negativeStockAlerts,

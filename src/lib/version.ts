@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.6.0";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.6.1";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-16";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-17";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,16 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.6.1",
+    date: "2026-12-17",
+    title: "Minimal Live Sales Popup Customizer & Notification Visibility Controls",
+    highlights: [
+      "Redesigned the Live Sales corner popup (/api/sales/live, LiveSalesNotifier) into a compact modern ticker card showing minimal details by default: Counter name, Customer name, Invoice number, and Amount.",
+      "Added a Customize Popup Details studio under Settings → Alerts & limits (/admin/settings?tab=alerts) with Minimal / Standard / Full presets, 9 individual field toggles, a real-time Retail & Wholesale card preview, and live test triggers synced across in-app popups and Windows notifications.",
+      "Added per-user Hide & Show controls for Notices & System Alerts inside the Notifications modal, keeping category tabs, unread counts, and header/mobile/hero bell badges in sync.",
+    ],
+  },
   {
     version: "1.6.0",
     date: "2026-12-16",

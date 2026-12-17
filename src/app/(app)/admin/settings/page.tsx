@@ -37,7 +37,6 @@ import {
   Trash2,
   TriangleAlert,
   Unlock,
-  Volume2,
   Wrench,
   Zap,
 } from "lucide-react";
@@ -79,7 +78,6 @@ import {
   saveSecurityAction,
   saveTargetAction,
   saveThresholdsAction,
-  saveLiveSalesAction,
   saveNegativeStockAlertsAction,
   saveAiAction,
   saveAiKeyAction,
@@ -111,8 +109,9 @@ import { AUTH_APPS } from "@/lib/auth/auth-apps";
 import { BRAND_LIMITS, brandUrl } from "@/lib/branding";
 import { BrandUpload } from "@/components/brand-upload";
 import { BrandMark } from "@/components/brand-mark";
-import { LiveSalePreviewButton } from "@/components/live-sales-notifier";
-import { DesktopNotificationPermissionButton, NegativeStockPreviewButton } from "@/components/negative-stock-notifier";
+import { NegativeStockPreviewButton, DesktopNotificationPermissionButton } from "@/components/negative-stock-notifier";
+import { LiveSalesSettingsCard } from "@/components/admin/live-sales-settings";
+import { countEnabledLiveSalesFields, detectLiveSalesPreset } from "@/lib/live-sale-math";
 import { InstallAppButton } from "@/components/install-app-button";
 import { AdminSurfaceMotion } from "@/components/admin/admin-surface-motion";
 import { SettingsTabNav } from "@/components/admin/settings-tab-nav";
@@ -564,14 +563,6 @@ function RuleFields({ r, customers }: { r?: DiscountRule; customers: { code: num
   );
 }
 
-const LIVE_SALES_INTERVAL_OPTIONS = [
-  [5, "Every 5 seconds (fastest)"],
-  [10, "Every 10 seconds (recommended)"],
-  [15, "Every 15 seconds"],
-  [30, "Every 30 seconds"],
-  [60, "Every 60 seconds"],
-] as const;
-
 const NEG_STOCK_INTERVAL_OPTIONS = [
   [10, "Every 10 seconds (fastest)"],
   [15, "Every 15 seconds (recommended)"],
@@ -624,17 +615,22 @@ async function AlertsTab({ s }: { s: Settings }) {
               : `${neg.audience === "admins" ? "Admins only" : "Sales & stock staff"} · ${neg.intervalSeconds}s`}
           </div>
         </a>
-        <div className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs">
+        <a
+          href="#live-sales-alerts"
+          className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs transition-colors hover:border-brand/45"
+        >
           <dt className="text-[0.7rem] font-medium text-ink-3">Live sales popups</dt>
           <dd className="mt-1 flex items-center gap-2 font-display text-base font-bold text-ink">
             <span>{ls.enabled ? "Active" : "Off"}</span>
             <Tag tone={ls.enabled ? "green" : "grey"}>{ls.channelFilter}</Tag>
           </dd>
           <div className="tnum mt-0.5 truncate text-[0.7rem] text-ink-3">
-            {ls.minAmount > 0 ? `Bills ≥ Rs ${int(ls.minAmount)}` : "Every invoice"}
-            {ls.quietHoursEnabled ? ` · quiet ${ls.quietFrom}–${ls.quietTo}` : ""}
+            {detectLiveSalesPreset(ls.fields) === "minimal"
+              ? "Minimal (4 details)"
+              : `${countEnabledLiveSalesFields(ls.fields)} details shown`}
+            {ls.minAmount > 0 ? ` · ≥ Rs ${int(ls.minAmount)}` : " · Every invoice"}
           </div>
-        </div>
+        </a>
         <div className="rounded-2xl border border-rule bg-surface p-3.5 shadow-2xs">
           <dt className="text-[0.7rem] font-medium text-ink-3">Discount ceilings</dt>
           <dd className="tnum mt-1 font-display text-base font-bold text-ink">
@@ -653,180 +649,9 @@ async function AlertsTab({ s }: { s: Settings }) {
         </div>
       </dl>
 
-      <Panel
-        title="Live sales notifications"
-        aside={
-          <Tag tone={ls.enabled ? "green" : "grey"}>
-            {ls.enabled ? `On · ${ls.intervalSeconds}s` : "Off"}
-          </Tag>
-        }
-      >
-        <div className="flex flex-col gap-4 p-4">
-          <ActionForm action={saveLiveSalesAction} submit="Save live sales alerts" className="flex flex-col gap-4">
-            <label className="dev-switch-card">
-              <input type="checkbox" name="enabled" value="on" defaultChecked={ls.enabled} className="sr-only" />
-              <span className="flex min-w-0 items-start gap-3">
-                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand-strong">
-                  <BellRing size={16} aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-ink">Show a live popup when a new sale is added</span>
-                  <span className="mt-0.5 block text-xs text-ink-3">
-                    Shows a corner popup with Invoice #, Total, Tendered, and Balance / Balance due (closes after 8s; Balance due stays until closed).
-                  </span>
-                </span>
-              </span>
-              <span className="dev-switch-track" aria-hidden>
-                <span className="dev-switch-thumb" />
-              </span>
-            </label>
-
-            <label className="dev-switch-card">
-              <input
-                type="checkbox"
-                name="windowsNotifications"
-                value="on"
-                defaultChecked={ls.windowsNotifications}
-                className="sr-only"
-              />
-              <span className="flex min-w-0 items-start gap-3">
-                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-sunken text-ink-2">
-                  <Monitor size={16} aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-ink">
-                    Windows notification when minimized or in the background
-                  </span>
-                  <span className="mt-0.5 block text-xs text-ink-3">
-                    Sends a native Windows toast (&ldquo;New sale #1042 — Tendered 2,000.00 · Balance 150.00&rdquo;) when the app is unfocused; clicking it restores the app and opens that sale.
-                  </span>
-                </span>
-              </span>
-              <span className="dev-switch-track" aria-hidden>
-                <span className="dev-switch-thumb" />
-              </span>
-            </label>
-
-            <label className="dev-switch-card">
-              <input type="checkbox" name="sound" value="on" defaultChecked={ls.sound} className="sr-only" />
-              <span className="flex min-w-0 items-start gap-3">
-                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-sunken text-ink-2">
-                  <Volume2 size={16} aria-hidden />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-ink">Play a soft chime on new sales</span>
-                  <span className="mt-0.5 block text-xs text-ink-3">
-                    Off by default. Plays a gentle POS bell tone when a new invoice arrives.
-                  </span>
-                </span>
-              </span>
-              <span className="dev-switch-track" aria-hidden>
-                <span className="dev-switch-thumb" />
-              </span>
-            </label>
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className={label}>
-                Check for new sales
-                <select name="intervalSeconds" defaultValue={ls.intervalSeconds} className="field-input md:w-full">
-                  {LIVE_SALES_INTERVAL_OPTIONS.map(([v, text]) => (
-                    <option key={v} value={v}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
-                <span className={hint}>Continues watching in the background so Windows notifications arrive while minimized.</span>
-              </label>
-
-              <label className={label}>
-                Shown to
-                <select name="audience" defaultValue={ls.audience} className="field-input md:w-full">
-                  <option value="everyone">Everyone allowed to open Sales</option>
-                  <option value="admins">Administrators only</option>
-                </select>
-                <span className={hint}>Hidden-figures mode (Ctrl + Shift + H) automatically hides amounts in popups too.</span>
-              </label>
-            </div>
-
-            {/* Smart Filtering & High-Value VIP Alert */}
-            <div className="grid gap-4 border-t border-rule pt-4 md:grid-cols-3">
-              <label className={label}>
-                Sales channel filter
-                <select name="channelFilter" defaultValue={ls.channelFilter} className="field-input md:w-full">
-                  <option value="all">All sales (Dealers + Counter)</option>
-                  <option value="dealer">Wholesale dealers only</option>
-                  <option value="counter">Retail counter only</option>
-                </select>
-                <span className={hint}>Focus popups on wholesale bills or watch every counter.</span>
-              </label>
-
-              <label className={label}>
-                Minimum bill amount (LKR)
-                <input
-                  name="minAmount"
-                  type="number"
-                  min={0}
-                  step={500}
-                  defaultValue={ls.minAmount}
-                  placeholder="0"
-                  className="field-input md:w-full"
-                />
-                <span className={hint}>0 = show every bill. Set e.g. 25,000 to skip small cash slips.</span>
-              </label>
-
-              <label className={label}>
-                High-value VIP highlight (LKR)
-                <input
-                  name="highValueThreshold"
-                  type="number"
-                  min={0}
-                  step={5000}
-                  defaultValue={ls.highValueThreshold}
-                  placeholder="100000"
-                  className="field-input md:w-full"
-                />
-                <span className={hint}>Bills ≥ this amount show a gold HIGH VALUE badge (0 = off).</span>
-              </label>
-            </div>
-
-            {/* Quiet Hours for Chime */}
-            <div className="rounded-xl border border-rule bg-canvas/70 p-3.5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <Check name="quietHoursEnabled" value="on" defaultChecked={ls.quietHoursEnabled}>
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-                      <Moon size={13} className="text-ink-3" aria-hidden /> Mute chimes during quiet hours
-                    </span>
-                  </Check>
-                  <p className="ml-7 mt-0.5 text-xs text-ink-3">
-                    Silences notification audio outside shop hours (Asia/Colombo) while visual popups still appear silently.
-                  </p>
-                </div>
-                <div className="ml-7 flex shrink-0 items-center gap-2 sm:ml-0">
-                  <input type="time" name="quietFrom" aria-label="Quiet hours start" defaultValue={ls.quietFrom} className="field-input w-28" />
-                  <span className="text-xs text-ink-3">to</span>
-                  <input type="time" name="quietTo" aria-label="Quiet hours end" defaultValue={ls.quietTo} className="field-input w-28" />
-                </div>
-              </div>
-            </div>
-          </ActionForm>
-
-          <div className="flex flex-col gap-3 border-t border-rule pt-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-ink-3">
-                Grant browser permission once on this device to receive Windows notifications when minimized (requires HTTPS or localhost, and at least one open tab/PWA window).
-              </p>
-              <DesktopNotificationPermissionButton />
-            </div>
-            <div className="flex flex-col gap-2 rounded-xl border border-rule bg-canvas/60 p-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs font-medium text-ink-2">
-                Test scenarios (Overpayment, Exact, Balance due, 5 quick sales, and 3s delayed Windows toast):
-              </p>
-              <LiveSalePreviewButton />
-            </div>
-          </div>
-        </div>
-      </Panel>
+      <div id="live-sales-alerts" className="scroll-mt-24">
+        <LiveSalesSettingsCard initial={ls} />
+      </div>
 
       <div id="negative-stock-alerts" className="scroll-mt-24">
         <Panel

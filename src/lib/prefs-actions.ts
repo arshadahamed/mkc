@@ -26,3 +26,23 @@ export async function saveColumnsAction(screen: string, keys: string[] | null): 
   await updateUser(full.id, { prefs: { ...full.prefs, columns } });
   return { ok: true, columns: resolveColumns(screen, columns[screen], isAdmin) };
 }
+
+/**
+ * Saves whether the signed-in user hides or shows "Notices & System Alerts" inside the Notifications modal.
+ */
+export async function saveNotificationPrefsAction(
+  hideSystemNotifications: boolean,
+): Promise<{ ok: true; hideSystemNotifications: boolean } | { error: string }> {
+  const user = await getCurrentUser();
+  if (!user) return { error: "Your sign-in has ended. Sign in again." };
+  const full = await getUserById(user.id);
+  if (!full) return { error: "Your account was not found." };
+  const nextVal = Boolean(hideSystemNotifications);
+  await updateUser(full.id, {
+    prefs: {
+      ...full.prefs,
+      hideSystemNotifications: nextVal,
+    },
+  });
+  return { ok: true, hideSystemNotifications: nextVal };
+}
