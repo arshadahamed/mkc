@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3002",
@@ -11,6 +11,9 @@
     "setup": "node scripts/setup-windows.mjs",
     "verify": "node scripts/verify-setup.mjs",
     "test": "node scripts/test-app.mjs",
+    "demo:seed": "node scripts/seed-demo-db.mjs --switch --seed-json",
+    "demo:sale": "node scripts/seed-demo-db.mjs --add-live-sale",
+    "demo:restore-live": "node scripts/restore-live-mode.mjs",
     "version:patch": "node scripts/bump-version.mjs patch",
     "version:minor": "node scripts/bump-version.mjs minor",
     "version:major": "node scripts/bump-version.mjs major"

@@ -284,6 +284,9 @@ git push origin main --follow-tags
 | `stop-app.bat` | Cleanly stops running web app / tunnel processes |
 | `start-app.ps1` | Builds (if changed) and starts Next.js production server on port `3002` |
 | `npm run verify` | Validates `.env.local`, SQL Server reachability, and read-only access |
+| `npm run demo:seed` | Creates & seeds isolated `BusyComp_Demo_2026` demo DB, backs up live `data/`, and switches to Demo Mode (`admin` / `admin@123`) |
+| `npm run demo:sale` | Inserts one fresh demo sale into `BusyComp_Demo_2026` to trigger the live New Sale popup & Windows notification |
+| `npm run demo:restore-live` | Restores your backed-up live `data/` files and switches back to the untouched live BUSY database |
 | `npm test` | Runs automated unit test suite (SQL guard, auth, crypto, CSV, Price Monitor, Analysis, IP fence, SemVer sync) |
 | `npm test -- --live http://127.0.0.1:3002` | Runs unit tests plus live HTTP, auth, API, health & Cloudflare header checks |
 | `npm run version:patch\|minor\|major` | Bumps SemVer version across `package.json`, `package-lock.json`, and `CHANGELOG.md` |

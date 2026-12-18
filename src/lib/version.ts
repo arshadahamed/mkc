@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.6.2";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.7.0";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-17";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-18";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,16 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.7.0",
+    date: "2026-12-18",
+    title: "Isolated Demo Database Seeder, Live Sale Simulator & One-Command Live Restore",
+    highlights: [
+      "Added a self-contained, production-guarded SQL Server demo seeder (scripts/seed-demo-db.mjs, npm run demo:seed) that creates and seeds BusyComp_Demo_2026 with balanced double-entry accounting across 14 BUSY v21 tables, bilingual items, Apriori baskets, Yala/Maha seasonal curves, PDC cheques, Data Health edge cases, and POS Audit Watchdog records while refusing any non-demo target database.",
+      "Added automatic pre-demo backup of live data/ files (users, devices, settings, routes, quotes, CRM, Z-reports, price monitor) with matching demo JSON fixtures and instant demo login (admin / admin@123, staff / staff@123).",
+      "Added a live demo sale trigger (npm run demo:sale) to showcase real-time New Sale popups & Windows notifications, plus one-command restoration back to the untouched live BUSY database (npm run demo:restore-live).",
+    ],
+  },
   {
     version: "1.6.2",
     date: "2026-12-17",
