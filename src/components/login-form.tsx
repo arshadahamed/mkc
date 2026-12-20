@@ -3,8 +3,15 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import gsap from "gsap";
-import { CircleAlert, Eye, EyeOff, Laptop, Loader2, LockKeyhole, LogIn, Smartphone, UserRound } from "lucide-react";
+import { ArrowLeft, Building2, CircleAlert, Eye, EyeOff, FlaskConical, Laptop, Loader2, LockKeyhole, LogIn, MessageSquare, Smartphone, UserRound } from "lucide-react";
 import { cancelDeviceWaitAction, cancelSecondStepAction, checkDeviceApprovalAction, loginAction, secondStepAction, type FormState } from "@/lib/auth/actions";
+import {
+  cancelDemoRequestAction,
+  checkDemoApprovalAction,
+  requestDemoModeAction,
+  type DemoRequestFormState,
+  type DemoWaitInfo,
+} from "@/lib/demo-actions";
 import { authAppName, type AuthApp } from "@/lib/auth/auth-apps";
 import { LottieIcon } from "@/components/lottie/lottie-icon";
 
@@ -305,14 +312,217 @@ function CodeStep({ app, onBack }: { app?: AuthApp; onBack: (message?: string) =
   );
 }
 
-/** Two-step sign-in form: password first, then (if turned on) the authenticator code. */
-export function LoginForm({ next, initialNotice }: { next?: string; initialNotice?: string }) {
+/** Polls every 4s while waiting for the Super Admin to approve or decline a Demo Mode request. */
+function DemoWaitStep({ initial, onBack }: { initial: DemoWaitInfo; onBack: (message?: string) => void }) {
+  const [state, setState] = useState<DemoRequestFormState>({ step: "waiting", demo: initial });
+  const [checks, setChecks] = useState(0);
+
+  useEffect(() => {
+    if (state.step !== "waiting") return;
+    const t = setTimeout(async () => {
+      try {
+        const r = await checkDemoApprovalAction();
+        setState(r);
+      } catch {
+        // Approved: Server Action redirected straight into Demo Mode.
+      }
+      setChecks((n) => n + 1);
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [state, checks]);
+
+  if (state.step !== "waiting") {
+    return (
+      <div className="flex flex-col gap-4">
+        {state.error && <Alert>{state.error}</Alert>}
+        <button
+          type="button"
+          onClick={() => onBack()}
+          className="h-12 cursor-pointer rounded-xl bg-brand font-semibold text-white hover:bg-brand-strong"
+        >
+          Back to sign in
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4" aria-live="polite">
+      <div className="flex items-start gap-3 rounded-xl border border-brand/35 bg-brand-soft/65 px-3.5 py-3 text-sm text-ink-2">
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-surface text-brand-strong">
+          <FlaskConical size={20} aria-hidden />
+        </span>
+        <span>
+          <span className="block font-semibold text-ink">Waiting for Super Admin approval</span>
+          Your Demo Mode request has been sent to the Super Administrator. Once approved, this screen will enter the isolated demo database &amp; settings automatically.
+        </span>
+      </div>
+      <div className="rounded-xl border border-rule bg-surface px-4 py-3.5 text-center">
+        <div className="text-xs text-ink-3">Share this Demo Request Code with the Super Admin</div>
+        <div className="tnum mt-1 font-display text-2xl font-bold tracking-[0.16em] text-ink">{state.demo?.code}</div>
+        <div className="mt-1.5 text-xs font-medium text-ink-2">
+          {state.demo?.requesterName}
+          {state.demo?.company ? ` · ${state.demo.company}` : ""}
+        </div>
+        <div className="mt-0.5 text-[0.72rem] text-ink-3">{state.demo?.deviceSummary}</div>
+      </div>
+      <p className="flex items-center justify-center gap-2 text-xs text-ink-3">
+        <Loader2 size={14} className="animate-spin text-brand" aria-hidden /> Checking every few seconds…
+      </p>
+      <button
+        type="button"
+        onClick={async () => {
+          await cancelDemoRequestAction();
+          onBack("Demo Mode request cancelled.");
+        }}
+        className="cursor-pointer text-sm text-ink-3 hover:text-ink"
+      >
+        Cancel request
+      </button>
+    </div>
+  );
+}
+
+/** Inline form on /login to submit a Demo Mode access request to the Super Administrator. */
+function DemoRequestStep({
+  onBack,
+  onWaiting,
+}: {
+  onBack: () => void;
+  onWaiting: (demo: DemoWaitInfo) => void;
+}) {
+  const [state, action] = useActionState(requestDemoModeAction, { step: "form" });
+
+  useEffect(() => {
+    if (state.step === "waiting" && state.demo) {
+      onWaiting(state.demo);
+    }
+  }, [state, onWaiting]);
+
+  return (
+    <form action={action} className="flex flex-col gap-3.5" noValidate>
+      <ClientHintsField />
+      <div className="flex items-start gap-2.5 rounded-xl border border-brand/30 bg-brand-soft/60 px-3 py-2.5 text-xs leading-relaxed text-ink-2">
+        <FlaskConical size={16} className="mt-0.5 shrink-0 text-brand-strong" aria-hidden />
+        <span>
+          <strong className="font-semibold text-ink">Request Demo Mode Access</strong>
+          <span className="mt-0.5 block">
+            Send a temporary access request to the Super Admin to explore the isolated demo database &amp; demo settings without affecting live shop data.
+          </span>
+        </span>
+      </div>
+      {state.error && <Alert>{state.error}</Alert>}
+      <div>
+        <label htmlFor="demo-requester-name" className={labelCls}>
+          <span>Your name</span>
+          <span className="font-normal text-ink-3">Required</span>
+        </label>
+        <div className={fieldWrap}>
+          <UserRound size={17} className={fieldIcon} aria-hidden />
+          <input
+            id="demo-requester-name"
+            name="requesterName"
+            type="text"
+            required
+            autoFocus
+            maxLength={60}
+            placeholder="e.g. Kamal Perera"
+            className={field}
+          />
+        </div>
+      </div>
+      <div>
+        <label htmlFor="demo-company" className={labelCls}>
+          <span>Company / Role</span>
+          <span className="font-normal text-ink-3">Optional</span>
+        </label>
+        <div className={fieldWrap}>
+          <Building2 size={17} className={fieldIcon} aria-hidden />
+          <input
+            id="demo-company"
+            name="company"
+            type="text"
+            maxLength={80}
+            placeholder="e.g. Client Evaluation / Accountant"
+            className={field}
+          />
+        </div>
+      </div>
+      <div>
+        <label htmlFor="demo-purpose" className={labelCls}>
+          <span>Note for Super Admin</span>
+          <span className="font-normal text-ink-3">Optional</span>
+        </label>
+        <div className={fieldWrap}>
+          <MessageSquare size={17} className={fieldIcon} aria-hidden />
+          <input
+            id="demo-purpose"
+            name="purpose"
+            type="text"
+            maxLength={160}
+            placeholder="e.g. Testing reports, routes & settings"
+            className={field}
+          />
+        </div>
+      </div>
+      <Submit label="Send Demo Request to Super Admin" busyLabel="Sending request…" />
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex cursor-pointer items-center justify-center gap-1.5 py-1 text-xs font-medium text-ink-3 hover:text-ink"
+      >
+        <ArrowLeft size={14} aria-hidden /> Back to normal sign in
+      </button>
+    </form>
+  );
+}
+
+/** Two-step sign-in form: password first, then (if turned on) the authenticator code, plus optional Super Admin Demo Mode request flow. */
+export function LoginForm({
+  next,
+  initialNotice,
+  demoRequestEnabled = false,
+  initialDemoWait = null,
+}: {
+  next?: string;
+  initialNotice?: string;
+  demoRequestEnabled?: boolean;
+  initialDemoWait?: DemoWaitInfo | null;
+}) {
   const [state, action] = useActionState(loginAction, {});
   // The result object that was "backed out of", so the code step closes and the password step shows again.
   const [dismissed, setDismissed] = useState<FormState | null>(null);
   const [notice, setNotice] = useState<string | null>(initialNotice ?? null);
+  const [demoView, setDemoView] = useState<"none" | "form" | "waiting">(initialDemoWait ? "waiting" : "none");
+  const [demoWait, setDemoWait] = useState<DemoWaitInfo | null>(initialDemoWait);
+
   const codeStep = state.step === "code" && state !== dismissed;
   const deviceStep = state.step === "device" && state !== dismissed;
+
+  if (demoView === "waiting" && demoWait) {
+    return (
+      <DemoWaitStep
+        initial={demoWait}
+        onBack={(message) => {
+          setDemoWait(null);
+          setDemoView("none");
+          if (message) setNotice(message);
+        }}
+      />
+    );
+  }
+
+  if (demoView === "form" && demoRequestEnabled) {
+    return (
+      <DemoRequestStep
+        onBack={() => setDemoView("none")}
+        onWaiting={(info) => {
+          setDemoWait(info);
+          setDemoView("waiting");
+        }}
+      />
+    );
+  }
 
   if (deviceStep) {
     return (
@@ -334,6 +544,26 @@ export function LoginForm({ next, initialNotice }: { next?: string; initialNotic
       }}
     />
   ) : (
-    <PasswordStep state={state === dismissed ? {} : state} action={action} next={next} notice={notice} />
+    <div className="flex flex-col gap-4">
+      <PasswordStep state={state === dismissed ? {} : state} action={action} next={next} notice={notice} />
+      {demoRequestEnabled && (
+        <div className="border-t border-rule/80 pt-3.5">
+          <button
+            type="button"
+            onClick={() => {
+              setNotice(null);
+              setDemoView("form");
+            }}
+            className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand/35 bg-brand-soft/45 px-3 text-sm font-semibold text-brand-strong transition-colors hover:border-brand/60 hover:bg-brand-soft/80"
+          >
+            <FlaskConical size={16} aria-hidden />
+            <span>Request Demo Mode from Super Admin</span>
+          </button>
+          <p className="mt-1.5 text-center text-[0.72rem] leading-snug text-ink-3">
+            Explore the isolated demo database &amp; demo settings with Super Admin approval.
+          </p>
+        </div>
+      )}
+    </div>
   );
 }

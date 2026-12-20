@@ -3,7 +3,8 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDevice, getSettings, getUserById, hasSuperAdmin, type AppUser, type DeviceRecord, type ModuleKey, type TwoStepRule } from "@/lib/store";
-import { deviceCookieName, pendingCookieName, sessionCookieName, sessionHours, signPending, signSession, verifyPending, verifySession } from "./token";
+import { demoSessionCookieName, demoWaitCookieName, deviceCookieName, pendingCookieName, sessionCookieName, sessionHours, signDemoSession, signPending, signSession, verifyPending, verifySession } from "./token";
+import { getActiveDemoContext, type ActiveDemoContext } from "@/lib/demo-context";
 import { deviceExpired, hashToken, touchDevice } from "./devices";
 import { withinHours } from "./hours";
 import { ipMatchesAllowlist } from "./ip-fence";
@@ -22,13 +23,36 @@ export interface SessionDevice {
 }
 
 /** The signed-in user as pages see it: no password hash, no two-step secret or recovery-code hashes. */
-export type SessionUser = Omit<AppUser, "passwordHash" | "totp" | "totpPending" | "recoveryCodes"> & { twoFactor: boolean; device: SessionDevice | null };
+export type SessionUser = Omit<AppUser, "passwordHash" | "totp" | "totpPending" | "recoveryCodes"> & {
+  twoFactor: boolean;
+  device: SessionDevice | null;
+  /** True when this browser is running inside a Super-Admin-approved isolated Demo Mode sandbox. */
+  isDemo?: boolean;
+  demoRequestId?: string;
+  demoCode?: string;
+  demoDatabase?: string;
+  demoExpiresAt?: string;
+};
+
+const DEMO_MODULES: ModuleKey[] = [
+  "customers",
+  "pricelist",
+  "dashboard",
+  "sales",
+  "vouchers",
+  "items",
+  "accounts",
+  "reports",
+  "analysis",
+];
 
 export async function startSession(user: AppUser, device?: Pick<DeviceRecord, "id" | "sessionEpoch">) {
   const { security } = await getSettings();
   const hours = Math.min(168, Math.max(1, Number(security.sessionHours) || sessionHours()));
   const token = await signSession({ sub: user.id, v: user.sessionVersion, ...(device ? { did: device.id, de: device.sessionEpoch } : {}) }, hours);
   const jar = await cookies();
+  jar.delete(demoSessionCookieName());
+  jar.delete(demoWaitCookieName());
   jar.set(sessionCookieName(), token, {
     httpOnly: true,
     sameSite: "lax",
@@ -38,13 +62,40 @@ export async function startSession(user: AppUser, device?: Pick<DeviceRecord, "i
   });
 }
 
+export async function startDemoSession(ctx: Pick<ActiveDemoContext, "requestId" | "code" | "requesterName" | "grantRole" | "database" | "expiresAt">) {
+  const remainingSec = Math.max(60, Math.floor((Date.parse(ctx.expiresAt) - Date.now()) / 1000));
+  const token = await signDemoSession(
+    { rid: ctx.requestId, code: ctx.code, role: ctx.grantRole, db: ctx.database, name: ctx.requesterName },
+    Math.ceil(remainingSec / 60),
+  );
+  const jar = await cookies();
+  jar.delete(sessionCookieName());
+  jar.delete(demoWaitCookieName());
+  jar.set(demoSessionCookieName(), token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.COOKIE_SECURE === "true",
+    path: "/",
+    maxAge: remainingSec,
+  });
+}
+
+export async function endDemoSession() {
+  const jar = await cookies();
+  jar.delete(demoSessionCookieName());
+  jar.delete(demoWaitCookieName());
+}
+
 /** Whether Settings > Security makes two-step sign-in compulsory for this user. */
 export function twoStepRequired(rule: TwoStepRule, role: AppUser["role"]): boolean {
   return rule === "everyone" || (rule === "admins" && role === "admin");
 }
 
 export async function endSession() {
-  (await cookies()).delete(sessionCookieName());
+  const jar = await cookies();
+  jar.delete(sessionCookieName());
+  jar.delete(demoSessionCookieName());
+  jar.delete(demoWaitCookieName());
 }
 
 /** Set during a page render when the session belongs to a viewer blocked by sign-in hours or network IP fence. */
@@ -59,7 +110,30 @@ const ipBlock = cache(() => ({ blocked: false }));
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const jar = await cookies();
   const payload = await verifySession(jar.get(sessionCookieName())?.value);
-  if (!payload) return null;
+  if (!payload) {
+    const demo = await getActiveDemoContext();
+    if (!demo) return null;
+    const nowIso = new Date().toISOString();
+    return {
+      id: `demo:${demo.requestId}`,
+      username: "demo",
+      displayName: `${demo.requesterName} (Demo)`,
+      role: demo.grantRole,
+      superAdmin: false,
+      permissions: DEMO_MODULES,
+      active: true,
+      sessionVersion: 1,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      twoFactor: false,
+      device: null,
+      isDemo: true,
+      demoRequestId: demo.requestId,
+      demoCode: demo.code,
+      demoDatabase: demo.database,
+      demoExpiresAt: demo.expiresAt,
+    };
+  }
   const user = await getUserById(payload.sub);
   if (!user || !user.active || user.sessionVersion !== payload.v) return null;
 
@@ -142,7 +216,9 @@ export async function endPending() {
 }
 
 /** A screen is open when the user may use it and the device they are on allows it. */
-export function canAccess(user: Pick<SessionUser, "role" | "permissions"> & { device?: SessionDevice | null }, module: ModuleKey): boolean {
+export function canAccess(user: Pick<SessionUser, "role" | "permissions" | "isDemo"> & { device?: SessionDevice | null }, module: ModuleKey): boolean {
+  // Demo sessions stay strictly locked to the isolated demo database (no switching to live prior-year FY databases).
+  if (user.isDemo && module === "history") return false;
   if (user.device?.permissions && !user.device.permissions.includes(module)) return false;
   return user.role === "admin" || user.permissions.includes(module);
 }
@@ -187,10 +263,10 @@ export async function requireUser(module?: ModuleKey, opts: { securitySetup?: bo
   const user = await getCurrentUser();
   if (!user) redirect(ipBlock().blocked ? "/login?reason=network" : hoursBlock().blocked ? "/login?reason=hours" : "/login");
   const settings = await getSettings();
-  if (settings.maintenance.mode.enabled && user.role !== "admin") {
+  if (!user.isDemo && settings.maintenance.mode.enabled && user.role !== "admin") {
     redirect("/maintenance");
   }
-  if (!opts.securitySetup && !user.twoFactor) {
+  if (!user.isDemo && !opts.securitySetup && !user.twoFactor) {
     if (twoStepRequired(settings.security.requireTwoStep, user.role)) redirect("/account?twostep=required#two-step");
   }
   if (module && !canAccess(user, module)) redirect("/no-access");
@@ -205,7 +281,7 @@ export async function requireApiUser(module?: ModuleKey | "admin"): Promise<{ us
   const user = await getCurrentUser();
   if (!user) return { error: new Response("Sign in first", { status: 401 }) };
   const settings = await getSettings();
-  if (settings.maintenance.mode.enabled && user.role !== "admin") {
+  if (!user.isDemo && settings.maintenance.mode.enabled && user.role !== "admin") {
     return {
       error: Response.json(
         {
@@ -217,7 +293,7 @@ export async function requireApiUser(module?: ModuleKey | "admin"): Promise<{ us
       ),
     };
   }
-  if (!user.twoFactor) {
+  if (!user.isDemo && !user.twoFactor) {
     if (twoStepRequired(settings.security.requireTwoStep, user.role)) return { error: new Response("Two-step sign-in must be set up first (My account).", { status: 403 }) };
   }
   if (module === "admin" ? user.role !== "admin" || !adminAllowedHere(user) : module && !canAccess(user, module)) {
@@ -230,6 +306,40 @@ export async function requireAdmin(): Promise<SessionUser> {
   const user = await requireUser();
   if (user.role !== "admin" || !adminAllowedHere(user)) redirect("/no-access");
   return user;
+}
+
+/** Requires a real, live (non-demo) administrator — blocks Demo Sandbox sessions from live infrastructure pages. */
+export async function requireLiveAdmin(): Promise<SessionUser> {
+  const user = await requireAdmin();
+  if (user.isDemo) redirect("/no-access");
+  return user;
+}
+
+/** Requires a real, live Super Administrator (never granted to Demo Sandbox sessions). */
+export async function requireSuperAdmin(): Promise<SessionUser> {
+  const user = await requireLiveAdmin();
+  if (!isSuperAdmin(user)) redirect("/no-access");
+  return user;
+}
+
+/** API guard requiring a real, live (non-demo) administrator. */
+export async function requireApiLiveAdmin(): Promise<{ user: SessionUser } | { error: Response }> {
+  const auth = await requireApiUser("admin");
+  if ("error" in auth) return auth;
+  if (auth.user.isDemo) {
+    return { error: Response.json({ error: "This action is locked in Demo Mode sandbox." }, { status: 403 }) };
+  }
+  return auth;
+}
+
+/** API guard requiring a real, live Super Administrator. */
+export async function requireApiSuperAdmin(): Promise<{ user: SessionUser } | { error: Response }> {
+  const auth = await requireApiLiveAdmin();
+  if ("error" in auth) return auth;
+  if (!isSuperAdmin(auth.user)) {
+    return { error: Response.json({ error: "Super Administrator access required." }, { status: 403 }) };
+  }
+  return auth;
 }
 
 /**

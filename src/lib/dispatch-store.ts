@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { localDay } from "@/lib/format";
+import { activeSandboxDataDir } from "@/lib/demo-context";
 
 /**
  * Atomic JSON store for Live Delivery Dispatch Runs, Van Load Manifests & Driver POD / Collection Check-ins (`data/route-dispatches.json`).
@@ -68,12 +69,12 @@ export interface RouteDispatchRecord {
   updatedBy: string;
 }
 
-function dataDir() {
-  return process.env.APP_DATA_DIR || path.join(process.cwd(), "data");
+async function dataDir() {
+  return activeSandboxDataDir();
 }
 
-function filePath() {
-  return path.join(dataDir(), "route-dispatches.json");
+async function filePath() {
+  return path.join(await dataDir(), "route-dispatches.json");
 }
 
 let writeChain: Promise<unknown> = Promise.resolve();
@@ -101,10 +102,11 @@ async function renameSafe(src: string, dest: string) {
 }
 
 async function writeAtomic(dispatches: RouteDispatchRecord[]) {
-  await fs.mkdir(dataDir(), { recursive: true });
-  const tmp = `${filePath()}.${process.pid}.${Date.now()}.tmp`;
+  const dest = await filePath();
+  await fs.mkdir(path.dirname(dest), { recursive: true });
+  const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify({ dispatches }, null, 2), "utf8");
-  await renameSafe(tmp, filePath());
+  await renameSafe(tmp, dest);
 }
 
 function sumCollections(stops: RouteDispatchStop[]): { cash: number; cheque: number } {
@@ -119,7 +121,7 @@ function sumCollections(stops: RouteDispatchStop[]): { cash: number; cheque: num
 
 export async function listDispatches(): Promise<RouteDispatchRecord[]> {
   try {
-    const raw = await fs.readFile(filePath(), "utf8");
+    const raw = await fs.readFile(await filePath(), "utf8");
     if (!raw.trim()) return [];
     const parsed = JSON.parse(raw) as { dispatches?: RouteDispatchRecord[] };
     return Array.isArray(parsed.dispatches)

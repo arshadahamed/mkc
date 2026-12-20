@@ -1829,6 +1829,119 @@ try {
     assert.ok(braceRender.message.includes("Kandy Agro (Branch 2)"));
   });
 
+  // ---- 6j. Demo Mode Super Admin Request Governance, DB Safety Guard & Token Isolation ----
+  await runTest("Demo Mode requests: DB safety guard, IP rate limit, Super Admin approve/reject/extend/revoke & JWT token isolation", async () => {
+    const demo = loadTs("lib/demo-mode.ts");
+    const tokens = loadTs("lib/auth/token.ts");
+
+    // 1. Database safety guard blocks live/non-demo database names
+    assert.equal(demo.isSafeDemoDatabase("BusyComp_Demo_2026", "BusyComp0021_db12026"), true);
+    assert.equal(demo.isSafeDemoDatabase("BusyComp0021_db12026", "BusyComp0021_db12026"), false);
+    assert.equal(demo.isSafeDemoDatabase("BusyComp_Demo_2026", "BusyComp_Demo_2026"), false, "Cannot match live DB even if named demo");
+    assert.equal(demo.isSafeDemoDatabase("ProductionPOS_2026"), false);
+    assert.equal(demo.isSafeDemoDatabase("demo; DROP DATABASE x"), false);
+
+    // 2. Request creation, approval, extension, and revocation lifecycle
+    const c1 = await demo.createDemoRequest({
+      requesterName: "Kamal Perera",
+      company: "Evaluation Team",
+      purpose: "Walkthrough",
+      ip: "203.94.10.21",
+      deviceSummary: "Chrome on Windows 11",
+    });
+    assert.equal(c1.ok, true);
+    assert.equal(c1.request.status, "pending");
+    assert.match(c1.request.code, /^DM-[A-Z0-9]{3}-[A-Z0-9]{3}$/);
+
+    // Refuses approving against live database name
+    const badApprove = await demo.approveDemoRequest({
+      id: c1.request.id,
+      by: "mkctc",
+      grantRole: "admin",
+      database: "BusyComp0021_db12026",
+      durationMinutes: 120,
+      liveDbName: "BusyComp0021_db12026",
+    });
+    assert.equal(badApprove.ok, false);
+
+    // Approves cleanly against isolated demo database
+    const approved = await demo.approveDemoRequest({
+      id: c1.request.id,
+      by: "mkctc",
+      grantRole: "admin",
+      database: "BusyComp_Demo_2026",
+      durationMinutes: 60,
+      liveDbName: "BusyComp0021_db12026",
+    });
+    assert.equal(approved.ok, true);
+    assert.equal(approved.request.status, "approved");
+    assert.equal(approved.request.database, "BusyComp_Demo_2026");
+
+    const extended = await demo.extendDemoSession({ id: c1.request.id, addMinutes: 60, by: "mkctc" });
+    assert.equal(extended.ok, true);
+    assert.ok(Date.parse(extended.request.expiresAt) > Date.parse(approved.request.expiresAt));
+
+    const revoked = await demo.revokeDemoSession({ id: c1.request.id, by: "mkctc" });
+    assert.equal(revoked.ok, true);
+    assert.equal(revoked.request.status, "revoked");
+
+    // 3. Rejection & Per-IP rate limit (max 5 within 15m window)
+    const c2 = await demo.createDemoRequest({ requesterName: "Nimal", ip: "203.94.10.99", deviceSummary: "Edge" });
+    assert.equal(c2.ok, true);
+    const rej = await demo.rejectDemoRequest({ id: c2.request.id, by: "mkctc", note: "Try tomorrow" });
+    assert.equal(rej.ok, true);
+    assert.equal(rej.request.status, "rejected");
+
+    for (let i = 0; i < 4; i++) {
+      const r = await demo.createDemoRequest({ requesterName: `Visitor ${i}`, ip: "203.94.10.99", deviceSummary: "Edge" });
+      assert.equal(r.ok, true);
+    }
+    const rateBlocked = await demo.createDemoRequest({ requesterName: "Flooder", ip: "203.94.10.99", deviceSummary: "Edge" });
+    assert.equal(rateBlocked.ok, false);
+    assert.match(rateBlocked.error, /too many/i);
+
+    // 4. JWT token isolation: demo & demowait tokens NEVER validate as live sessions, and vice versa
+    const waitTok = await tokens.signDemoWait({ rid: c1.request.id, code: c1.request.code });
+    const demoTok = await tokens.signDemoSession(
+      { rid: c1.request.id, code: c1.request.code, role: "admin", db: "BusyComp_Demo_2026", name: "Kamal Perera" },
+      60,
+    );
+    const liveTok = await tokens.signSession({ sub: "live-user-1", v: 1 }, 5);
+
+    assert.equal(await tokens.verifySession(waitTok), null, "demowait token must never validate as live session");
+    assert.equal(await tokens.verifySession(demoTok), null, "demo session token must never validate as live session");
+    assert.equal(await tokens.verifyDemoSession(liveTok), null, "live session token must never validate as demo session");
+    assert.equal(await tokens.verifyDemoSession(waitTok), null, "demowait token must never validate as demo session");
+    const parsedDemo = await tokens.verifyDemoSession(demoTok);
+    assert.equal(parsedDemo?.db, "BusyComp_Demo_2026");
+    assert.equal(parsedDemo?.role, "admin");
+
+    // 5. Master Demo Mode active switch & Login Button show/hide flags normalize and persist cleanly
+    const store = loadTs("lib/store.ts");
+    const defFlags = demo.normalizeDemoModeSettings({});
+    assert.equal(defFlags.active, true);
+    assert.equal(defFlags.showLoginButton, true);
+
+    await store.updateLiveSettings((s) => ({
+      ...s,
+      demoMode: demo.normalizeDemoModeSettings({ ...s.demoMode, active: true, showLoginButton: false }),
+    }));
+    demo.clearLiveDemoFlagsCache();
+    const hiddenBtn = await demo.readLiveDemoModeFlags();
+    assert.equal(hiddenBtn.active, true);
+    assert.equal(hiddenBtn.showLoginButton, false);
+    assert.equal(hiddenBtn.enabled, false);
+
+    await store.updateLiveSettings((s) => ({
+      ...s,
+      demoMode: demo.normalizeDemoModeSettings({ ...s.demoMode, active: false, showLoginButton: true }),
+    }));
+    demo.clearLiveDemoFlagsCache();
+    const deactivated = await demo.readLiveDemoModeFlags();
+    assert.equal(deactivated.active, false);
+    assert.equal(deactivated.showLoginButton, true);
+  });
+
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----
   const liveIdx = process.argv.indexOf("--live");
   if (liveIdx >= 0) {

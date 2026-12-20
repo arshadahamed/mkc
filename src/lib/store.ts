@@ -17,6 +17,8 @@ import {
   SMS_EVENT_KEYS,
   type SmsEventKey,
 } from "@/lib/sms-templates";
+import { DEFAULT_DEMO_MODE_SETTINGS, normalizeDemoModeSettings, type DemoModeSettings } from "@/lib/demo-mode";
+import { activeSandboxDataDir } from "@/lib/demo-context";
 
 /**
  * Small file-based store for the web app's own data (users, settings, activity log).
@@ -149,6 +151,7 @@ export interface Settings {
   pushChannels: PushChannelSettings;
   sms: SmsSettings;
   performance: PerformanceSettings;
+  demoMode: DemoModeSettings;
 }
 
 export const HIDE_ON_SIGN_IN = ["everyone", "viewers", "off"] as const;
@@ -459,7 +462,7 @@ async function renameSafe(src: string, dest: string) {
 }
 
 async function writeJson(file: string, data: unknown) {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
   await renameSafe(tmp, file);
@@ -811,6 +814,7 @@ export const DEFAULT_SETTINGS: Settings = {
     maxEntries: 500,
     slowQueryMs: 800,
   },
+  demoMode: { ...DEFAULT_DEMO_MODE_SETTINGS },
 };
 
 /** Saved settings over the defaults, one level deep, so files written by older versions still load. */
@@ -886,17 +890,39 @@ function withDefaults(raw: Partial<Settings>): Settings {
       ) as Record<SmsEventKey, string>,
     },
     performance: { ...d.performance, ...raw.performance },
+    demoMode: normalizeDemoModeSettings(raw.demoMode),
   };
 }
 
-export async function getSettings(): Promise<Settings> {
+async function activeSettingsFile(): Promise<string> {
+  return path.join(await activeSandboxDataDir(), "settings.json");
+}
+
+/** Always reads the real live settings file (`data/settings.json`), never the demo sandbox copy. */
+export async function getLiveSettings(): Promise<Settings> {
   return withDefaults(await readJson<Partial<Settings>>(SETTINGS_FILE, {}));
 }
 
-export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
+/** Always updates the real live settings file (`data/settings.json`) — strictly for live Super Admin configuration. */
+export async function updateLiveSettings(fn: (s: Settings) => Settings): Promise<Settings> {
   return serial(async () => {
-    const next = withDefaults({ ...(await getSettings()), ...patch });
+    const next = withDefaults(fn(await getLiveSettings()));
     await writeJson(SETTINGS_FILE, next);
+    return next;
+  });
+}
+
+export async function getSettings(): Promise<Settings> {
+  const file = await activeSettingsFile();
+  return withDefaults(await readJson<Partial<Settings>>(file, {}));
+}
+
+export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
+  const file = await activeSettingsFile();
+  return serial(async () => {
+    const cur = withDefaults(await readJson<Partial<Settings>>(file, {}));
+    const next = withDefaults({ ...cur, ...patch });
+    await writeJson(file, next);
     return next;
   });
 }
@@ -917,11 +943,13 @@ export async function copySettingsAside(): Promise<string | null> {
   });
 }
 
-/** Read-modify-write of the settings file in one serialised step (for the add/edit/delete lists). */
+/** Read-modify-write of the active settings file (live or demo sandbox) in one serialised step. */
 export async function updateSettings(fn: (s: Settings) => Settings): Promise<Settings> {
+  const file = await activeSettingsFile();
   return serial(async () => {
-    const next = withDefaults(fn(await getSettings()));
-    await writeJson(SETTINGS_FILE, next);
+    const cur = withDefaults(await readJson<Partial<Settings>>(file, {}));
+    const next = withDefaults(fn(cur));
+    await writeJson(file, next);
     return next;
   });
 }

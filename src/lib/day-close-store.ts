@@ -1,6 +1,7 @@
 import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { activeSandboxDataDir } from "@/lib/demo-context";
 
 /**
  * Atomic JSON persistence for End-of-Day Counter Z-Report & Physical Cash Drawer Counts (`data/day-closes.json`).
@@ -26,12 +27,12 @@ export interface DayCloseRecord {
   closedBy: string;
 }
 
-function dataDir() {
-  return process.env.APP_DATA_DIR || path.join(process.cwd(), "data");
+async function dataDir() {
+  return activeSandboxDataDir();
 }
 
-function filePath() {
-  return path.join(dataDir(), "day-closes.json");
+async function filePath() {
+  return path.join(await dataDir(), "day-closes.json");
 }
 
 let writeChain: Promise<unknown> = Promise.resolve();
@@ -69,7 +70,7 @@ export function computeCountedCash(notes: Record<string, number>, coinsAmount: n
 
 export async function listDayCloses(): Promise<DayCloseRecord[]> {
   try {
-    const raw = await fs.readFile(filePath(), "utf8");
+    const raw = await fs.readFile(await filePath(), "utf8");
     if (!raw.trim()) return [];
     const parsed = JSON.parse(raw) as { closes?: DayCloseRecord[] };
     const list = Array.isArray(parsed.closes) ? parsed.closes : [];
@@ -127,10 +128,11 @@ export async function saveDayClose(
     const next = [record, ...existing.filter((r) => r.date !== record.date)]
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 400);
-    await fs.mkdir(dataDir(), { recursive: true });
-    const tmp = `${filePath()}.${process.pid}.${Date.now()}.tmp`;
+    const dest = await filePath();
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
     await fs.writeFile(tmp, JSON.stringify({ closes: next }, null, 2), "utf8");
-    await renameSafe(tmp, filePath());
+    await renameSafe(tmp, dest);
     return record;
   });
 }
@@ -140,10 +142,11 @@ export async function deleteDayClose(dateIso: string): Promise<boolean> {
     const existing = await listDayCloses();
     const next = existing.filter((r) => r.date !== dateIso);
     if (next.length === existing.length) return false;
-    await fs.mkdir(dataDir(), { recursive: true });
-    const tmp = `${filePath()}.${process.pid}.${Date.now()}.tmp`;
+    const dest = await filePath();
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
     await fs.writeFile(tmp, JSON.stringify({ closes: next }, null, 2), "utf8");
-    await renameSafe(tmp, filePath());
+    await renameSafe(tmp, dest);
     return true;
   });
 }

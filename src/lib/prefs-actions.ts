@@ -12,6 +12,12 @@ export async function saveColumnsAction(screen: string, keys: string[] | null): 
   const user = await getCurrentUser();
   if (!user) return { error: "Your sign-in has ended. Sign in again." };
   if (!isColumnScreen(screen)) return { error: "Unknown table." };
+  if (user.isDemo) {
+    const isAdmin = user.role === "admin";
+    const allowed = new Set(columnChoices(screen, isAdmin).map((c) => c.key));
+    const chosen = keys === null ? undefined : (Array.isArray(keys) ? keys.filter((k) => typeof k === "string" && allowed.has(k)) : undefined);
+    return { ok: true, columns: resolveColumns(screen, chosen, isAdmin) };
+  }
   const full = await getUserById(user.id);
   if (!full) return { error: "Your account was not found." };
   const isAdmin = full.role === "admin";
@@ -35,6 +41,7 @@ export async function saveNotificationPrefsAction(
 ): Promise<{ ok: true; hideSystemNotifications: boolean } | { error: string }> {
   const user = await getCurrentUser();
   if (!user) return { error: "Your sign-in has ended. Sign in again." };
+  if (user.isDemo) return { ok: true, hideSystemNotifications: Boolean(hideSystemNotifications) };
   const full = await getUserById(user.id);
   if (!full) return { error: "Your account was not found." };
   const nextVal = Boolean(hideSystemNotifications);

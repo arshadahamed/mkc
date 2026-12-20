@@ -21,7 +21,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireLiveAdmin } from "@/lib/auth/session";
 import { canInspectUserActivity, isSuperAdmin } from "@/lib/auth/super-admin";
 import { getSettings, listUsers, MODULES, readActivity, type ActivityEntry, type AppUser, type Role } from "@/lib/store";
 import { createUserAction, deleteUserAction, resetPasswordAction, resetTwoStepAction, updateUserAction } from "@/lib/admin-actions";
@@ -457,7 +457,7 @@ function UserCard({
 }
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const me = await requireAdmin();
+  const me = await requireLiveAdmin();
   const viewerIsSuper = isSuperAdmin(me);
   const sp = await searchParams;
   const [all, settings, recentActivityAll] = await Promise.all([listUsers(), getSettings(), readActivity(10_000)]);

@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { clientIp, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { clientIp, isSameOrigin, requireApiLiveAdmin } from "@/lib/auth/session";
 import { clearQueryCache } from "@/lib/db";
 import { clearDataRangeCache } from "@/lib/queries/common";
 import { logActivity } from "@/lib/store";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 async function admin(request: NextRequest) {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth)
     return { error: Response.json({ error: auth.error.status === 401 ? "Sign in again." : "Only administrators can manage the MySQL copy, from a device allowed to use administration." }, { status: auth.error.status }) };
   if (request.method !== "GET" && !isSameOrigin(request)) {

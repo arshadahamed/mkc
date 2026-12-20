@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { localDay } from "@/lib/format";
+import { activeSandboxDataDir } from "@/lib/demo-context";
 
 /**
  * Atomic JSON store for Multi-Item Counter Quotations & Pro-Forma Orders (`data/quotes.json`).
@@ -46,12 +47,12 @@ export interface QuoteRecord {
   updatedBy: string;
 }
 
-function dataDir() {
-  return process.env.APP_DATA_DIR || path.join(process.cwd(), "data");
+async function dataDir() {
+  return activeSandboxDataDir();
 }
 
-function filePath() {
-  return path.join(dataDir(), "quotes.json");
+async function filePath() {
+  return path.join(await dataDir(), "quotes.json");
 }
 
 let writeChain: Promise<unknown> = Promise.resolve();
@@ -80,7 +81,7 @@ async function renameSafe(src: string, dest: string) {
 
 export async function listQuotes(): Promise<QuoteRecord[]> {
   try {
-    const raw = await fs.readFile(filePath(), "utf8");
+    const raw = await fs.readFile(await filePath(), "utf8");
     if (!raw.trim()) return [];
     const parsed = JSON.parse(raw) as { quotes?: QuoteRecord[] };
     return Array.isArray(parsed.quotes)
@@ -183,10 +184,11 @@ export async function createQuote(
     };
 
     const next = [record, ...existing].slice(0, 500);
-    await fs.mkdir(dataDir(), { recursive: true });
-    const tmp = `${filePath()}.${process.pid}.${Date.now()}.tmp`;
+    const dest = await filePath();
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
     await fs.writeFile(tmp, JSON.stringify({ quotes: next }, null, 2), "utf8");
-    await renameSafe(tmp, filePath());
+    await renameSafe(tmp, dest);
     return record;
   });
 }
@@ -200,10 +202,11 @@ export async function updateQuoteStatus(id: string, status: QuoteStatus, by: str
     const updated: QuoteRecord = { ...existing[idx]!, status, updatedAt: new Date().toISOString(), updatedBy: by };
     const next = [...existing];
     next[idx] = updated;
-    await fs.mkdir(dataDir(), { recursive: true });
-    const tmp = `${filePath()}.${process.pid}.${Date.now()}.tmp`;
+    const dest = await filePath();
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
     await fs.writeFile(tmp, JSON.stringify({ quotes: next }, null, 2), "utf8");
-    await renameSafe(tmp, filePath());
+    await renameSafe(tmp, dest);
     return updated;
   });
 }
@@ -213,10 +216,11 @@ export async function deleteQuote(id: string): Promise<boolean> {
     const existing = await listQuotes();
     const next = existing.filter((q) => q.id !== id);
     if (next.length === existing.length) return false;
-    await fs.mkdir(dataDir(), { recursive: true });
-    const tmp = `${filePath()}.${process.pid}.${Date.now()}.tmp`;
+    const dest = await filePath();
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
     await fs.writeFile(tmp, JSON.stringify({ quotes: next }, null, 2), "utf8");
-    await renameSafe(tmp, filePath());
+    await renameSafe(tmp, dest);
     return true;
   });
 }

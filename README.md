@@ -285,6 +285,7 @@ git push origin main --follow-tags
 | `start-app.ps1` | Builds (if changed) and starts Next.js production server on port `3002` |
 | `npm run verify` | Validates `.env.local`, SQL Server reachability, and read-only access |
 | `npm run demo:seed` | Creates & seeds isolated `BusyComp_Demo_2026` demo DB, backs up live `data/`, and switches to Demo Mode (`admin` / `admin@123`) |
+| `npm run demo:sandbox` | Populates isolated `data/demo/` & `data/demo/.baseline/` JSON fixtures for per-session Super Admin Demo Mode approvals |
 | `npm run demo:sale` | Inserts one fresh demo sale into `BusyComp_Demo_2026` to trigger the live New Sale popup & Windows notification |
 | `npm run demo:restore-live` | Restores your backed-up live `data/` files and switches back to the untouched live BUSY database |
 | `npm test` | Runs automated unit test suite (SQL guard, auth, crypto, CSV, Price Monitor, Analysis, IP fence, SemVer sync) |

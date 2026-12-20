@@ -11,6 +11,7 @@ import { ActionForm } from "@/components/forms";
 import { NewPasswordFields, PasswordInput } from "@/components/password-input";
 import { TwoStepPanel } from "@/components/two-step-panel";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { DemoModeBanner } from "@/components/demo-mode-banner";
 import { appTime } from "@/lib/format";
 import { authAppName } from "@/lib/auth/auth-apps";
 import { getBrand } from "@/lib/branding";
@@ -72,6 +73,28 @@ function Check({ ok, title, detail, href }: { ok: boolean; title: string; detail
 
 export default async function AccountPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requireUser(undefined, { securitySetup: true });
+  if (user.isDemo) {
+    return (
+      <>
+        <PageHeader title="Demo Mode Session" description="Temporary isolated sandbox session approved by the Super Administrator." />
+        <DemoModeBanner
+          database={user.demoDatabase || "BusyComp_Demo_2026"}
+          code={user.demoCode}
+          expiresAt={user.demoExpiresAt}
+          role={user.role}
+        />
+        <Panel title="Appearance">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+            <div>
+              <div className="font-medium text-ink">Color theme</div>
+              <div className="text-xs text-ink-3">Switch between light and dark themes in this browser.</div>
+            </div>
+            <ThemeToggle />
+          </div>
+        </Panel>
+      </>
+    );
+  }
   const sp = await searchParams;
   const [full, settings] = await Promise.all([getUserById(user.id), getSettings()]);
   const minPwLen = Math.max(MIN_PASSWORD_LENGTH, settings.security.minPasswordLength || MIN_PASSWORD_LENGTH);

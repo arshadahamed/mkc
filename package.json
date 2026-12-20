@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "scripts": {
     "dev": "next dev -p 3002",
@@ -12,6 +12,7 @@
     "verify": "node scripts/verify-setup.mjs",
     "test": "node scripts/test-app.mjs",
     "demo:seed": "node scripts/seed-demo-db.mjs --switch --seed-json",
+    "demo:sandbox": "node scripts/seed-demo-db.mjs --sandbox-only",
     "demo:sale": "node scripts/seed-demo-db.mjs --add-live-sale",
     "demo:restore-live": "node scripts/restore-live-mode.mjs",
     "version:patch": "node scripts/bump-version.mjs patch",

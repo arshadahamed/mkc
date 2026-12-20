@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import type { NextRequest } from "next/server";
-import { clientIp, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { clientIp, isSameOrigin, requireApiLiveAdmin } from "@/lib/auth/session";
 import { hasSuperAdmin, listYears, logActivity, saveYear } from "@/lib/store";
 import { getConnectionSettings } from "@/lib/connection";
 import { fyLabel, yearFromName } from "@/lib/fy";
@@ -35,7 +35,7 @@ async function admin(request: NextRequest) {
       ),
     };
   }
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth) return { error: Response.json({ error: auth.error.status === 401 ? "Sign in again." : "Only administrators can restore backups, from a device allowed to use administration." }, { status: auth.error.status }) };
   const user = auth.user;
   if (request.method !== "GET" && !isSameOrigin(request)) {

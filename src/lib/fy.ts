@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { canAccess, getCurrentUser } from "@/lib/auth/session";
+import { activeDemoDatabase } from "@/lib/demo-context";
 import { listYears, type YearDb } from "@/lib/store";
 
 /*
@@ -28,6 +29,7 @@ export const fyOfDate = (iso: string) => (Number(iso.slice(5, 7)) >= 4 ? Number(
 
 /** The previous year this person is viewing, or null for the active year. Cached per request. */
 export const viewingYear = cache(async (): Promise<YearDb | null> => {
+  if (await activeDemoDatabase()) return null;
   let chosen: string | undefined;
   try {
     chosen = (await cookies()).get(FY_COOKIE)?.value;
@@ -42,7 +44,9 @@ export const viewingYear = cache(async (): Promise<YearDb | null> => {
   return year;
 });
 
-/** Database for this request's queries: a chosen previous year, or null for the active one. */
+/** Database for this request's queries: an approved demo DB, a chosen previous year, or null for the active one. */
 export async function requestDatabase(): Promise<string | null> {
+  const demoDb = await activeDemoDatabase();
+  if (demoDb) return demoDb;
   return (await viewingYear())?.database ?? null;
 }

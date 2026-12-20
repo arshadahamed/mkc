@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { clientIp, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { clientIp, isSameOrigin, requireApiLiveAdmin } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import { probeConnection, resetPool } from "@/lib/db";
 import { clearDataRangeCache } from "@/lib/queries/common";
@@ -17,7 +17,7 @@ import { discoverSqlServers, installedOdbcDrivers, thisPcName } from "@/lib/sql-
 export const dynamic = "force-dynamic";
 
 async function admin(request: NextRequest) {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth) return { error: Response.json({ error: auth.error.status === 401 ? "Sign in again." : "Only administrators can change the database connection, from a device allowed to use administration." }, { status: auth.error.status }) };
   const user = auth.user;
   if (request.method !== "GET" && !isSameOrigin(request)) {

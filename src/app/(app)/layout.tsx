@@ -14,8 +14,10 @@ import { AiCopilotDrawer } from "@/components/ai-copilot-drawer";
 import { PrintStamp } from "@/components/print-stamp";
 import { SiteFooter } from "@/components/site-footer";
 import { PrintRestrictionGuard, ScreenWatermark } from "@/components/security-watermark";
+import { DemoModeBanner } from "@/components/demo-mode-banner";
 import { adminAllowedHere, canAccess, figuresHidden, requireUser } from "@/lib/auth/session";
 import { isSuperAdmin } from "@/lib/auth/super-admin";
+import { countPendingDemoRequests } from "@/lib/demo-mode";
 import { getSettings, listDevices, listYears, type ModuleKey } from "@/lib/store";
 import { getDataRange } from "@/lib/queries/common";
 import { date, localDay } from "@/lib/format";
@@ -64,16 +66,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const isAdminHere = user.role === "admin" && adminAllowedHere(user);
   const canHistory = canAccess(user, "history");
 
+  const isDemo = Boolean(user.isDemo);
+  const isSuperLive = isSuperAdmin(user) && !isDemo;
+
   // Run all independent shell lookups in parallel instead of a sequential waterfall.
-  const [settings, brand, dataRange, devices, jar, viewing, years, engine] = await Promise.all([
+  const [settings, brand, dataRange, devices, jar, viewing, years, engine, pendingDemoCount] = await Promise.all([
     getSettings(),
     getBrand(),
     getDataRange().catch(() => null),
-    isAdminHere ? listDevices() : Promise.resolve([]),
+    isAdminHere && !isDemo ? listDevices() : Promise.resolve([]),
     cookies(),
     viewingYear(),
     canHistory ? listYears() : Promise.resolve([]),
     screenEngine(),
+    isSuperLive ? countPendingDemoRequests().catch(() => 0) : Promise.resolve(0),
   ]);
 
   const shellBrand = { company: brand.company, system: brand.system, logo: brand.logo };
@@ -93,19 +99,30 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   // Administration only on devices allowed to use it (an administrator can switch it off per device).
   if (isAdminHere) {
-    const waiting = devices.filter((d) => d.status === "pending").length;
-    groups.push({
-      label: "Administration",
-      items: [
-        { href: "/admin/users", label: "Users & access", icon: "users" },
-        { href: "/admin/devices", label: "Devices", icon: "devices", badge: waiting || undefined },
-        { href: "/admin/audit", label: "POS audit watchdog", icon: "audit" },
-        { href: "/admin/data-health", label: "BUSY data health", icon: "health" },
-        { href: "/admin/activity", label: "Activity log", icon: "activity" },
-        { href: "/admin/system", label: "Database & data", icon: "system" },
-        { href: "/admin/settings", label: "Settings", icon: "settings" },
-      ],
-    });
+    if (isDemo) {
+      groups.push({
+        label: "Administration (Demo)",
+        items: [
+          { href: "/admin/audit", label: "POS audit watchdog", icon: "audit" },
+          { href: "/admin/data-health", label: "BUSY data health", icon: "health" },
+          { href: "/admin/settings", label: "Demo settings", icon: "settings" },
+        ],
+      });
+    } else {
+      const waiting = devices.filter((d) => d.status === "pending").length;
+      groups.push({
+        label: "Administration",
+        items: [
+          { href: "/admin/users", label: "Users & access", icon: "users" },
+          { href: "/admin/devices", label: "Devices", icon: "devices", badge: waiting || undefined },
+          { href: "/admin/audit", label: "POS audit watchdog", icon: "audit" },
+          { href: "/admin/data-health", label: "BUSY data health", icon: "health" },
+          { href: "/admin/activity", label: "Activity log", icon: "activity" },
+          { href: "/admin/system", label: "Database & data", icon: "system" },
+          { href: "/admin/settings", label: "Settings", icon: "settings", badge: pendingDemoCount || undefined },
+        ],
+      });
+    }
   }
   const visibleGroups = groups.filter((g) => g.items.length > 0);
 
@@ -160,14 +177,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const todayMs = Date.parse(`${today}T23:59:59Z`);
   const passwordAgeDays = passwordDate ? Math.max(0, Math.floor((todayMs - Date.parse(passwordDate)) / 86_400_000)) : 0;
   const passwordExpired =
-    settings.security.passwordMaxAgeDays > 0 && passwordAgeDays >= settings.security.passwordMaxAgeDays;
-  const pendingDeviceCount = isAdminHere ? devices.filter((d) => d.status === "pending").length : 0;
+    !isDemo && settings.security.passwordMaxAgeDays > 0 && passwordAgeDays >= settings.security.passwordMaxAgeDays;
+  const pendingDeviceCount = isAdminHere && !isDemo ? devices.filter((d) => d.status === "pending").length : 0;
   const hideSystemNotifications = Boolean(user.prefs?.hideSystemNotifications);
   const initialNotificationCount = hideSystemNotifications
     ? 0
     : notices.length +
       (pendingDeviceCount > 0 ? 1 : 0) +
-      (settings.maintenance.mode.enabled && user.role === "admin" ? 1 : 0) +
+      (pendingDemoCount > 0 ? 1 : 0) +
+      (!isDemo && settings.maintenance.mode.enabled && user.role === "admin" ? 1 : 0) +
       (passwordExpired ? 1 : 0);
 
   return (
@@ -182,7 +200,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           dataTo={dataTo}
           privacy={isPrivate}
           canQuickLookup={canQuickLookup}
-          canAskAi={isAdminHere}
+          canAskAi={isAdminHere && !isDemo}
           notificationCount={initialNotificationCount}
         />
         <HeaderSearch
@@ -191,7 +209,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           privacy={isPrivate}
           years={yearSwitch}
           canQuickLookup={canQuickLookup}
-          canAskAi={isAdminHere}
+          canAskAi={isAdminHere && !isDemo}
           notificationCount={initialNotificationCount}
         />
         <main className="mx-auto w-full max-w-[1500px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-10 lg:pt-6">
@@ -207,6 +225,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </header>
           )}
           {blockPrinting && <PrintRestrictionGuard />}
+          {isDemo && (
+            <DemoModeBanner
+              database={user.demoDatabase || "BusyComp_Demo_2026"}
+              code={user.demoCode}
+              expiresAt={user.demoExpiresAt}
+              role={user.role}
+            />
+          )}
           {passwordExpired && (
             <div
               role="status"
@@ -319,7 +345,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         initialHideSystem={hideSystemNotifications}
       />
       {canQuickLookup && <QuickLookupModal />}
-      {isAdminHere && <AiCopilotDrawer />}
+      {isAdminHere && !isDemo && <AiCopilotDrawer />}
       {showWatermark && <ScreenWatermark username={user.username} company={brand.company} date={today} />}
     </div>
   );

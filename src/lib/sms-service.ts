@@ -7,6 +7,7 @@ import { query } from "@/lib/db";
 import { date as fmtDate, localDay, money } from "@/lib/format";
 import { computeBusyTendered, computeSaleBalance } from "@/lib/live-sale-math";
 import { getSettings, logActivity } from "@/lib/store";
+import { activeSandboxDataDir, getActiveDemoContext } from "@/lib/demo-context";
 import {
   SMS_EVENT_MAP,
   hasUnfilledPlaceholders,
@@ -254,6 +255,9 @@ export async function sendTextLkV3Sms(opts: {
   senderId?: string;
   timeoutMs?: number;
 }): Promise<TextLkSendResult> {
+  if (await getActiveDemoContext()) {
+    return { ok: false, error: "Demo Mode sandbox: outbound Text.lk SMS sending is disabled so no SMS credits are used." };
+  }
   const creds = readSmsCredentials();
   if (creds.baseUrlError) {
     return { ok: false, error: creds.baseUrlError };
@@ -341,12 +345,12 @@ export async function sendTextLkV3Sms(opts: {
 
 /* ---------- Atomic JSON History & Deduplication Store (`data/sms-history.json`) ---------- */
 
-function dataDir(): string {
-  return process.env.APP_DATA_DIR || path.join(process.cwd(), "data");
+async function dataDir(): Promise<string> {
+  return activeSandboxDataDir();
 }
 
-function historyFile(): string {
-  return path.join(dataDir(), "sms-history.json");
+async function historyFile(): Promise<string> {
+  return path.join(await dataDir(), "sms-history.json");
 }
 
 let writeChain: Promise<unknown> = Promise.resolve();
@@ -375,7 +379,7 @@ async function renameSafe(src: string, dest: string): Promise<void> {
 
 async function readStoreUnsafe(): Promise<SmsHistoryStoreFile> {
   try {
-    const raw = await fs.readFile(historyFile(), "utf8");
+    const raw = await fs.readFile(await historyFile(), "utf8");
     if (!raw.trim()) return { entries: [], dedupKeys: {}, watermarks: {} };
     const parsed = JSON.parse(raw) as Partial<SmsHistoryStoreFile>;
     return {
@@ -399,15 +403,16 @@ function trimDedupKeys(map: Record<string, string>): Record<string, string> {
 }
 
 async function writeStoreUnsafe(store: SmsHistoryStoreFile): Promise<void> {
-  await fs.mkdir(dataDir(), { recursive: true });
+  const dest = await historyFile();
+  await fs.mkdir(path.dirname(dest), { recursive: true });
   const normalized: SmsHistoryStoreFile = {
     entries: store.entries.slice(0, MAX_HISTORY_ENTRIES),
     dedupKeys: trimDedupKeys(store.dedupKeys),
     watermarks: store.watermarks,
   };
-  const tmp = `${historyFile()}.${process.pid}.${Date.now()}.${randomUUID().slice(0, 6)}.tmp`;
+  const tmp = `${dest}.${process.pid}.${Date.now()}.${randomUUID().slice(0, 6)}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(normalized, null, 2), "utf8");
-  await renameSafe(tmp, historyFile());
+  await renameSafe(tmp, dest);
 }
 
 /** Releases a claimed dedupKey only if an internal error occurred BEFORE any gateway send attempt. */

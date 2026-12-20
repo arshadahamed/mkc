@@ -2,6 +2,7 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { activeSandboxDataDir } from "@/lib/demo-context";
 
 /**
  * Atomic JSON stores under `data/` for:
@@ -53,16 +54,16 @@ export interface ChequeTrackerData {
   records: Record<string, ChequeTrackRecord>;
 }
 
-function dataDir() {
-  return process.env.APP_DATA_DIR || path.join(process.cwd(), "data");
+async function dataDir() {
+  return activeSandboxDataDir();
 }
 
-function crmFile() {
-  return path.join(dataDir(), "collections-crm.json");
+async function crmFile() {
+  return path.join(await dataDir(), "collections-crm.json");
 }
 
-function chequeFile() {
-  return path.join(dataDir(), "cheque-tracker.json");
+async function chequeFile() {
+  return path.join(await dataDir(), "cheque-tracker.json");
 }
 
 let writeChain: Promise<unknown> = Promise.resolve();
@@ -101,7 +102,7 @@ async function readJson<T>(file: string, fallback: T): Promise<T> {
 }
 
 async function writeJson(file: string, value: unknown) {
-  await fs.mkdir(dataDir(), { recursive: true });
+  await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(value, null, 2), "utf8");
   await renameSafe(tmp, file);
@@ -116,7 +117,7 @@ function cleanIsoDate(raw: string | null | undefined): string | null {
 // ---------- Collections CRM CRUD ----------
 
 export async function getCollectionsCrm(): Promise<CollectionsCrmData> {
-  const raw = await readJson<Partial<CollectionsCrmData>>(crmFile(), {});
+  const raw = await readJson<Partial<CollectionsCrmData>>(await crmFile(), {});
   const followUps: CollectionFollowUp[] = Array.isArray(raw.followUps)
     ? raw.followUps
         .filter((f) => f && typeof f.id === "string" && Number.isInteger(Number(f.partyCode)))
@@ -187,7 +188,7 @@ export async function addCollectionFollowUp(
       by,
     };
     const next = [entry, ...data.followUps].slice(0, 2000);
-    await writeJson(crmFile(), { ...data, followUps: next });
+    await writeJson(await crmFile(), { ...data, followUps: next });
     return entry;
   });
 }
@@ -197,7 +198,7 @@ export async function deleteCollectionFollowUp(id: string): Promise<boolean> {
     const data = await getCollectionsCrm();
     const next = data.followUps.filter((f) => f.id !== id);
     if (next.length === data.followUps.length) return false;
-    await writeJson(crmFile(), { ...data, followUps: next });
+    await writeJson(await crmFile(), { ...data, followUps: next });
     return true;
   });
 }
@@ -210,7 +211,7 @@ export async function saveCustomerPhoneOverride(partyCode: number, phone: string
     const overrides = { ...data.phoneOverrides };
     if (cleaned) overrides[String(partyCode)] = cleaned;
     else delete overrides[String(partyCode)];
-    await writeJson(crmFile(), { ...data, phoneOverrides: overrides });
+    await writeJson(await crmFile(), { ...data, phoneOverrides: overrides });
     return cleaned;
   });
 }
@@ -222,7 +223,7 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_CHEQUE_RECORDS = 2000;
 
 export async function getChequeTracker(): Promise<ChequeTrackerData> {
-  const raw = await readJson<Partial<ChequeTrackerData>>(chequeFile(), {});
+  const raw = await readJson<Partial<ChequeTrackerData>>(await chequeFile(), {});
   const records: Record<string, ChequeTrackRecord> = {};
   if (raw.records && typeof raw.records === "object") {
     for (const [k, v] of Object.entries(raw.records)) {
@@ -290,7 +291,7 @@ export async function upsertChequeTrack(
               .slice(0, MAX_CHEQUE_RECORDS),
           )
         : merged;
-    await writeJson(chequeFile(), { records: bounded });
+    await writeJson(await chequeFile(), { records: bounded });
     return record;
   });
 }

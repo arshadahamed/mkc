@@ -14,6 +14,19 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.8.0] - 2026-12-20
+
+### Added
+- **Login Page Demo Mode Request Flow & Live Waiting Screen** (`/login`, `src/components/login-form.tsx`, `src/lib/demo-actions.ts`):
+  - Added a **"Request Demo Mode from Super Admin"** button and inline request form on `/login` with per-IP rate limiting, human-readable verification codes (`DM-XXX-XXX`), and a live 4-second polling waiting screen that enters Demo Mode automatically upon Super Admin approval.
+- **Super Admin Demo Mode Approval Center & Instant Settings Toggles** (`Settings → Demo mode`, `src/components/admin/demo-mode-panel.tsx`, `/api/admin/demo-requests`):
+  - Added two instant 1-click toggle switches right on the Settings header bar and inside `Settings → Demo mode` (Super Admin only): **Demo Mode (`Active` / `Deactivated`)** (deactivating immediately pauses all active demo sessions and blocks new requests) and **Login Page Request Button (`Shown` / `Hidden`)** (hides `/login` requests while keeping approved demo sessions alive).
+  - Added a live 6-second auto-refreshing approval queue (choose `Demo Admin (Sandbox)` vs `Demo Viewer` and duration `30m`–`24h`), active session monitor with **+1h Extend** & instant **Revoke**, Header Notification Bell alerts + sidebar badge, target `*demo*` SQL DB selector, and 1-click **Reset Demo Sandbox Data** (`data/demo/.baseline/` → `data/demo/`).
+- **Per-Session Isolated Demo Mode Sandbox & Production Safety Locks** (`src/lib/demo-mode.ts`, `src/lib/demo-context.ts`, `src/lib/db.ts`, `src/lib/store.ts`, `src/lib/auth/session.ts`, `src/lib/auth/token.ts`):
+  - Routes 100% of SQL queries in an approved Demo Session to the isolated demo database (`BusyComp_Demo_2026`) and routes operational & settings JSON stores to `data/demo/`, keeping live users on `BusyComp0021_db12026` + `data/` completely uninterrupted.
+  - Enforces strict JWT token separation (`demo` / `demowait` vs `session`) and locks live infrastructure in Demo Mode (live users, devices, activity logs, SQL connection/restore/MySQL, prior FY DBs, brand uploads, real Text.lk SMS, Telegram/Webhooks, and DeepSeek AI calls).
+
+---
 ## [1.7.0] - 2026-12-18
 
 ### Added

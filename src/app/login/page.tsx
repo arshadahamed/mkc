@@ -4,7 +4,8 @@ import type { Metadata } from "next";
 import { Wrench } from "lucide-react";
 import { getCurrentUser, startPath } from "@/lib/auth/session";
 import { safeNextPath } from "@/lib/app-url";
-import { getSettings, setupState } from "@/lib/store";
+import { getLiveSettings, setupState } from "@/lib/store";
+import { readActiveDemoWait } from "@/lib/demo-actions";
 import { getBrand } from "@/lib/branding";
 import { AuthShell } from "@/components/auth-shell";
 import { LoginForm } from "@/components/login-form";
@@ -26,7 +27,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { next, reason } = await searchParams;
   const safeNext = safeNextPath(next) || undefined;
   const setupHref = safeNext ? `/setup?next=${encodeURIComponent(safeNext)}` : "/setup";
-  const [setup, user, settings, brand] = await Promise.all([setupState(), getCurrentUser(), getSettings(), getBrand()]);
+  const [setup, user, settings, brand, activeDemoWait] = await Promise.all([
+    setupState(),
+    getCurrentUser(),
+    getLiveSettings(),
+    getBrand(),
+    readActiveDemoWait(),
+  ]);
   if (setup === "open") redirect(setupHref);
   const maintenanceOn = Boolean(settings.maintenance.mode.enabled);
   if (user) {
@@ -50,7 +57,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </div>
         </div>
       )}
-      <LoginForm next={safeNext} initialNotice={setup === "admin" ? REASONS.setup : typeof reason === "string" ? REASONS[reason] : undefined} />
+      <LoginForm
+        next={safeNext}
+        initialNotice={setup === "admin" ? REASONS.setup : typeof reason === "string" ? REASONS[reason] : undefined}
+        demoRequestEnabled={Boolean(settings.demoMode?.active && settings.demoMode?.showLoginButton)}
+        initialDemoWait={settings.demoMode?.active ? activeDemoWait : null}
+      />
       <p className="mt-6 text-center text-xs text-ink-3">Forgot your password? Ask an administrator to reset it under Users &amp; access.</p>
     </AuthShell>
   );

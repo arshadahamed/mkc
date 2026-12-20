@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isValidCoord, roundCoord } from "@/lib/route-geo";
+import { activeSandboxDataDir } from "@/lib/demo-context";
 
 /**
  * JSON file storage for Customer GPS Locations & Delivery Routes.
@@ -65,16 +66,16 @@ export interface DeliveryRoute {
   updatedBy: string;
 }
 
-function dataDir() {
-  return process.env.APP_DATA_DIR || path.join(process.cwd(), "data");
+async function dataDir() {
+  return activeSandboxDataDir();
 }
 
-function locationsFile() {
-  return path.join(dataDir(), "customer-locations.json");
+async function locationsFile() {
+  return path.join(await dataDir(), "customer-locations.json");
 }
 
-function routesFile() {
-  return path.join(dataDir(), "delivery-routes.json");
+async function routesFile() {
+  return path.join(await dataDir(), "delivery-routes.json");
 }
 
 // Default Shop HQ pin (M.K.C. Trade Center, No. 69, Kurunegala Road, Galgamuwa — editable anytime from Routes).
@@ -123,7 +124,7 @@ async function readJson<T>(file: string, fallback: T): Promise<T> {
 }
 
 async function writeJson(file: string, data: unknown) {
-  await fs.mkdir(dataDir(), { recursive: true });
+  await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
   await renameSafe(tmp, file);
@@ -169,7 +170,7 @@ function normalizeLocationsData(raw: Partial<LocationsStoreData>): LocationsStor
 }
 
 export async function getLocationsData(): Promise<LocationsStoreData> {
-  const raw = await readJson<Partial<LocationsStoreData>>(locationsFile(), {});
+  const raw = await readJson<Partial<LocationsStoreData>>(await locationsFile(), {});
   return normalizeLocationsData(raw);
 }
 
@@ -196,7 +197,7 @@ export async function saveShopLocation(
       updatedAt: new Date().toISOString(),
       updatedBy: by,
     };
-    await writeJson(locationsFile(), { ...data, shop });
+    await writeJson(await locationsFile(), { ...data, shop });
     return shop;
   });
 }
@@ -239,7 +240,7 @@ export async function upsertCustomerLocation(
     const next = data.customers.filter((c) => c.partyCode !== input.partyCode);
     next.push(entry);
     next.sort((a, b) => a.partyName.localeCompare(b.partyName));
-    await writeJson(locationsFile(), { ...data, customers: next });
+    await writeJson(await locationsFile(), { ...data, customers: next });
     return entry;
   });
 }
@@ -249,7 +250,7 @@ export async function deleteCustomerLocation(partyCode: number): Promise<boolean
     const data = await getLocationsData();
     const next = data.customers.filter((c) => c.partyCode !== partyCode);
     if (next.length === data.customers.length) return false;
-    await writeJson(locationsFile(), { ...data, customers: next });
+    await writeJson(await locationsFile(), { ...data, customers: next });
     return true;
   });
 }
@@ -297,7 +298,7 @@ function normalizeRoute(r: Partial<DeliveryRoute>): DeliveryRoute | null {
 }
 
 export async function listDeliveryRoutes(): Promise<DeliveryRoute[]> {
-  const raw = await readJson<Partial<DeliveryRoute>[]>(routesFile(), []);
+  const raw = await readJson<Partial<DeliveryRoute>[]>(await routesFile(), []);
   if (!Array.isArray(raw)) return [];
   return raw
     .map(normalizeRoute)
@@ -346,7 +347,7 @@ export async function createDeliveryRoute(input: DeliveryRouteInput, by: string)
       createdBy: by,
       updatedBy: by,
     };
-    await writeJson(routesFile(), [created, ...all]);
+    await writeJson(await routesFile(), [created, ...all]);
     return created;
   });
 }
@@ -381,7 +382,7 @@ export async function updateDeliveryRoute(
       updatedBy: by,
     };
     all[idx] = updated;
-    await writeJson(routesFile(), all);
+    await writeJson(await routesFile(), all);
     return updated;
   });
 }
@@ -391,7 +392,7 @@ export async function deleteDeliveryRoute(id: string): Promise<boolean> {
     const all = await listDeliveryRoutes();
     const next = all.filter((r) => r.id !== id);
     if (next.length === all.length) return false;
-    await writeJson(routesFile(), next);
+    await writeJson(await routesFile(), next);
     return true;
   });
 }

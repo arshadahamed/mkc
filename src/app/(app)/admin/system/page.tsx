@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Activity, CircleX, Database, HardDrive, Layers, Server, ShieldCheck, Table2, Zap } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireLiveAdmin } from "@/lib/auth/session";
 import { hasSuperAdmin } from "@/lib/store";
 import { query, queryCacheStats, screenEngine, testConnection } from "@/lib/db";
 import { ConnectionSection } from "@/components/admin/connection-section";
@@ -32,7 +32,7 @@ const TABLE_ROLES: Record<string, string> = {
 
 export default async function SystemPage() {
   if (!(await hasSuperAdmin())) redirect("/setup?next=%2Fadmin%2Fsystem%23restore&reason=restore");
-  await requireAdmin();
+  await requireLiveAdmin();
   const [conn, engine] = await Promise.all([testConnection(), screenEngine()]);
   const cache = queryCacheStats();
 

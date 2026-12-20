@@ -8,6 +8,7 @@ import { forEngine, type Engine } from "./sql-dialect";
 import { getMysqlSettings } from "./mysql-settings";
 import { mysqlCopyVersion, runMysql } from "./mysql";
 import { getSettings, type PerformanceSettings } from "./store";
+import { activeDemoDatabase } from "./demo-context";
 
 /**
  * Read-only access to the BUSY company database.
@@ -35,6 +36,7 @@ export function withEngine<T>(engine: Engine, fn: () => Promise<T>, opts: { fres
 
 /** Which engine the screens read: the MySQL copy when an administrator switched to it, otherwise SQL Server. */
 export async function screenEngine(): Promise<Engine> {
+  if (await activeDemoDatabase()) return "mssql";
   const s = await getMysqlSettings();
   return s.configured && s.use ? "mysql" : "mssql";
 }
@@ -566,7 +568,11 @@ async function run(text: string, params: Params, database: string | null, engine
   return result;
 }
 
-const whichDatabase = async (opts: QueryOptions) => (opts.database !== undefined ? opts.database : await currentDatabase());
+const whichDatabase = async (opts: QueryOptions) => {
+  const demoDb = await activeDemoDatabase();
+  if (demoDb) return demoDb;
+  return opts.database !== undefined ? opts.database : await currentDatabase();
+};
 const skipCache = (opts: QueryOptions) => Boolean(opts.fresh || scope.getStore()?.fresh);
 
 export async function query<T = Record<string, unknown>>(text: string, params: Params = {}, opts: QueryOptions = {}): Promise<T[]> {

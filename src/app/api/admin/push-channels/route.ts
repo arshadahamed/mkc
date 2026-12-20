@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { adminAllowedHere, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { adminAllowedHere, isSameOrigin, requireApiLiveAdmin } from "@/lib/auth/session";
 import { OFFLINE_PRICE_POLICIES, getSettings, logActivity, updateSettings, type OfflinePricePolicy } from "@/lib/store";
 import {
   buildDailyOwnerDigest,
@@ -15,7 +15,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth) return auth.error;
   if (!adminAllowedHere(auth.user)) return Response.json({ error: "Admin access is disabled on this device." }, { status: 403 });
 
@@ -31,7 +31,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth) return auth.error;
   if (!adminAllowedHere(auth.user)) return Response.json({ error: "Admin access is disabled on this device." }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });

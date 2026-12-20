@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import {
   BellRing,
   Building2,
+  FlaskConical,
   Gauge,
   LayoutDashboard,
   Megaphone,
@@ -36,6 +37,7 @@ const ICONS = {
   performance: Gauge,
   security: ShieldCheck,
   maintenance: Wrench,
+  demo: FlaskConical,
 } as const;
 
 /**
@@ -52,6 +54,8 @@ export function SettingsTabNav({
   smsEnabled = false,
   activeNotices,
   maintenanceModeEnabled = false,
+  demoModeActive = false,
+  pendingDemoRequests = 0,
 }: {
   tabs: readonly SettingsTabItem[];
   activeKey: string;
@@ -60,6 +64,8 @@ export function SettingsTabNav({
   smsEnabled?: boolean;
   activeNotices: number;
   maintenanceModeEnabled?: boolean;
+  demoModeActive?: boolean;
+  pendingDemoRequests?: number;
 }) {
   const navRef = useRef<HTMLElement>(null);
 
@@ -124,6 +130,23 @@ export function SettingsTabNav({
                   {t.key === "maintenance" && maintenanceModeEnabled && (
                     <span className="rounded-full bg-danger px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wider text-white">
                       ON
+                    </span>
+                  )}
+                  {t.key === "demo" && (
+                    <span className="flex shrink-0 items-center gap-1">
+                      {pendingDemoRequests > 0 ? (
+                        <span className="tnum rounded-full bg-coconut px-1.5 py-0.5 text-[0.65rem] font-bold text-white">
+                          {pendingDemoRequests}
+                        </span>
+                      ) : (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[0.58rem] font-bold uppercase tracking-wider ${
+                            demoModeActive ? "bg-brand-soft text-brand-strong" : "bg-sunken text-ink-3"
+                          }`}
+                        >
+                          {demoModeActive ? "ON" : "OFF"}
+                        </span>
+                      )}
                     </span>
                   )}
                 </span>

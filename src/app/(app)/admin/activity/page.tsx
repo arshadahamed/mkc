@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Activity, ArrowRight, ArrowUpRight, Clock, Crown, Download, Globe, Monitor, Search, ShieldAlert, ShieldCheck, Users, X } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireLiveAdmin } from "@/lib/auth/session";
 import { canInspectUserActivity, isSuperAdmin, superAdminNames } from "@/lib/auth/super-admin";
 import { deviceSummary } from "@/lib/device-info";
 import { getOnlineState } from "@/lib/presence";
@@ -71,7 +71,7 @@ function buildRecentDayBuckets() {
 }
 
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const viewer = await requireAdmin();
+  const viewer = await requireLiveAdmin();
   const viewerIsSuper = isSuperAdmin(viewer);
   const sp = await searchParams;
   const user = str(sp, "user").toLowerCase();

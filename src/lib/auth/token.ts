@@ -24,6 +24,14 @@ export function deviceCookieName(): string {
 export function deviceWaitCookieName(): string {
   return secure() ? "__Host-mkc_devwait" : "mkc_devwait";
 }
+/** Short-lived cookie while a visitor on /login waits for Super Admin Demo Mode approval (30 minutes). */
+export function demoWaitCookieName(): string {
+  return secure() ? "__Host-mkc_demowait" : "mkc_demowait";
+}
+/** Signed time-limited cookie for an approved isolated Demo Mode sandbox session. */
+export function demoSessionCookieName(): string {
+  return secure() ? "__Host-mkc_demo" : "mkc_demo";
+}
 
 export interface SessionPayload {
   sub: string; // user id
@@ -111,6 +119,83 @@ export async function verifyPending(token: string | undefined): Promise<(Session
     const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
     if (payload.typ !== "2fa" || typeof payload.sub !== "string" || typeof payload.v !== "number") return null;
     return { sub: payload.sub, v: payload.v, next: typeof payload.next === "string" ? payload.next : "", iat: payload.iat ?? 0 };
+  } catch {
+    return null;
+  }
+}
+
+export interface DemoWaitPayload {
+  rid: string;
+  code: string;
+}
+
+/** Cookie proving this browser submitted demo request `rid` and may poll/claim it once Super Admin approves. */
+export async function signDemoWait(payload: DemoWaitPayload): Promise<string> {
+  return new SignJWT({ typ: "demowait", rid: payload.rid, code: payload.code })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("30m")
+    .sign(key());
+}
+
+export async function verifyDemoWait(token: string | undefined): Promise<DemoWaitPayload | null> {
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
+    if (payload.typ !== "demowait" || typeof payload.rid !== "string" || typeof payload.code !== "string") return null;
+    return { rid: payload.rid, code: payload.code };
+  } catch {
+    return null;
+  }
+}
+
+export interface DemoSessionPayload {
+  rid: string;
+  code: string;
+  role: "admin" | "viewer";
+  db: string;
+  name: string;
+}
+
+/** Signed session token for an approved isolated Demo Mode sandbox (never counts as a live session). */
+export async function signDemoSession(payload: DemoSessionPayload, durationMinutes: number): Promise<string> {
+  const mins = Math.min(1440, Math.max(15, Math.round(durationMinutes) || 120));
+  return new SignJWT({
+    typ: "demo",
+    rid: payload.rid,
+    code: payload.code,
+    role: payload.role,
+    db: payload.db,
+    name: payload.name,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(`demo:${payload.rid}`)
+    .setIssuedAt()
+    .setExpirationTime(`${mins}m`)
+    .sign(key());
+}
+
+export async function verifyDemoSession(token: string | undefined): Promise<DemoSessionPayload | null> {
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
+    if (
+      payload.typ !== "demo" ||
+      typeof payload.rid !== "string" ||
+      typeof payload.code !== "string" ||
+      (payload.role !== "admin" && payload.role !== "viewer") ||
+      typeof payload.db !== "string" ||
+      typeof payload.name !== "string"
+    ) {
+      return null;
+    }
+    return {
+      rid: payload.rid,
+      code: payload.code,
+      role: payload.role,
+      db: payload.db,
+      name: payload.name,
+    };
   } catch {
     return null;
   }

@@ -61,6 +61,7 @@ const LIVE_DB = (envGet("DB_NAME", "BusyComp0021_db12026") || "").trim();
 const DO_SWITCH = hasFlag("--switch");
 const DO_JSON = hasFlag("--seed-json");
 const ADD_LIVE_SALE = hasFlag("--add-live-sale");
+const SANDBOX_ONLY = hasFlag("--sandbox-only");
 
 // ---------- HARD PRODUCTION SAFETY GUARD ----------
 
@@ -1897,56 +1898,59 @@ function backupExistingDataDir() {
   return { backupDir, backedUp };
 }
 
-function writeJsonAtomic(fileName, data) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const dest = path.join(DATA_DIR, fileName);
+function writeJsonAtomic(fileName, data, dir = DATA_DIR) {
+  fs.mkdirSync(dir, { recursive: true });
+  const dest = path.join(dir, fileName);
   const tmp = `${dest}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
   fs.renameSync(tmp, dest);
 }
 
-function seedCompanionJsonFiles(ds) {
+function seedCompanionJsonFiles(ds, { dir = DATA_DIR, isSandbox = false } = {}) {
+  const write = (fileName, data) => writeJsonAtomic(fileName, data, dir);
   const nowIso = new Date().toISOString();
   const bcrypt = require("bcryptjs");
 
   // 0. Demo Users (`admin` / `admin@123` + `staff` / `staff@123`), clean Devices & Demo-friendly Settings
-  const allModules = [
-    "customers", "pricelist", "dashboard", "sales", "vouchers",
-    "items", "accounts", "reports", "analysis", "history",
-  ];
-  const demoUsers = [
-    {
-      id: "demo-user-admin",
-      username: "admin",
-      displayName: "Demo Admin",
-      passwordHash: bcrypt.hashSync("admin@123", 10),
-      role: "admin",
-      superAdmin: true,
-      permissions: allModules,
-      active: true,
-      sessionVersion: 1,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      passwordChangedAt: nowIso,
-    },
-    {
-      id: "demo-user-staff",
-      username: "staff",
-      displayName: "Counter Staff (Demo)",
-      passwordHash: bcrypt.hashSync("staff@123", 10),
-      role: "viewer",
-      permissions: ["customers", "pricelist", "dashboard", "sales", "items"],
-      active: true,
-      sessionVersion: 1,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      passwordChangedAt: nowIso,
-    },
-  ];
-  writeJsonAtomic("users.json", demoUsers);
-  writeJsonAtomic("devices.json", []);
+  if (!isSandbox) {
+    const allModules = [
+      "customers", "pricelist", "dashboard", "sales", "vouchers",
+      "items", "accounts", "reports", "analysis", "history",
+    ];
+    const demoUsers = [
+      {
+        id: "demo-user-admin",
+        username: "admin",
+        displayName: "Demo Admin",
+        passwordHash: bcrypt.hashSync("admin@123", 10),
+        role: "admin",
+        superAdmin: true,
+        permissions: allModules,
+        active: true,
+        sessionVersion: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        passwordChangedAt: nowIso,
+      },
+      {
+        id: "demo-user-staff",
+        username: "staff",
+        displayName: "Counter Staff (Demo)",
+        passwordHash: bcrypt.hashSync("staff@123", 10),
+        role: "viewer",
+        permissions: ["customers", "pricelist", "dashboard", "sales", "items"],
+        active: true,
+        sessionVersion: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        passwordChangedAt: nowIso,
+      },
+    ];
+    write("users.json", demoUsers);
+    write("devices.json", []);
+  }
 
-  // Clone existing settings (if present) so branding/theme/shop-GPS remain intact, while making demo sign-in frictionless
+  // Clone existing live settings (if present) so branding/theme/shop-GPS remain intact, while making demo sign-in frictionless
   let baseSettings = {};
   try {
     const sPath = path.join(DATA_DIR, "settings.json");
@@ -1979,21 +1983,23 @@ function seedCompanionJsonFiles(ds) {
       ...(baseSettings.sms || {}),
       enabled: false,
     },
-    notices: [
-      {
-        id: "demo-mode-banner",
-        message: "Demo Mode active — viewing isolated sample database BusyComp_Demo_2026. Your live BUSY POS data is untouched.",
-        tone: "info",
-        audience: "everyone",
-        from: FY_START_ISO,
-        to: `${FY_START_YEAR + 2}-12-31`,
-        active: true,
-        updatedAt: nowIso,
-        by: "demo-seed",
-      },
-    ],
+    notices: isSandbox
+      ? []
+      : [
+          {
+            id: "demo-mode-banner",
+            message: "Demo Mode active — viewing isolated sample database BusyComp_Demo_2026. Your live BUSY POS data is untouched.",
+            tone: "info",
+            audience: "everyone",
+            from: FY_START_ISO,
+            to: `${FY_START_YEAR + 2}-12-31`,
+            active: true,
+            updatedAt: nowIso,
+            by: "demo-seed",
+          },
+        ],
   };
-  writeJsonAtomic("settings.json", demoSettings);
+  write("settings.json", demoSettings);
 
   // 1. Customer GPS Locations (Shop HQ + 18 pinned demo customers around Galgamuwa / Kurunegala / Anuradhapura)
   const pinnedCustomers = CUSTOMERS.filter((c) => typeof c.lat === "number" && typeof c.lng === "number").map((c) => ({
@@ -2008,7 +2014,7 @@ function seedCompanionJsonFiles(ds) {
     updatedAt: nowIso,
     updatedBy: "demo-seed",
   }));
-  writeJsonAtomic("customer-locations.json", {
+  write("customer-locations.json", {
     shop: {
       name: "M.K.C. Trade Center (Our Shop)",
       address: "No. 69, Kurunegala Road, Galgamuwa",
@@ -2109,11 +2115,11 @@ function seedCompanionJsonFiles(ds) {
       updatedBy: "admin",
     },
   ];
-  writeJsonAtomic("delivery-routes.json", { routes });
+  write("delivery-routes.json", routes);
 
   // 3. Route Dispatches (1 completed yesterday, 1 active today)
   const yesterdayIso = addDaysIso(TODAY_ISO, -1);
-  writeJsonAtomic("route-dispatches.json", {
+  write("route-dispatches.json", {
     dispatches: [
       {
         id: "demo-disp-today",
@@ -2177,7 +2183,7 @@ function seedCompanionJsonFiles(ds) {
   });
 
   // 4. Quotations (`quotes.json`)
-  writeJsonAtomic("quotes.json", {
+  write("quotes.json", {
     quotes: [
       {
         id: "demo-qt-1",
@@ -2248,7 +2254,7 @@ function seedCompanionJsonFiles(ds) {
   });
 
   // 5. Collections CRM (`collections-crm.json`) & Cheque Tracker (`cheque-tracker.json`)
-  writeJsonAtomic("collections-crm.json", {
+  write("collections-crm.json", {
     followUps: [
       { id: "demo-fu-1", partyCode: 2203, partyName: "Wayamba Crop Care Dealers", outcome: "promised", note: "Spoke with Mr. Wijeratne — promised Rs. 75,000 bank transfer before Friday.", promisedAmount: 75000, promisedDate: addDaysIso(TODAY_ISO, 2), nextFollowUpDate: addDaysIso(TODAY_ISO, 2), createdAt: `${yesterdayIso}T11:30:00.000Z`, by: "admin" },
       { id: "demo-fu-2", partyCode: 2206, partyName: "Wanni Growers Co-operative", outcome: "whatsapp", note: "Sent Sinhala statement & pending bill breakdown via WhatsApp.", promisedAmount: null, promisedDate: null, nextFollowUpDate: addDaysIso(TODAY_ISO, 3), createdAt: `${addDaysIso(TODAY_ISO, -2)}T15:10:00.000Z`, by: "admin" },
@@ -2274,7 +2280,7 @@ function seedCompanionJsonFiles(ds) {
       updatedBy: "admin",
     };
   }
-  writeJsonAtomic("cheque-tracker.json", { records: chqRecords });
+  write("cheque-tracker.json", { records: chqRecords });
 
   // 6. Supplier Contacts (`supplier-contacts.json`) & Purchase Orders (`purchase-orders.json`)
   const contacts = {};
@@ -2292,9 +2298,9 @@ function seedCompanionJsonFiles(ds) {
       updatedBy: "admin",
     };
   }
-  writeJsonAtomic("supplier-contacts.json", { contacts });
+  write("supplier-contacts.json", { contacts });
 
-  writeJsonAtomic("purchase-orders.json", {
+  write("purchase-orders.json", {
     orders: [
       {
         id: "demo-po-1",
@@ -2388,7 +2394,7 @@ function seedCompanionJsonFiles(ds) {
       closedBy: "admin",
     });
   }
-  writeJsonAtomic("day-closes.json", { closes });
+  write("day-closes.json", { closes });
 
   // 8. Price Monitor (`price-monitor.json` — matching demo items, zero production leaks!)
   const baseline = {};
@@ -2492,7 +2498,7 @@ function seedCompanionJsonFiles(ds) {
       acknowledged: false,
     },
   ];
-  writeJsonAtomic("price-monitor.json", {
+  write("price-monitor.json", {
     version: 1,
     database: TARGET_DB,
     lastScanAt: nowIso,
@@ -2510,8 +2516,8 @@ function seedCompanionJsonFiles(ds) {
   // 9. Clean Demo AI Insights, SMS History (exact SmsHistoryStoreFile schema + watermarks!), Activity & Sync metadata
   const maxSaleCode = ds.tran1.filter((t) => t.VchType === 9).reduce((m, t) => Math.max(m, t.VchCode), 0);
   const maxReceiptCode = ds.tran1.filter((t) => t.VchType === 14).reduce((m, t) => Math.max(m, t.VchCode), 0);
-  writeJsonAtomic("ai-insights.json", { entries: [] });
-  writeJsonAtomic("sms-history.json", {
+  write("ai-insights.json", { entries: [] });
+  write("sms-history.json", {
     entries: [
       {
         id: "demo-sms-1",
@@ -2571,11 +2577,21 @@ function seedCompanionJsonFiles(ds) {
       receiptVchCode: maxReceiptCode,
     },
   });
-  writeJsonAtomic("last-sync.json", {
-    at: nowIso,
-    database: TARGET_DB,
-    mode: "demo",
-  });
+  if (!isSandbox) {
+    write("last-sync.json", {
+      at: nowIso,
+      database: TARGET_DB,
+      mode: "demo",
+    });
+  }
+}
+
+function seedIsolatedSandboxFolders(ds) {
+  const sandboxDir = path.join(DATA_DIR, "demo");
+  const baselineDir = path.join(sandboxDir, ".baseline");
+  seedCompanionJsonFiles(ds, { dir: sandboxDir, isSandbox: true });
+  seedCompanionJsonFiles(ds, { dir: baselineDir, isSandbox: true });
+  return sandboxDir;
 }
 
 function switchConnectionToDemo() {
@@ -2663,6 +2679,12 @@ async function main() {
     await addOneLiveDemoSale();
     return;
   }
+  if (SANDBOX_ONLY) {
+    const ds = buildDemoDataset();
+    const dir = seedIsolatedSandboxFolders(ds);
+    console.log(`Populated isolated Demo Mode sandbox & baseline fixtures in:\n  ${dir}`);
+    return;
+  }
 
   console.log(`\n=== MKC Back Office Demo Seeder ===`);
   console.log(`Target Demo DB : ${TARGET_DB}`);
@@ -2739,6 +2761,10 @@ async function main() {
       ) x;
     `);
     console.log(`Double-entry check: ${checkRes.recordset[0].unbalanced} unbalanced vouchers (expected 0).`);
+
+    // Always keep data/demo/ and data/demo/.baseline/ populated for per-session Super Admin Demo Mode approvals
+    const sandboxDir = seedIsolatedSandboxFolders(ds);
+    console.log(`Populated isolated Demo Mode sandbox & baseline fixtures in:\n  ${sandboxDir}`);
 
     // Step 3: Companion JSONs & Connection Switch
     if (DO_JSON || DO_SWITCH) {

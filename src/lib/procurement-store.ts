@@ -2,6 +2,7 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { activeSandboxDataDir } from "@/lib/demo-context";
 
 /**
  * Atomic JSON stores for Smart Procurement & Supplier Hub:
@@ -55,16 +56,16 @@ export interface PurchaseOrderRecord {
   updatedBy: string;
 }
 
-function dataDir() {
-  return process.env.APP_DATA_DIR || path.join(process.cwd(), "data");
+async function dataDir() {
+  return activeSandboxDataDir();
 }
 
-function contactsPath() {
-  return path.join(dataDir(), "supplier-contacts.json");
+async function contactsPath() {
+  return path.join(await dataDir(), "supplier-contacts.json");
 }
 
-function posPath() {
-  return path.join(dataDir(), "purchase-orders.json");
+async function posPath() {
+  return path.join(await dataDir(), "purchase-orders.json");
 }
 
 let writeChain: Promise<unknown> = Promise.resolve();
@@ -92,7 +93,7 @@ async function renameSafe(src: string, dest: string) {
 }
 
 async function writeAtomic(file: string, data: unknown) {
-  await fs.mkdir(dataDir(), { recursive: true });
+  await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
   await renameSafe(tmp, file);
@@ -102,7 +103,7 @@ async function writeAtomic(file: string, data: unknown) {
 
 export async function listSupplierContacts(): Promise<Record<number, SupplierContactRecord>> {
   try {
-    const raw = await fs.readFile(contactsPath(), "utf8");
+    const raw = await fs.readFile(await contactsPath(), "utf8");
     if (!raw.trim()) return {};
     const parsed = JSON.parse(raw) as { contacts?: Record<string, SupplierContactRecord> };
     const out: Record<number, SupplierContactRecord> = {};
@@ -156,7 +157,7 @@ export async function upsertSupplierContact(
       updatedBy: by,
     };
     map[supplierCode] = record;
-    await writeAtomic(contactsPath(), { contacts: map });
+    await writeAtomic(await contactsPath(), { contacts: map });
     return record;
   });
 }
@@ -165,7 +166,7 @@ export async function upsertSupplierContact(
 
 export async function listPurchaseOrders(): Promise<PurchaseOrderRecord[]> {
   try {
-    const raw = await fs.readFile(posPath(), "utf8");
+    const raw = await fs.readFile(await posPath(), "utf8");
     if (!raw.trim()) return [];
     const parsed = JSON.parse(raw) as { orders?: PurchaseOrderRecord[] };
     return Array.isArray(parsed.orders)
@@ -249,7 +250,7 @@ export async function createPurchaseOrder(
     };
 
     const next = [record, ...existing].slice(0, 500);
-    await writeAtomic(posPath(), { orders: next });
+    await writeAtomic(await posPath(), { orders: next });
     return record;
   });
 }
@@ -263,7 +264,7 @@ export async function updatePurchaseOrderStatus(id: string, status: PoStatus, by
     const updated: PurchaseOrderRecord = { ...existing[idx]!, status, updatedAt: new Date().toISOString(), updatedBy: by };
     const next = [...existing];
     next[idx] = updated;
-    await writeAtomic(posPath(), { orders: next });
+    await writeAtomic(await posPath(), { orders: next });
     return updated;
   });
 }
@@ -273,7 +274,7 @@ export async function deletePurchaseOrder(id: string): Promise<boolean> {
     const existing = await listPurchaseOrders();
     const next = existing.filter((o) => o.id !== id);
     if (next.length === existing.length) return false;
-    await writeAtomic(posPath(), { orders: next });
+    await writeAtomic(await posPath(), { orders: next });
     return true;
   });
 }

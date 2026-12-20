@@ -12,7 +12,7 @@ import { getSettings, getUserById, logActivity, updateDevice, updateUser } from 
 
 async function setHidden(on: boolean): Promise<boolean> {
   const user = await getCurrentUser();
-  if (!user) return false;
+  if (!user || user.isDemo) return false;
   const since = on ? new Date().toISOString() : undefined;
   if (user.device) await updateDevice(user.device.id, (d) => ({ ...d, hiddenSince: on ? (d.hiddenSince ?? since) : undefined }));
   else {
@@ -36,6 +36,7 @@ export type ShowResult = { ok: true } | { error: string; signedOut?: boolean };
 export async function showFiguresAction(password: string): Promise<ShowResult> {
   const user = await getCurrentUser();
   if (!user) return { error: "Your sign-in has ended. Sign in again.", signedOut: true };
+  if (user.isDemo) return { ok: true };
   const full = await getUserById(user.id);
   if (!full) return { error: "Your account was not found.", signedOut: true };
   const key = full.username.toLowerCase();

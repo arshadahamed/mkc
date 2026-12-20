@@ -30,7 +30,7 @@ import {
   Wifi,
   X,
 } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireLiveAdmin } from "@/lib/auth/session";
 import { deviceCode, deviceExpired } from "@/lib/auth/devices";
 import { deviceSummary } from "@/lib/device-info";
 import { getSettings, listDevices, MODULES, type DeviceRecord, type DeviceStatus } from "@/lib/store";
@@ -566,7 +566,7 @@ function DeviceRow({ d, current }: { d: DeviceRecord; current: boolean }) {
 }
 
 export default async function DevicesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const sp = await searchParams;
   const all = (await listDevices()).sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
   const { devices: policy } = await getSettings();

@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { logActivity } from "@/lib/store";
 import { onQueryCacheChange } from "@/lib/db";
+import { activeSandboxDataDir } from "@/lib/demo-context";
 import {
   MAX_PRICE_EVENTS,
   diffPriceSnapshots,
@@ -35,12 +36,12 @@ const FILE_NAME = "price-monitor.json";
 const AUTO_DEBOUNCE_MS = 10_000;
 const AUTO_POLL_MS = 5 * 60_000; // Lightweight 1-row signature check every 5 min when app is idle.
 
-function monitorDir(): string {
-  return process.env.APP_DATA_DIR || path.join(process.cwd(), "data");
+async function monitorDir(): Promise<string> {
+  return activeSandboxDataDir();
 }
 
-function monitorFile(): string {
-  return path.join(/*turbopackIgnore: true*/ monitorDir(), FILE_NAME);
+async function monitorFile(): Promise<string> {
+  return path.join(/*turbopackIgnore: true*/ await monitorDir(), FILE_NAME);
 }
 
 interface MonitorRuntime {
@@ -86,7 +87,7 @@ async function renameSafe(src: string, dest: string) {
 }
 
 export async function readPriceMonitorStore(): Promise<PriceMonitorStore> {
-  const file = monitorFile();
+  const file = await monitorFile();
   try {
     const st = await fs.stat(file);
     if (rt.cache && rt.cache.file === file && rt.cache.mtimeMs === st.mtimeMs && rt.cache.size === st.size) {
@@ -110,8 +111,8 @@ export async function readPriceMonitorStore(): Promise<PriceMonitorStore> {
 }
 
 async function writePriceMonitorStore(data: PriceMonitorStore): Promise<void> {
-  const dir = monitorDir();
-  const file = monitorFile();
+  const dir = await monitorDir();
+  const file = await monitorFile();
   await fs.mkdir(dir, { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(data), "utf8");

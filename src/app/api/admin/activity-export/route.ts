@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { localDay } from "@/lib/format";
-import { clientIp, requireApiUser } from "@/lib/auth/session";
+import { clientIp, requireApiLiveAdmin } from "@/lib/auth/session";
 import { isSuperAdmin, superAdminNames } from "@/lib/auth/super-admin";
 import { listUsers, logActivity, readActivity } from "@/lib/store";
 import { csvCell } from "@/lib/csv";
@@ -15,7 +15,7 @@ const esc = (v: string | undefined) => csvCell(v ?? "");
  * Super Administrator entries are restricted to the Super Administrator.
  */
 export async function GET(request: NextRequest) {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth) return auth.error;
   const user = auth.user;
 

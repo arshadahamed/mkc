@@ -1,4 +1,4 @@
-import { clientIp, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { clientIp, isSameOrigin, requireApiLiveAdmin } from "@/lib/auth/session";
 import { BRAND_LIMITS, isBrandKind, removeBrandAsset, saveBrandAsset } from "@/lib/branding";
 import { logActivity } from "@/lib/store";
 
@@ -9,7 +9,7 @@ const NAMES = { logo: "logo", favicon: "browser tab icon" } as const;
 /** Administrators only, from this site only (the session cookie alone isn't enough). */
 async function guard(request: Request) {
   if (!isSameOrigin(request)) return { error: Response.json({ error: "Cross-site request refused." }, { status: 403 }) };
-  return requireApiUser("admin");
+  return requireApiLiveAdmin();
 }
 
 /** Upload a new logo or favicon: multipart form with `kind` and `file`. */

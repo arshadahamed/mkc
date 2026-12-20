@@ -23,7 +23,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireLiveAdmin } from "@/lib/auth/session";
 import { canInspectUserActivity, isSuperAdmin } from "@/lib/auth/super-admin";
 import { deviceCode } from "@/lib/auth/devices";
 import { deviceSummary } from "@/lib/device-info";
@@ -127,7 +127,7 @@ export default async function UserActivityDossierPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<SearchParams>;
 }) {
-  const viewer = await requireAdmin();
+  const viewer = await requireLiveAdmin();
   const { id } = await params;
   const sp = await searchParams;
 

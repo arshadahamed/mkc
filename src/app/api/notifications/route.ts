@@ -1,4 +1,6 @@
 import { adminAllowedHere, canAccess, figuresHidden, requireApiUser } from "@/lib/auth/session";
+import { isSuperAdmin } from "@/lib/auth/super-admin";
+import { countPendingDemoRequests } from "@/lib/demo-mode";
 import { getDataRange } from "@/lib/queries/common";
 import { getDashboardNegativeStockHazard } from "@/lib/queries/negative-stock";
 import { getBusyAuditAlertSummary } from "@/lib/queries/busy-audit";
@@ -88,12 +90,15 @@ export async function GET() {
   const isPrivate = figuresHidden(user);
   const today = localDay();
 
-  const [settings, viewing, dataRange, devices, crmData] = await Promise.all([
+  const isSuper = isSuperAdmin(user) && !user.isDemo;
+
+  const [settings, viewing, dataRange, devices, crmData, pendingDemoCount] = await Promise.all([
     getSettings(),
     viewingYear(),
     getDataRange().catch(() => null),
-    isAdmin ? listDevices().catch(() => []) : Promise.resolve([]),
+    isAdmin && !user.isDemo ? listDevices().catch(() => []) : Promise.resolve([]),
     canAccess(user, "customers") ? getCollectionsCrm().catch(() => null) : Promise.resolve(null),
+    isSuper ? countPendingDemoRequests().catch(() => 0) : Promise.resolve(0),
   ]);
 
   const auditAlerts =
@@ -154,7 +159,18 @@ export async function GET() {
     });
   }
 
-  if (isAdmin) {
+  if (isSuper && pendingDemoCount > 0) {
+    systemAlerts.push({
+      id: `sys:demo-requests:${pendingDemoCount}`,
+      title: `${pendingDemoCount} Demo Mode request${pendingDemoCount === 1 ? "" : "s"} waiting for approval`,
+      detail: "Someone requested temporary Demo Mode sandbox access from the sign-in screen.",
+      severity: "warning",
+      href: "/admin/settings?tab=demo",
+      actionLabel: "Review & approve",
+    });
+  }
+
+  if (isAdmin && !user.isDemo) {
     const pendingDevices = devices.filter((d) => d.status === "pending").length;
     if (pendingDevices > 0) {
       systemAlerts.push({

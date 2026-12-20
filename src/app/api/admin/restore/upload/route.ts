@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { NextRequest } from "next/server";
-import { clientIp, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { clientIp, isSameOrigin, requireApiLiveAdmin } from "@/lib/auth/session";
 import { hasSuperAdmin, logActivity } from "@/lib/store";
 import {
   MAX_UPLOAD_BYTES,
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
       { status: 409 },
     );
   }
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth) return Response.json({ error: auth.error.status === 401 ? "Sign in again." : "Only administrators can restore backups, from a device allowed to use administration." }, { status: auth.error.status });
   const user = auth.user;
   if (!isSameOrigin(request)) return Response.json({ error: "Cross-site request refused." }, { status: 403 });

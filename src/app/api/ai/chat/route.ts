@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { adminAllowedHere, figuresHidden, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { adminAllowedHere, figuresHidden, isSameOrigin, requireApiLiveAdmin } from "@/lib/auth/session";
 import { getSettings } from "@/lib/store";
 import { AiError, apiKey } from "@/lib/ai/deepseek";
 import { askBusyPosCopilot, deleteAiThread, listAiThreads, type CopilotLang } from "@/lib/ai/chat";
@@ -7,7 +7,7 @@ import { askBusyPosCopilot, deleteAiThread, listAiThreads, type CopilotLang } fr
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth) return auth.error;
   if (!adminAllowedHere(auth.user)) return Response.json({ error: "Admin access is disabled on this device." }, { status: 403 });
   if (figuresHidden(auth.user)) {
@@ -34,7 +34,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth) return auth.error;
   if (!adminAllowedHere(auth.user)) return Response.json({ error: "Admin access is disabled on this device." }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth) return auth.error;
   if (!adminAllowedHere(auth.user)) return Response.json({ error: "Admin access is disabled on this device." }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });

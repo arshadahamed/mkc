@@ -28,6 +28,9 @@ const hiddenReply = () =>
 export async function GET(request: NextRequest) {
   const auth = await requireApiUser("dashboard");
   if ("error" in auth) return auth.error;
+  if (auth.user.isDemo) {
+    return Response.json({ entry: null, days: [], enabled: false, configured: false, sharesNames: false, demoMode: true }, { headers: { "Cache-Control": "no-store" } });
+  }
   if (figuresHidden(auth.user)) return hiddenReply();
   const year = await viewingYear();
   if (year) return historyReply(year.label);
@@ -51,6 +54,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireApiUser("dashboard");
   if ("error" in auth) return auth.error;
+  if (auth.user.isDemo) {
+    return Response.json({ error: "AI Insights generation is disabled in Demo Mode sandbox." }, { status: 403, headers: { "Cache-Control": "no-store" } });
+  }
   if (!isSameOrigin(request)) return Response.json({ error: "Cross-site request refused." }, { status: 403 });
   if (figuresHidden(auth.user)) return hiddenReply();
   const year = await viewingYear();

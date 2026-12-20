@@ -13,6 +13,7 @@ import {
   Eye,
   FileDown,
   Flame,
+  FlaskConical,
   Gauge,
   Globe,
   KeyRound,
@@ -44,6 +45,9 @@ import { apiKey, keyHint } from "@/lib/ai/deepseek";
 import { readInsights } from "@/lib/ai/insights";
 import { PasswordInput } from "@/components/password-input";
 import { clientIp, figuresHidden, requireAdmin } from "@/lib/auth/session";
+import { isSuperAdmin } from "@/lib/auth/super-admin";
+import { countPendingDemoRequests } from "@/lib/demo-mode";
+import { DemoModeAdminPanel, DemoModeQuickSwitches } from "@/components/admin/demo-mode-panel";
 import {
   activityStats,
   getSettings,
@@ -138,6 +142,7 @@ const TABS = [
   { key: "performance", label: "Performance", note: "Cache, memory, speed", icon: Gauge },
   { key: "security", label: "Security", note: "Sign-in rules, exports, posture", icon: ShieldCheck },
   { key: "maintenance", label: "Maintenance", note: "Activity log, backup", icon: Wrench },
+  { key: "demo", label: "Demo mode", note: "Login requests, isolated DB", icon: FlaskConical },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -248,7 +253,7 @@ async function BusinessTab({ s }: { s: Settings }) {
   );
 }
 
-function BrandingTab({ s }: { s: Settings }) {
+function BrandingTab({ s, isDemo = false }: { s: Settings; isDemo?: boolean }) {
   const b = s.branding;
   const full = `${s.companyName} ${b.systemName}`.trim();
   const logo = brandUrl("logo", b.logo);
@@ -291,34 +296,42 @@ function BrandingTab({ s }: { s: Settings }) {
           </ActionForm>
         </Panel>
         <Panel title="Logo and browser tab icon">
-          <div className="grid gap-6 p-4 2xl:grid-cols-2">
-            <BrandUpload
-              kind="logo"
-              current={logo}
-              title="Logo"
-              limits={BRAND_LIMITS.logo.label}
-              accept="image/png,image/jpeg,image/webp"
-              maxBytes={BRAND_LIMITS.logo.maxBytes}
-              tile="h-16 w-16 rounded-xl p-1.5"
-              builtIn={<BrandMark logo={null} size={52} />}
-            />
-            <BrandUpload
-              kind="favicon"
-              current={favicon}
-              title="Browser tab icon (favicon)"
-              limits={`${BRAND_LIMITS.favicon.label}, square, 32 to 512 px`}
-              accept="image/png,image/x-icon,.ico"
-              maxBytes={BRAND_LIMITS.favicon.maxBytes}
-              tile="h-16 w-16 rounded-xl p-3"
-              builtIn={
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src="/favicon.ico" alt="" width={32} height={32} />
-              }
-            />
-          </div>
-          <p className="border-t border-rule px-4 py-2.5 text-xs text-ink-3">
-            A square logo with a plain background works best; it sits on a white tile in the dark menu. Images are kept in the app&rsquo;s data folder, never in BUSY.
-          </p>
+          {isDemo ? (
+            <p className="p-4 text-xs text-ink-3">
+              Logo and favicon image uploads are locked in Demo Mode sandbox so the live shop&rsquo;s brand files are never modified.
+            </p>
+          ) : (
+            <>
+              <div className="grid gap-6 p-4 2xl:grid-cols-2">
+                <BrandUpload
+                  kind="logo"
+                  current={logo}
+                  title="Logo"
+                  limits={BRAND_LIMITS.logo.label}
+                  accept="image/png,image/jpeg,image/webp"
+                  maxBytes={BRAND_LIMITS.logo.maxBytes}
+                  tile="h-16 w-16 rounded-xl p-1.5"
+                  builtIn={<BrandMark logo={null} size={52} />}
+                />
+                <BrandUpload
+                  kind="favicon"
+                  current={favicon}
+                  title="Browser tab icon (favicon)"
+                  limits={`${BRAND_LIMITS.favicon.label}, square, 32 to 512 px`}
+                  accept="image/png,image/x-icon,.ico"
+                  maxBytes={BRAND_LIMITS.favicon.maxBytes}
+                  tile="h-16 w-16 rounded-xl p-3"
+                  builtIn={
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src="/favicon.ico" alt="" width={32} height={32} />
+                  }
+                />
+              </div>
+              <p className="border-t border-rule px-4 py-2.5 text-xs text-ink-3">
+                A square logo with a plain background works best; it sits on a white tile in the dark menu. Images are kept in the app&rsquo;s data folder, never in BUSY.
+              </p>
+            </>
+          )}
         </Panel>
         <Panel title="Printouts">
           <ActionForm action={savePrintingAction} submit="Save printouts" className="flex flex-col gap-3 p-4">
@@ -2405,10 +2418,22 @@ async function DefaultsTab({ s }: { s: Settings }) {
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const admin = await requireAdmin();
+  const isDemo = Boolean(admin.isDemo);
+  const isSuperLive = isSuperAdmin(admin) && !isDemo;
+  const visibleTabs = TABS.filter((t) => {
+    if (t.key === "demo") return isSuperLive;
+    if (isDemo && (t.key === "ai" || t.key === "security" || t.key === "maintenance")) return false;
+    return true;
+  });
   const sp = await searchParams;
-  const tab: TabKey = (TABS.find((t) => t.key === str(sp, "tab"))?.key ?? "business") as TabKey;
-  const [s, allUsers, perfSnap] = await Promise.all([getSettings(), listUsers(), performanceMetrics()]);
-  const current = TABS.find((t) => t.key === tab)!;
+  const tab: TabKey = (visibleTabs.find((t) => t.key === str(sp, "tab"))?.key ?? "business") as TabKey;
+  const [s, allUsers, perfSnap, pendingDemoRequests] = await Promise.all([
+    getSettings(),
+    isDemo ? Promise.resolve([]) : listUsers(),
+    performanceMetrics(),
+    isSuperLive ? countPendingDemoRequests().catch(() => 0) : Promise.resolve(0),
+  ]);
+  const current = visibleTabs.find((t) => t.key === tab)!;
   const CurrentIcon = current.icon;
   const todayStr = today();
   const activeNotices = s.notices.filter((n) => n.active && n.from <= todayStr && todayStr <= n.to).length;
@@ -2434,7 +2459,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               Settings
             </h1>
             <p className="mt-1.5 max-w-[64ch] text-sm leading-relaxed text-[#bdd0c9]">
-              How the app works for everyone. Every change is recorded in the activity log.
+              {isDemo
+                ? "Demo Mode Sandbox — changes saved here apply only to isolated demo settings (data/demo/settings.json) and never affect the live shop."
+                : "How the app works for everyone. Every change is recorded in the activity log."}
             </p>
           </div>
 
@@ -2525,20 +2552,55 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </span>
             </Link>
 
+            {isSuperLive && (
+              <Link href="/admin/settings?tab=demo" data-admin-spot data-admin-hero-item className="set-posture-pill justify-center sm:justify-start">
+                {pendingDemoRequests > 0 ? (
+                  <span className="dev-beacon text-[#ffd07a]" aria-hidden />
+                ) : s.demoMode.active ? (
+                  <FlaskConical size={13} className="shrink-0 text-[#8ad7a9]" aria-hidden />
+                ) : (
+                  <span className="size-2 rounded-full bg-white/35" aria-hidden />
+                )}
+                <span className="truncate">
+                  Demo mode:{" "}
+                  <strong className="tnum font-semibold text-white">
+                    {pendingDemoRequests > 0
+                      ? `${pendingDemoRequests} pending`
+                      : !s.demoMode.active
+                        ? "Off"
+                        : s.demoMode.showLoginButton
+                          ? "On · Login shown"
+                          : "On · Login hidden"}
+                  </strong>
+                </span>
+              </Link>
+            )}
+
             <InstallAppButton variant="hero" appName={appName} className="col-span-2 justify-center sm:col-span-1 sm:justify-start" />
           </div>
         </div>
       </header>
 
+      {isSuperLive && tab !== "demo" && (
+        <DemoModeQuickSwitches
+          initialActive={s.demoMode.active}
+          initialShowLoginButton={s.demoMode.showLoginButton}
+          database={s.demoMode.database}
+          pendingCount={pendingDemoRequests}
+        />
+      )}
+
       <div className="grid min-w-0 gap-5 xl:grid-cols-[15.5rem_minmax(0,1fr)]">
         <SettingsTabNav
-          tabs={TABS.map(({ key, label: tabLabel, note }) => ({ key, label: tabLabel, note }))}
+          tabs={visibleTabs.map(({ key, label: tabLabel, note }) => ({ key, label: tabLabel, note }))}
           activeKey={tab}
           liveSalesEnabled={s.liveSales.enabled}
           negativeStockEnabled={s.negativeStockAlerts.enabled}
           smsEnabled={s.sms.enabled}
           activeNotices={activeNotices}
           maintenanceModeEnabled={s.maintenance.mode.enabled}
+          demoModeActive={s.demoMode.active}
+          pendingDemoRequests={pendingDemoRequests}
         />
 
         <section aria-label={current.label} data-admin-reveal className="min-w-0">
@@ -2546,18 +2608,20 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           {tab === "branding" && (
             <div className="flex flex-col gap-5">
               <InstallAppButton variant="card" appName={appName} />
-              <BrandingTab s={s} />
+              <BrandingTab s={s} isDemo={isDemo} />
             </div>
           )}
           {tab === "pricing" && <PricingTab s={s} />}
           {tab === "targets" && <TargetsTab s={s} />}
           {tab === "alerts" && (
             <div className="flex flex-col gap-5">
-              <PushChannelsSettingsCard
-                initialPush={toPublicPushSettings(s.pushChannels)}
-                initialOfflinePolicy={s.security.offlinePriceList}
-                initialLog={await readPushLog().catch(() => [])}
-              />
+              {!isDemo && (
+                <PushChannelsSettingsCard
+                  initialPush={toPublicPushSettings(s.pushChannels)}
+                  initialOfflinePolicy={s.security.offlinePriceList}
+                  initialLog={await readPushLog().catch(() => [])}
+                />
+              )}
               <AlertsTab s={s} />
             </div>
           )}
@@ -2565,10 +2629,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <SmsTab s={s} />
           )}
           {tab === "notices" && <NoticesTab s={s} />}
-          {tab === "ai" && <AiTab s={s} />}
+          {!isDemo && tab === "ai" && <AiTab s={s} />}
           {tab === "performance" && <PerformanceTab s={s} />}
-          {tab === "security" && <SecurityTab s={s} meHasTwoStep={admin.twoFactor} meId={admin.id} />}
-          {tab === "maintenance" && <MaintenanceTab s={s} hidden={figuresHidden(admin)} />}
+          {!isDemo && tab === "security" && <SecurityTab s={s} meHasTwoStep={admin.twoFactor} meId={admin.id} />}
+          {!isDemo && tab === "maintenance" && <MaintenanceTab s={s} hidden={figuresHidden(admin)} />}
+          {isSuperLive && tab === "demo" && <DemoModeAdminPanel />}
           {tab === "defaults" && (
             <div className="flex flex-col gap-5">
               <InstallAppButton variant="card" appName={appName} />

@@ -3,12 +3,13 @@
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { clientIp, requireAdmin } from "@/lib/auth/session";
+import { clientIp, requireAdmin, requireLiveAdmin, type SessionUser } from "@/lib/auth/session";
 import type { FormState } from "@/lib/auth/actions";
 import { passwordProblem } from "@/lib/auth/password-policy";
 import {
   createUser,
   deleteUser,
+  getLiveSettings,
   getUserById,
   listUsers,
   logActivity,
@@ -91,7 +92,7 @@ async function isSuperAdminDevice(d: { users: { username: string }[] } | undefin
 }
 
 export async function createUserAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const parsed = createSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const minLen = (await getSettings()).security.minPasswordLength;
@@ -129,7 +130,7 @@ const editSchema = z.object({
 });
 
 export async function updateUserAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const parsed = editSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const target = await getUserById(parsed.data.id);
@@ -177,7 +178,7 @@ export async function updateUserAction(_prev: FormState, form: FormData): Promis
 }
 
 export async function resetPasswordAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const id = String(form.get("id") || "");
   const password = String(form.get("password") || "");
   const target = await getUserById(id);
@@ -197,7 +198,7 @@ export async function resetPasswordAction(_prev: FormState, form: FormData): Pro
 
 /** Immediately signs a user out of every active browser and phone session without disabling their account. */
 export async function signOutUserAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const id = String(form.get("id") || "");
   const target = await getUserById(id);
   if (!target) return { error: "That user no longer exists." };
@@ -214,7 +215,7 @@ export async function signOutUserAction(_prev: FormState, form: FormData): Promi
 
 /** Blocks (disables + signs out everywhere) or unblocks a user account in one click. */
 export async function toggleBlockUserAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const id = String(form.get("id") || "");
   const block = String(form.get("block") || "") === "1";
   const target = await getUserById(id);
@@ -243,7 +244,7 @@ export async function toggleBlockUserAction(_prev: FormState, form: FormData): P
 
 /** For someone who lost their phone: removes their authenticator and recovery codes. */
 export async function resetTwoStepAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const id = String(form.get("id") || "");
   const target = await getUserById(id);
   if (!target) return { error: "That user no longer exists." };
@@ -259,7 +260,7 @@ export async function resetTwoStepAction(_prev: FormState, form: FormData): Prom
 }
 
 export async function deleteUserAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const id = String(form.get("id") || "");
   const target = await getUserById(id);
   if (!target) return { error: "That user no longer exists." };
@@ -282,13 +283,26 @@ const intIn = (form: FormData, key: string, min: number, max: number): number | 
   const n = Number(String(form.get(key) ?? "").trim());
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
 };
-async function done(admin: { username: string; device?: { id: string; label?: string } | null }, action: string, detail: string, everywhere = false) {
-  await logActivity({ username: admin.username, action, detail, ...devMeta(admin), ip: await clientIp() });
+async function demoSettingsBlock(admin: SessionUser): Promise<FormState | null> {
+  if (!admin.isDemo) return null;
+  const live = await getLiveSettings();
+  if (!live.demoMode.allowDemoSettingsEdit) {
+    return { error: "Demo Settings are currently read-only (controlled by the Super Admin)." };
+  }
+  return null;
+}
+
+async function done(admin: { username: string; isDemo?: boolean; device?: { id: string; label?: string } | null }, action: string, detail: string, everywhere = false) {
+  if (!admin.isDemo) {
+    await logActivity({ username: admin.username, action, detail, ...devMeta(admin), ip: await clientIp() });
+  }
   revalidatePath(everywhere ? "/" : "/admin/settings", everywhere ? "layout" : "page");
 }
 
 export async function saveBusinessAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const companyName = text(form, "companyName", 60);
   if (!companyName) return { error: "Enter a company name." };
   const email = text(form, "email", 120);
@@ -307,6 +321,8 @@ export async function saveBusinessAction(_prev: FormState, form: FormData): Prom
 /** Settings > Branding: the system name, sign-in tagline and footers (the images are uploaded separately). */
 export async function saveBrandingAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const systemName = text(form, "systemName", 40);
   if (!systemName) return { error: "Enter a system name, e.g. Back Office." };
   const next = {
@@ -323,6 +339,8 @@ export async function saveBrandingAction(_prev: FormState, form: FormData): Prom
 
 export async function savePricingAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const priceLabels = {
     list: text(form, "list", 40),
     counter: text(form, "counter", 40),
@@ -343,6 +361,8 @@ export async function savePricingAction(_prev: FormState, form: FormData): Promi
 /** Saves the 0–9 Cost Code cipher and hold-to-reveal display policy (Settings > Prices & channels). */
 export async function saveCostCodeAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const enabled = form.get("enabled") === "on";
   const digits = Array.from({ length: 10 }, (_, i) =>
     String(form.get(`d${i}`) ?? "")
@@ -395,6 +415,8 @@ export async function saveCostCodeAction(_prev: FormState, form: FormData): Prom
 
 export async function saveThresholdsAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const restockDays = intIn(form, "restockDays", 1, 90);
   const slowDays = intIn(form, "slowDays", 7, 730);
   const minMarginRaw = Number(String(form.get("minMarginPct") ?? "8").trim());
@@ -437,6 +459,8 @@ const LIVE_SALES_INTERVALS = [5, 10, 15, 30, 60];
 /** Settings > Alerts & limits: real-time popup alerts when a new sale appears in BUSY Tran1. */
 export async function saveLiveSalesAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const enabled = form.get("enabled") === "on";
   const windowsNotifications = form.get("windowsNotifications") === "on";
   const sound = form.get("sound") === "on";
@@ -512,6 +536,8 @@ const HAZARD_WINDOW_CHOICES = [0, 1, 7, 30];
 /** Settings > Alerts & limits: hazard warning alarm when a product is sold under or into negative stock. */
 export async function saveNegativeStockAlertsAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const enabled = form.get("enabled") === "on";
   const alarmModeRaw = String(form.get("alarmMode") ?? (form.get("sound") === "on" ? "siren" : "off"));
   const showDashboardHazard = form.get("showDashboardHazard") === "on";
@@ -570,7 +596,7 @@ export async function saveNegativeStockAlertsAction(_prev: FormState, form: Form
 }
 
 export async function saveSecurityAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const sessionHours = intIn(form, "sessionHours", 1, 168);
   const lockAttempts = intIn(form, "lockAttempts", 3, 20);
   const lockMinutes = intIn(form, "lockMinutes", 1, 1440);
@@ -596,7 +622,7 @@ const IDLE_CHOICES = [0, 2, 5, 10, 15, 30, 60, 120, 240];
  * and/or sign out after so many idle minutes.
  */
 export async function saveIdleAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const hideOnSignIn = String(form.get("hideOnSignIn") || "") as HideOnSignIn;
   if (!HIDE_ON_SIGN_IN.includes(hideOnSignIn)) return { error: "Choose who gets hidden figures after signing in." };
   const idleHideMinutes = Number(form.get("idleHideMinutes"));
@@ -612,7 +638,7 @@ export async function saveIdleAction(_prev: FormState, form: FormData): Promise<
 
 /** Settings > Security > "Sign-in hours for viewers" (administrators are never limited). */
 export async function saveViewerHoursAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const enabled = form.get("enabled") === "on";
   const from = String(form.get("from") ?? "");
   const to = String(form.get("to") ?? "");
@@ -631,6 +657,8 @@ const PERIODS = ["fy", "month", "30d", "7d", "day"] as const;
 /** Settings > Screens & defaults: start screen per role and the default date range. */
 export async function saveDefaultsAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const startAdmin = String(form.get("startAdmin"));
   const startViewer = String(form.get("startViewer"));
   const period = String(form.get("period"));
@@ -647,6 +675,8 @@ export async function saveDefaultsAction(_prev: FormState, form: FormData): Prom
 /** Settings > Branding > Printouts: company heading and "printed by" line on every printed page. */
 export async function savePrintingAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const printHeader = form.get("printHeader") === "on";
   const printStamp = form.get("printStamp") === "on";
   await updateSettings((s) => ({ ...s, branding: { ...s.branding, printHeader, printStamp } }));
@@ -665,7 +695,7 @@ export async function refreshDataAction(): Promise<FormState> {
 
 /** Settings > Maintenance: put back settings from a backup file (the browser reads the file and sends its text). */
 export async function restoreSettingsAction(backup: string): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   if (typeof backup !== "string" || !backup.trim()) return { error: "Choose a settings backup file first." };
   if (backup.length > 900_000) return { error: "That file is too big to be a settings backup." };
   let json: unknown;
@@ -699,7 +729,7 @@ const KEEP_CHOICES = [0, 30, 90, 180, 365, 730, 1825];
 
 /** Settings > Maintenance: delete activity older than N days automatically (0 = keep everything). */
 export async function saveRetentionAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const activityKeepDays = Number(form.get("activityKeepDays"));
   if (!KEEP_CHOICES.includes(activityKeepDays)) return { error: "Choose one of the listed periods." };
   await updateSettings((s) => ({ ...s, maintenance: { ...s.maintenance, activityKeepDays } }));
@@ -714,7 +744,7 @@ export async function saveRetentionAction(_prev: FormState, form: FormData): Pro
 
 /** Settings > Maintenance: configure and toggle whole-system Maintenance Mode (admins always retain access). */
 export async function saveMaintenanceModeAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const enabled = form.get("enabled") === "on";
   const title = text(form, "title", 100) || "Scheduled System Maintenance";
   const message =
@@ -765,7 +795,7 @@ export async function saveMaintenanceModeAction(_prev: FormState, form: FormData
 
 /** Quick 1-click toggle for whole-system Maintenance Mode while preserving the saved title, message, and ETA. */
 export async function toggleMaintenanceModeAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const nextEnabled = String(form.get("next") ?? "") === "on";
   await updateSettings((s) => ({
     ...s,
@@ -798,6 +828,8 @@ export async function toggleMaintenanceModeAction(_prev: FormState, form: FormDa
 
 export async function saveTargetAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const id = String(form.get("id") ?? "");
   const month = String(form.get("month") ?? "");
   const amount = Number(String(form.get("amount") ?? "").replace(/,/g, ""));
@@ -821,6 +853,8 @@ export async function saveTargetAction(_prev: FormState, form: FormData): Promis
 
 export async function deleteTargetAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const id = String(form.get("id") ?? "");
   let removed: string | null = null;
   await updateSettings((s) => {
@@ -836,6 +870,8 @@ export async function deleteTargetAction(_prev: FormState, form: FormData): Prom
 
 export async function saveDiscountRuleAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const id = String(form.get("id") ?? "");
   const partyRaw = String(form.get("party") ?? "").trim();
   const partyCode = partyRaw ? Number(partyRaw) : null;
@@ -862,6 +898,8 @@ export async function saveDiscountRuleAction(_prev: FormState, form: FormData): 
 
 export async function deleteDiscountRuleAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const id = String(form.get("id") ?? "");
   let removed: string | null = null;
   await updateSettings((s) => {
@@ -878,6 +916,8 @@ export async function deleteDiscountRuleAction(_prev: FormState, form: FormData)
 
 export async function saveNoticeAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const id = String(form.get("id") ?? "");
   const message = String(form.get("message") ?? "").trim().slice(0, 500);
   const tone = String(form.get("tone") ?? "info");
@@ -912,6 +952,8 @@ export async function saveNoticeAction(_prev: FormState, form: FormData): Promis
 
 export async function deleteNoticeAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const id = String(form.get("id") ?? "");
   let removed: string | null = null;
   await updateSettings((s) => {
@@ -928,7 +970,7 @@ export async function deleteNoticeAction(_prev: FormState, form: FormData): Prom
 const STATUS_WORD = { approved: "Approved", blocked: "Blocked", pending: "Set back to waiting" } as const;
 
 export async function setDeviceStatusAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const id = String(form.get("id") ?? "");
   const status = String(form.get("status") ?? "");
   if (status !== "approved" && status !== "blocked" && status !== "pending") return { error: "Choose approve or block." };
@@ -964,7 +1006,7 @@ export async function renameDeviceAction(
   id: string,
   rawNickname: string,
 ): Promise<{ ok?: string; error?: string; nickname?: string | null }> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const cleanId = String(id ?? "").trim();
   if (!cleanId) return { error: "Device not found." };
   const existing = await getDevice(cleanId);
@@ -1019,7 +1061,7 @@ export async function renameDeviceAction(
 }
 
 export async function saveDeviceAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const id = String(form.get("id") ?? "");
   const existing = await getDevice(id);
   if (!isSuperAdmin(admin) && (await isSuperAdminDevice(existing))) {
@@ -1064,7 +1106,7 @@ export async function saveDeviceAction(_prev: FormState, form: FormData): Promis
 }
 
 export async function signOutDeviceAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const id = String(form.get("id") ?? "");
   if (admin.device?.id === id) return { error: "That's the device you're using now. Use Sign out in the menu instead." };
   const existing = await getDevice(id);
@@ -1081,7 +1123,7 @@ export async function signOutDeviceAction(_prev: FormState, form: FormData): Pro
 }
 
 export async function forgetDeviceAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const id = String(form.get("id") ?? "");
   if (admin.device?.id === id) return { error: "That's the device you're using now." };
   const d = (await listDevices()).find((x) => x.id === id);
@@ -1096,7 +1138,7 @@ export async function forgetDeviceAction(_prev: FormState, form: FormData): Prom
 }
 
 export async function saveDevicePolicyAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const approval = String(form.get("approval") ?? "viewers");
   if (approval !== "off" && approval !== "viewers" && approval !== "everyone") return { error: "Choose who needs approval." };
   await saveSettings({ devices: { approval } });
@@ -1108,7 +1150,7 @@ export async function saveDevicePolicyAction(_prev: FormState, form: FormData): 
 // BusyPos AI insights
 
 export async function saveAiAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const model = String(form.get("model") ?? "deepseek-chat");
   const language = String(form.get("language") ?? "en");
   const maxPerDay = intIn(form, "maxPerDay", 1, 50);
@@ -1131,7 +1173,7 @@ export async function saveAiAction(_prev: FormState, form: FormData): Promise<Fo
 }
 
 export async function saveAiKeyAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const key = String(form.get("apiKey") ?? "").trim();
   if (!/^sk-[A-Za-z0-9_-]{16,200}$/.test(key)) return { error: "That doesn't look like a DeepSeek key (it starts with sk-)." };
   const check = await checkKey(key);
@@ -1143,7 +1185,7 @@ export async function saveAiKeyAction(_prev: FormState, form: FormData): Promise
 }
 
 export async function clearAiKeyAction(): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const current = (await getSettings()).ai;
   await saveSettings({ ai: { ...current, apiKeySealed: undefined } });
   await done(admin, "Changed settings", "AI insights: saved API key removed");
@@ -1151,7 +1193,7 @@ export async function clearAiKeyAction(): Promise<FormState> {
 }
 
 export async function checkAiKeyAction(): Promise<FormState> {
-  await requireAdmin();
+  await requireLiveAdmin();
   const k = await apiKey();
   if (!k) return { error: "No key is set." };
   const check = await checkKey(k.key);
@@ -1161,7 +1203,7 @@ export async function checkAiKeyAction(): Promise<FormState> {
 // Maintenance
 
 export async function pruneActivityAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   if (!isSuperAdmin(admin)) {
     return { error: "Only the Super Administrator can delete activity logs." };
   }
@@ -1176,6 +1218,8 @@ export async function pruneActivityAction(_prev: FormState, form: FormData): Pro
 
 export async function savePerformanceAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireAdmin();
+  const blocked = await demoSettingsBlock(admin);
+  if (blocked) return blocked;
   const cacheEnabled = form.get("cacheEnabled") === "on";
   const versionCheckSeconds = intIn(form, "versionCheckSeconds", 10, 300);
   const staleWhileRevalidateSeconds = intIn(form, "staleWhileRevalidateSeconds", 0, 300);
@@ -1247,7 +1291,7 @@ export async function resetPerfStatsAction(): Promise<FormState> {
 const PASSWORD_AGE_CHOICES = [0, 90, 180, 365];
 
 export async function saveDataSecurityAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const csvRaw = String(form.get("csvExports") ?? "everyone");
   const printRaw = String(form.get("printPolicy") ?? "everyone");
   const watermarkRaw = String(form.get("screenWatermark") ?? "off");
@@ -1286,7 +1330,7 @@ export async function saveDataSecurityAction(_prev: FormState, form: FormData): 
 
 /** Settings > Security: Viewer IP allowlist fence (administrators always bypass so they can never be locked out). */
 export async function saveIpAllowlistAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const ipAllowlistEnabled = form.get("ipAllowlistEnabled") === "on";
   const rawIps = String(form.get("allowedIps") ?? "");
   const allowedIps = parseAllowedIps(rawIps);
@@ -1313,7 +1357,7 @@ export async function saveIpAllowlistAction(_prev: FormState, form: FormData): P
 
 /** Settings > Security: 1-click security posture presets (never enforces compulsory 2FA unless the active admin has 2FA). */
 export async function applySecurityPresetAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const preset = String(form.get("preset") ?? "");
   if (preset !== "balanced" && preset !== "strict" && preset !== "lockdown") {
     return { error: "Choose one of the listed security presets." };
@@ -1396,7 +1440,7 @@ export async function applySecurityPresetAction(_prev: FormState, form: FormData
 }
 
 export async function clearLockoutsAction(): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const unlocked = clearAllLockouts();
   await done(admin, "Cleared login lockouts", unlocked ? `Unlocked ${unlocked} locked account${unlocked === 1 ? "" : "s"}` : "Cleared failed-attempt counters");
   return {
@@ -1408,7 +1452,7 @@ export async function clearLockoutsAction(): Promise<FormState> {
 
 /** Emergency security kill-switch: immediately terminates every active session except the current administrator (and protects Super Admin from regular admins). */
 export async function signOutAllUsersAction(): Promise<FormState> {
-  const admin = await requireAdmin();
+  const admin = await requireLiveAdmin();
   const users = await listUsers();
   let count = 0;
   for (const u of users) {

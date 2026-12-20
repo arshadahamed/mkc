@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.7.0";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.8.0";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-18";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-20";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,16 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.8.0",
+    date: "2026-12-20",
+    title: "Super Admin Demo Mode Request Workflow, Isolated Per-Session Sandbox & Instant Settings Toggles",
+    highlights: [
+      "Added a 'Request Demo Mode from Super Admin' button on /login with IP-rate-limited request submission, verification codes (DM-XXX-XXX), and a live waiting screen that enters Demo Mode automatically upon Super Admin approval.",
+      "Added two instant 1-click toggle switches on the Settings page (Super Admin only) to Activate/Deactivate Demo Mode across the app and independently Show/Hide the Demo Request button on /login, plus an auto-refreshing approval queue, +1h Extend, instant Revoke, Notification Bell alerts, and 1-click Sandbox Data Reset.",
+      "Built per-session SQL & JSON sandbox routing (BusyComp_Demo_2026 + data/demo/) with strict JWT token isolation so approved demo visitors explore screens and Demo Settings while live staff stay uninterrupted on BusyComp0021_db12026 and live infrastructure/SMS/AI/webhooks remain locked.",
+    ],
+  },
   {
     version: "1.7.0",
     date: "2026-12-18",

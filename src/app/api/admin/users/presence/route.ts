@@ -1,4 +1,4 @@
-import { requireApiUser } from "@/lib/auth/session";
+import { requireApiLiveAdmin } from "@/lib/auth/session";
 import { getOnlineSnapshot } from "@/lib/presence";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
  * Polled gently (~10s) so administrators see other users come online or go offline without reloading.
  */
 export async function GET() {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiLiveAdmin();
   if ("error" in auth) return auth.error;
   return Response.json(
     { now: Date.now(), online: getOnlineSnapshot() },
