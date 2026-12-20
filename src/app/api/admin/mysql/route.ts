@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { clientIp, isSameOrigin, requireApiLiveAdmin } from "@/lib/auth/session";
+import { clientIp, isSameOrigin, requireApiLiveAdmin, stepUp403Response } from "@/lib/auth/session";
 import { clearQueryCache } from "@/lib/db";
 import { clearDataRangeCache } from "@/lib/queries/common";
 import { logActivity } from "@/lib/store";
@@ -16,6 +16,7 @@ async function admin(request: NextRequest) {
   const auth = await requireApiLiveAdmin();
   if ("error" in auth)
     return { error: Response.json({ error: auth.error.status === 401 ? "Sign in again." : "Only administrators can manage the MySQL copy, from a device allowed to use administration." }, { status: auth.error.status }) };
+  if (auth.user.authLevel !== "full") return { error: stepUp403Response("Confirm your password to view or change MySQL connection settings.") };
   if (request.method !== "GET" && !isSameOrigin(request)) {
     return { error: Response.json({ error: "Cross-site request refused." }, { status: 403 }) };
   }

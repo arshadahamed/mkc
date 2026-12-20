@@ -284,7 +284,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const user = await requireUser();
   if (!canAccess(user, "dashboard")) redirect(await startPath(user));
   const sp = await searchParams;
-  const [{ from, to, data }, settings, viewing] = await Promise.all([dateRange(sp), getSettings(), viewingYear()]);
+  const [{ from, to, data }, settings, viewing] = await Promise.all([dateRange(sp, "day"), getSettings(), viewingYear()]);
   const itemRank = oneOf(sp, "items", Object.keys(ITEM_RANKS) as ItemRank[]);
   const customerRank = oneOf(sp, "cust", Object.keys(CUSTOMER_RANKS) as CustomerRank[]);
   const canItems = canAccess(user, "items");

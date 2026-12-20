@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { canAccess, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { canAccess, isSameOrigin, requireApiFullUser, requireApiUser } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import {
   PO_STATUSES,
@@ -122,7 +122,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = await requireApiUser();
+  const auth = await requireApiFullUser(undefined, "Confirm your password to delete a purchase order.");
   if ("error" in auth) return auth.error;
   if (!canSuppliers(auth.user)) return Response.json({ error: "Access denied." }, { status: 403 });
   if (!isSameOrigin(request)) return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });

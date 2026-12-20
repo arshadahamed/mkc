@@ -56,7 +56,12 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
     getSettings(),
   ]);
   const supplierName = suppliers.find((s) => s.code === supplier)?.name;
-  const costPolicy = resolveUserCostPolicy(settings.costCode, user.role);
+  const baseCostPolicy = resolveUserCostPolicy(settings.costCode, user.role);
+  const costLockedByQuickPin = user.authLevel !== "full" && (baseCostPolicy.canRevealPrice || baseCostPolicy.canRevealCode);
+  const costPolicy =
+    user.authLevel === "full"
+      ? baseCostPolicy
+      : { ...baseCostPolicy, canRevealCode: false, canRevealPrice: false, idleDisplay: "masked" as const };
   const offlineAllowed =
     settings.security.offlinePriceList === "everyone" ||
     (settings.security.offlinePriceList === "admins" && user.role === "admin");
@@ -139,10 +144,11 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
                 compareRate={r.salePrice}
                 idleDisplay={costPolicy.idleDisplay}
                 priceLabel={levels.purchase.label}
+                requiresStepUp={costLockedByQuickPin}
                 compact
               />
             </span>
-            <span className="hidden print:inline">{money(r.purchasePrice)}</span>
+            <span className="hidden print:inline">{costPolicy.canRevealPrice ? money(r.purchasePrice) : "••••"}</span>
           </td>
         );
       case "stock":
@@ -320,11 +326,15 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
                       )}
                       {showCost && (
                         <Meta label="Cost">
-                          {costPolicy.enabled && costPolicy.canRevealCode && costPolicy.idleDisplay === "code"
-                            ? encodeCostCode(r.purchasePrice, settings.costCode.digits) || "—"
-                            : costPolicy.enabled
-                              ? "Protected (hold in lookup)"
-                              : money(r.purchasePrice)}
+                          {costLockedByQuickPin
+                            ? "Password required"
+                            : costPolicy.enabled && costPolicy.canRevealCode && costPolicy.idleDisplay === "code"
+                              ? encodeCostCode(r.purchasePrice, settings.costCode.digits) || "—"
+                              : costPolicy.enabled
+                                ? "Protected (hold in lookup)"
+                                : costPolicy.canRevealPrice
+                                  ? money(r.purchasePrice)
+                                  : "••••"}
                         </Meta>
                       )}
                       {showStock && (

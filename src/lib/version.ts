@@ -15,7 +15,7 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.8.0";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.9.0";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
 const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-20";
 const isProd = process.env.NODE_ENV === "production";
@@ -30,6 +30,16 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.9.0",
+    date: "2026-12-20",
+    title: "Device-Bound 4-Digit Quick PIN Login, Limited Quick Sessions & Latest Day Dashboard Default",
+    highlights: [
+      "Added an optional per-device 4-digit Quick PIN (Settings → Security → Enable Quick PIN & My Account) with password re-entry, double confirmation, weak-PIN blocking (0000/1111 & sequences), SHA-256 httpOnly device token binding, bcrypt PIN hashing, 5-attempt lockout, 30-day password freshness, and a CSPRNG-shuffled 3×4 keypad on /login.",
+      "Implemented tamper-proof `auth_level: \"quick\"` sessions (15-minute idle lock) that keep hidden figures and raw purchase costs masked and enforce HTTP 403 (`STEP_UP_REQUIRED`) on exports, security/gateway/payment settings, and data deletions until a 10-minute password confirmation step-up.",
+      "Added a shell Lock button (keeps Quick PIN) alongside Sign out (revokes device PIN), cross-device PIN cancellation on password changes, and defaulted post-login Dashboard landing to Latest day.",
+    ],
+  },
   {
     version: "1.8.0",
     date: "2026-12-20",

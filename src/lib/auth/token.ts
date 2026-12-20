@@ -32,6 +32,12 @@ export function demoWaitCookieName(): string {
 export function demoSessionCookieName(): string {
   return secure() ? "__Host-mkc_demo" : "mkc_demo";
 }
+/** Long-lived httpOnly random device token binding a 4-digit Quick PIN to one browser only (only SHA-256 stored on server). */
+export function pinDeviceCookieName(): string {
+  return secure() ? "__Host-mkc_pin_device" : "mkc_pin_device";
+}
+
+export type AuthLevel = "full" | "quick";
 
 export interface SessionPayload {
   sub: string; // user id
@@ -39,6 +45,12 @@ export interface SessionPayload {
   /** Device id the session belongs to, and that device's sign-out counter when issued. */
   did?: string;
   de?: number;
+  /** Base authentication level: "full" (password / password+2FA) or "quick" (4-digit Quick PIN). Defaults to "full". */
+  al?: AuthLevel;
+  /** Epoch seconds until which a "quick" session has been elevated to "full" after confirming the password (10 min). */
+  eu?: number;
+  /** Quick PIN device record id (verifies PIN record still exists & enforces 15-min server-side inactivity). */
+  pid?: string;
 }
 
 function key(): Uint8Array {
@@ -56,11 +68,20 @@ export function sessionHours(): number {
 
 /** `hours` comes from Settings > Security when signing in; the env value is only the fallback. */
 export async function signSession(payload: SessionPayload, hours = sessionHours()): Promise<string> {
-  return new SignJWT({ v: payload.v, typ: "session", ...(payload.did ? { did: payload.did, de: payload.de ?? 0 } : {}) })
+  const al: AuthLevel = payload.al === "quick" ? "quick" : "full";
+  const expSec = Math.floor(Date.now() / 1000) + Math.max(60, Math.round(hours * 3600));
+  return new SignJWT({
+    v: payload.v,
+    typ: "session",
+    al,
+    ...(payload.did ? { did: payload.did, de: payload.de ?? 0 } : {}),
+    ...(typeof payload.eu === "number" && Number.isFinite(payload.eu) ? { eu: Math.floor(payload.eu) } : {}),
+    ...(payload.pid ? { pid: payload.pid } : {}),
+  })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.sub)
     .setIssuedAt()
-    .setExpirationTime(`${hours}h`)
+    .setExpirationTime(expSec)
     .sign(key());
 }
 
@@ -71,11 +92,15 @@ export async function verifySession(token: string | undefined): Promise<SessionP
     // A half-finished (password-only) sign-in token must never count as a session.
     if (payload.typ !== undefined && payload.typ !== "session") return null;
     if (typeof payload.sub !== "string" || typeof payload.v !== "number") return null;
+    const al: AuthLevel = payload.al === "quick" ? "quick" : "full";
     return {
       sub: payload.sub,
       v: payload.v,
       did: typeof payload.did === "string" ? payload.did : undefined,
       de: typeof payload.de === "number" ? payload.de : undefined,
+      al,
+      ...(typeof payload.eu === "number" && Number.isFinite(payload.eu) ? { eu: payload.eu } : {}),
+      ...(typeof payload.pid === "string" ? { pid: payload.pid } : {}),
     };
   } catch {
     return null;

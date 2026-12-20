@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { isSameOrigin, requireApiFullUser } from "@/lib/auth/session";
 import { getSettings, logActivity, updateSettings } from "@/lib/store";
 import {
   DEFAULT_SMS_TEMPLATES,
@@ -24,7 +24,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiFullUser("admin", "Confirm your password to view SMS gateway and credit settings.");
   if ("error" in auth) return auth.error;
 
   const sp = request.nextUrl.searchParams;
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireApiUser("admin");
+  const auth = await requireApiFullUser("admin", "Confirm your password to modify SMS gateway settings or send test SMS.");
   if ("error" in auth) return auth.error;
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });

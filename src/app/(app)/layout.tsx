@@ -15,7 +15,9 @@ import { PrintStamp } from "@/components/print-stamp";
 import { SiteFooter } from "@/components/site-footer";
 import { PrintRestrictionGuard, ScreenWatermark } from "@/components/security-watermark";
 import { DemoModeBanner } from "@/components/demo-mode-banner";
+import { StepUpModal } from "@/components/step-up-modal";
 import { adminAllowedHere, canAccess, figuresHidden, requireUser } from "@/lib/auth/session";
+import { QUICK_PIN_IDLE_MINUTES } from "@/lib/auth/quick-pin-policy";
 import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { countPendingDemoRequests } from "@/lib/demo-mode";
 import { getSettings, listDevices, listYears, type ModuleKey } from "@/lib/store";
@@ -132,7 +134,21 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     .slice(0, 4)
     .map(({ href, label, short, icon }) => ({ href, label, short, icon }));
 
-  const shellUser = { displayName: user.displayName, username: user.username, role: user.role, superAdmin: isSuperAdmin(user), twoFactor: user.twoFactor };
+  const shellUser = {
+    displayName: user.displayName,
+    username: user.username,
+    role: user.role,
+    superAdmin: isSuperAdmin(user),
+    twoFactor: user.twoFactor,
+    hasQuickPin: Boolean(user.hasQuickPin),
+    baseAuthLevel: user.baseAuthLevel,
+  };
+  const effectiveIdleSignOut =
+    user.baseAuthLevel === "quick"
+      ? settings.security.idleSignOutMinutes > 0
+        ? Math.min(QUICK_PIN_IDLE_MINUTES, settings.security.idleSignOutMinutes)
+        : QUICK_PIN_IDLE_MINUTES
+      : settings.security.idleSignOutMinutes;
   const collapsed = jar.get("mkc_rail")?.value === "collapsed";
   const isPrivate = figuresHidden(user);
 
@@ -321,7 +337,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         years={yearSwitch}
       />
       <PrivacyShortcut initial={isPrivate} user={{ name: user.displayName, username: user.username }} />
-      <IdleWatch hideAfter={settings.security.idleHideMinutes} signOutAfter={settings.security.idleSignOutMinutes} />
+      <IdleWatch
+        hideAfter={settings.security.idleHideMinutes}
+        signOutAfter={effectiveIdleSignOut}
+        quickSession={user.baseAuthLevel === "quick"}
+      />
+      <StepUpModal
+        baseAuthLevel={user.baseAuthLevel}
+        initialAuthLevel={user.authLevel}
+        initialElevatedUntil={user.elevatedUntil}
+        displayName={user.displayName}
+        username={user.username}
+      />
       <PresencePing />
       <LiveSalesNotifier
         enabled={liveSalesEnabled}

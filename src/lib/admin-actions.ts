@@ -6,6 +6,7 @@ import { z } from "zod";
 import { clientIp, requireAdmin, requireLiveAdmin, type SessionUser } from "@/lib/auth/session";
 import type { FormState } from "@/lib/auth/actions";
 import { passwordProblem } from "@/lib/auth/password-policy";
+import { revokeAllQuickPinsForUser, revokeQuickPinsForDeviceId } from "@/lib/auth/quick-pin-store";
 import {
   createUser,
   deleteUser,
@@ -91,8 +92,17 @@ async function isSuperAdminDevice(d: { users: { username: string }[] } | undefin
   return d.users.some((u) => names.has(u.username.trim().toLowerCase()));
 }
 
+function fullAuthBlock(admin: SessionUser): FormState | null {
+  if (admin.authLevel !== "full") {
+    return { error: "Confirm your password first before changing settings, users, or security controls.", stepUp: true };
+  }
+  return null;
+}
+
 export async function createUserAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const parsed = createSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const minLen = (await getSettings()).security.minPasswordLength;
@@ -131,6 +141,8 @@ const editSchema = z.object({
 
 export async function updateUserAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const parsed = editSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const target = await getUserById(parsed.data.id);
@@ -165,7 +177,10 @@ export async function updateUserAction(_prev: FormState, form: FormData): Promis
     permissions,
     sessionVersion: target.sessionVersion + bump,
   });
-  if (bump) clearUserPresence(target.id);
+  if (bump) {
+    clearUserPresence(target.id);
+    await revokeAllQuickPinsForUser(target.id);
+  }
   await logActivity({
     username: admin.username,
     action: "Updated user",
@@ -179,6 +194,8 @@ export async function updateUserAction(_prev: FormState, form: FormData): Promis
 
 export async function resetPasswordAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const id = String(form.get("id") || "");
   const password = String(form.get("password") || "");
   const target = await getUserById(id);
@@ -190,15 +207,18 @@ export async function resetPasswordAction(_prev: FormState, form: FormData): Pro
   const weak = passwordProblem(password, target.username, target.displayName, minLen);
   if (weak) return { error: weak };
   await updateUser(id, { passwordHash: await bcrypt.hash(password, 12), passwordChangedAt: new Date().toISOString(), sessionVersion: target.sessionVersion + 1 });
+  await revokeAllQuickPinsForUser(id);
   clearUserPresence(id);
   await logActivity({ username: admin.username, action: "Reset password", detail: target.username, ...devMeta(admin), ip: await clientIp() });
   revalidatePath("/admin/users");
-  return { ok: `Password reset for ${target.username}. They have been signed out.` };
+  return { ok: `Password reset for ${target.username}. They have been signed out and their Quick PINs were cancelled.` };
 }
 
 /** Immediately signs a user out of every active browser and phone session without disabling their account. */
 export async function signOutUserAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const id = String(form.get("id") || "");
   const target = await getUserById(id);
   if (!target) return { error: "That user no longer exists." };
@@ -207,6 +227,7 @@ export async function signOutUserAction(_prev: FormState, form: FormData): Promi
     return { error: "You cannot sign out the Super Administrator." };
   }
   await updateUser(id, { sessionVersion: target.sessionVersion + 1 });
+  await revokeAllQuickPinsForUser(id);
   clearUserPresence(id);
   await logActivity({ username: admin.username, action: "Signed out user", detail: target.username, ...devMeta(admin), ip: await clientIp() });
   revalidatePath("/admin/users");
@@ -216,6 +237,8 @@ export async function signOutUserAction(_prev: FormState, form: FormData): Promi
 /** Blocks (disables + signs out everywhere) or unblocks a user account in one click. */
 export async function toggleBlockUserAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const id = String(form.get("id") || "");
   const block = String(form.get("block") || "") === "1";
   const target = await getUserById(id);
@@ -231,6 +254,7 @@ export async function toggleBlockUserAction(_prev: FormState, form: FormData): P
   }
   if (block) {
     await updateUser(id, { active: false, sessionVersion: target.sessionVersion + 1 });
+    await revokeAllQuickPinsForUser(id);
     clearUserPresence(id);
     await logActivity({ username: admin.username, action: "Blocked user", detail: target.username, ...devMeta(admin), ip: await clientIp() });
     revalidatePath("/admin/users");
@@ -245,6 +269,8 @@ export async function toggleBlockUserAction(_prev: FormState, form: FormData): P
 /** For someone who lost their phone: removes their authenticator and recovery codes. */
 export async function resetTwoStepAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const id = String(form.get("id") || "");
   const target = await getUserById(id);
   if (!target) return { error: "That user no longer exists." };
@@ -253,6 +279,7 @@ export async function resetTwoStepAction(_prev: FormState, form: FormData): Prom
   }
   if (!target.totp) return { error: `${target.username} doesn't use two-step sign-in.` };
   await updateUser(id, { totp: undefined, totpPending: undefined, recoveryCodes: undefined, sessionVersion: target.sessionVersion + 1 });
+  await revokeAllQuickPinsForUser(id);
   clearUserPresence(id);
   await logActivity({ username: admin.username, action: "Reset two-step sign-in", detail: target.username, ...devMeta(admin), ip: await clientIp() });
   revalidatePath("/admin/users");
@@ -261,6 +288,8 @@ export async function resetTwoStepAction(_prev: FormState, form: FormData): Prom
 
 export async function deleteUserAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const id = String(form.get("id") || "");
   const target = await getUserById(id);
   if (!target) return { error: "That user no longer exists." };
@@ -269,6 +298,7 @@ export async function deleteUserAction(_prev: FormState, form: FormData): Promis
   if (target.role === "admin" && target.active && (await activeAdminCount(target.id)) === 0) {
     return { error: "Keep at least one active administrator." };
   }
+  await revokeAllQuickPinsForUser(id);
   await deleteUser(id);
   clearUserPresence(id);
   await logActivity({ username: admin.username, action: "Deleted user", detail: target.username, ...devMeta(admin), ip: await clientIp() });
@@ -284,6 +314,8 @@ const intIn = (form: FormData, key: string, min: number, max: number): number | 
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
 };
 async function demoSettingsBlock(admin: SessionUser): Promise<FormState | null> {
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   if (!admin.isDemo) return null;
   const live = await getLiveSettings();
   if (!live.demoMode.allowDemoSettingsEdit) {
@@ -597,6 +629,8 @@ export async function saveNegativeStockAlertsAction(_prev: FormState, form: Form
 
 export async function saveSecurityAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const sessionHours = intIn(form, "sessionHours", 1, 168);
   const lockAttempts = intIn(form, "lockAttempts", 3, 20);
   const lockMinutes = intIn(form, "lockMinutes", 1, 1440);
@@ -623,6 +657,8 @@ const IDLE_CHOICES = [0, 2, 5, 10, 15, 30, 60, 120, 240];
  */
 export async function saveIdleAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const hideOnSignIn = String(form.get("hideOnSignIn") || "") as HideOnSignIn;
   if (!HIDE_ON_SIGN_IN.includes(hideOnSignIn)) return { error: "Choose who gets hidden figures after signing in." };
   const idleHideMinutes = Number(form.get("idleHideMinutes"));
@@ -639,6 +675,8 @@ export async function saveIdleAction(_prev: FormState, form: FormData): Promise<
 /** Settings > Security > "Sign-in hours for viewers" (administrators are never limited). */
 export async function saveViewerHoursAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const enabled = form.get("enabled") === "on";
   const from = String(form.get("from") ?? "");
   const to = String(form.get("to") ?? "");
@@ -696,6 +734,8 @@ export async function refreshDataAction(): Promise<FormState> {
 /** Settings > Maintenance: put back settings from a backup file (the browser reads the file and sends its text). */
 export async function restoreSettingsAction(backup: string): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   if (typeof backup !== "string" || !backup.trim()) return { error: "Choose a settings backup file first." };
   if (backup.length > 900_000) return { error: "That file is too big to be a settings backup." };
   let json: unknown;
@@ -730,6 +770,8 @@ const KEEP_CHOICES = [0, 30, 90, 180, 365, 730, 1825];
 /** Settings > Maintenance: delete activity older than N days automatically (0 = keep everything). */
 export async function saveRetentionAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const activityKeepDays = Number(form.get("activityKeepDays"));
   if (!KEEP_CHOICES.includes(activityKeepDays)) return { error: "Choose one of the listed periods." };
   await updateSettings((s) => ({ ...s, maintenance: { ...s.maintenance, activityKeepDays } }));
@@ -745,6 +787,8 @@ export async function saveRetentionAction(_prev: FormState, form: FormData): Pro
 /** Settings > Maintenance: configure and toggle whole-system Maintenance Mode (admins always retain access). */
 export async function saveMaintenanceModeAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const enabled = form.get("enabled") === "on";
   const title = text(form, "title", 100) || "Scheduled System Maintenance";
   const message =
@@ -796,6 +840,8 @@ export async function saveMaintenanceModeAction(_prev: FormState, form: FormData
 /** Quick 1-click toggle for whole-system Maintenance Mode while preserving the saved title, message, and ETA. */
 export async function toggleMaintenanceModeAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const nextEnabled = String(form.get("next") ?? "") === "on";
   await updateSettings((s) => ({
     ...s,
@@ -971,6 +1017,8 @@ const STATUS_WORD = { approved: "Approved", blocked: "Blocked", pending: "Set ba
 
 export async function setDeviceStatusAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const id = String(form.get("id") ?? "");
   const status = String(form.get("status") ?? "");
   if (status !== "approved" && status !== "blocked" && status !== "pending") return { error: "Choose approve or block." };
@@ -994,7 +1042,10 @@ export async function setDeviceStatusAction(_prev: FormState, form: FormData): P
     };
   });
   if (!d) return { error: "That device is no longer in the list." };
-  if (status !== "approved") clearDevicePresence(id);
+  if (status !== "approved") {
+    clearDevicePresence(id);
+    await revokeQuickPinsForDeviceId(id);
+  }
   else if (approveLabel) renameDevicePresence(id, d.label ?? deviceSummary(d.info));
   await done(admin, `${STATUS_WORD[status]} device`, `${d.label ?? deviceSummary(d.info)}, code ${deviceCode(d.id)}, last used by ${d.lastUser ?? "nobody"}`);
   revalidatePath("/admin/devices");
@@ -1005,8 +1056,10 @@ export async function setDeviceStatusAction(_prev: FormState, form: FormData): P
 export async function renameDeviceAction(
   id: string,
   rawNickname: string,
-): Promise<{ ok?: string; error?: string; nickname?: string | null }> {
+): Promise<{ ok?: string; error?: string; nickname?: string | null; stepUp?: boolean }> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const cleanId = String(id ?? "").trim();
   if (!cleanId) return { error: "Device not found." };
   const existing = await getDevice(cleanId);
@@ -1062,6 +1115,8 @@ export async function renameDeviceAction(
 
 export async function saveDeviceAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const id = String(form.get("id") ?? "");
   const existing = await getDevice(id);
   if (!isSuperAdmin(admin) && (await isSuperAdminDevice(existing))) {
@@ -1107,6 +1162,8 @@ export async function saveDeviceAction(_prev: FormState, form: FormData): Promis
 
 export async function signOutDeviceAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const id = String(form.get("id") ?? "");
   if (admin.device?.id === id) return { error: "That's the device you're using now. Use Sign out in the menu instead." };
   const existing = await getDevice(id);
@@ -1116,6 +1173,7 @@ export async function signOutDeviceAction(_prev: FormState, form: FormData): Pro
   const now = new Date().toISOString();
   const d = await updateDevice(id, (x) => ({ ...x, sessionEpoch: x.sessionEpoch + 1, history: [...x.history, { at: now, by: admin.username, action: "Signed out" }] }));
   if (!d) return { error: "That device is no longer in the list." };
+  await revokeQuickPinsForDeviceId(id);
   clearDevicePresence(id);
   await done(admin, "Signed out device", `${d.label ?? deviceSummary(d.info)}, code ${deviceCode(d.id)}`);
   revalidatePath("/admin/devices");
@@ -1124,6 +1182,8 @@ export async function signOutDeviceAction(_prev: FormState, form: FormData): Pro
 
 export async function forgetDeviceAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const id = String(form.get("id") ?? "");
   if (admin.device?.id === id) return { error: "That's the device you're using now." };
   const d = (await listDevices()).find((x) => x.id === id);
@@ -1131,6 +1191,7 @@ export async function forgetDeviceAction(_prev: FormState, form: FormData): Prom
     return { error: "Only the Super Administrator can remove a Super Administrator device." };
   }
   if (!d || !(await deleteDevice(id))) return { error: "That device is no longer in the list." };
+  await revokeQuickPinsForDeviceId(id);
   clearDevicePresence(id);
   await done(admin, "Removed device", `${d.label ?? deviceSummary(d.info)}, code ${deviceCode(d.id)}`);
   revalidatePath("/admin/devices");
@@ -1139,6 +1200,8 @@ export async function forgetDeviceAction(_prev: FormState, form: FormData): Prom
 
 export async function saveDevicePolicyAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const approval = String(form.get("approval") ?? "viewers");
   if (approval !== "off" && approval !== "viewers" && approval !== "everyone") return { error: "Choose who needs approval." };
   await saveSettings({ devices: { approval } });
@@ -1151,6 +1214,8 @@ export async function saveDevicePolicyAction(_prev: FormState, form: FormData): 
 
 export async function saveAiAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const model = String(form.get("model") ?? "deepseek-chat");
   const language = String(form.get("language") ?? "en");
   const maxPerDay = intIn(form, "maxPerDay", 1, 50);
@@ -1174,6 +1239,8 @@ export async function saveAiAction(_prev: FormState, form: FormData): Promise<Fo
 
 export async function saveAiKeyAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const key = String(form.get("apiKey") ?? "").trim();
   if (!/^sk-[A-Za-z0-9_-]{16,200}$/.test(key)) return { error: "That doesn't look like a DeepSeek key (it starts with sk-)." };
   const check = await checkKey(key);
@@ -1186,6 +1253,8 @@ export async function saveAiKeyAction(_prev: FormState, form: FormData): Promise
 
 export async function clearAiKeyAction(): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const current = (await getSettings()).ai;
   await saveSettings({ ai: { ...current, apiKeySealed: undefined } });
   await done(admin, "Changed settings", "AI insights: saved API key removed");
@@ -1193,7 +1262,9 @@ export async function clearAiKeyAction(): Promise<FormState> {
 }
 
 export async function checkAiKeyAction(): Promise<FormState> {
-  await requireLiveAdmin();
+  const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const k = await apiKey();
   if (!k) return { error: "No key is set." };
   const check = await checkKey(k.key);
@@ -1204,6 +1275,8 @@ export async function checkAiKeyAction(): Promise<FormState> {
 
 export async function pruneActivityAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   if (!isSuperAdmin(admin)) {
     return { error: "Only the Super Administrator can delete activity logs." };
   }
@@ -1292,6 +1365,8 @@ const PASSWORD_AGE_CHOICES = [0, 90, 180, 365];
 
 export async function saveDataSecurityAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const csvRaw = String(form.get("csvExports") ?? "everyone");
   const printRaw = String(form.get("printPolicy") ?? "everyone");
   const watermarkRaw = String(form.get("screenWatermark") ?? "off");
@@ -1331,6 +1406,8 @@ export async function saveDataSecurityAction(_prev: FormState, form: FormData): 
 /** Settings > Security: Viewer IP allowlist fence (administrators always bypass so they can never be locked out). */
 export async function saveIpAllowlistAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const ipAllowlistEnabled = form.get("ipAllowlistEnabled") === "on";
   const rawIps = String(form.get("allowedIps") ?? "");
   const allowedIps = parseAllowedIps(rawIps);
@@ -1358,6 +1435,8 @@ export async function saveIpAllowlistAction(_prev: FormState, form: FormData): P
 /** Settings > Security: 1-click security posture presets (never enforces compulsory 2FA unless the active admin has 2FA). */
 export async function applySecurityPresetAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const preset = String(form.get("preset") ?? "");
   if (preset !== "balanced" && preset !== "strict" && preset !== "lockdown") {
     return { error: "Choose one of the listed security presets." };
@@ -1441,6 +1520,8 @@ export async function applySecurityPresetAction(_prev: FormState, form: FormData
 
 export async function clearLockoutsAction(): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const unlocked = clearAllLockouts();
   await done(admin, "Cleared login lockouts", unlocked ? `Unlocked ${unlocked} locked account${unlocked === 1 ? "" : "s"}` : "Cleared failed-attempt counters");
   return {
@@ -1453,12 +1534,15 @@ export async function clearLockoutsAction(): Promise<FormState> {
 /** Emergency security kill-switch: immediately terminates every active session except the current administrator (and protects Super Admin from regular admins). */
 export async function signOutAllUsersAction(): Promise<FormState> {
   const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
   const users = await listUsers();
   let count = 0;
   for (const u of users) {
     if (u.id === admin.id) continue;
     if (!isSuperAdmin(admin) && isSuperAdmin(u)) continue;
     await updateUser(u.id, { sessionVersion: u.sessionVersion + 1 });
+    await revokeAllQuickPinsForUser(u.id);
     clearUserPresence(u.id);
     count += 1;
   }

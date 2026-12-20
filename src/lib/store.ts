@@ -751,7 +751,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ai: { enabled: true, model: "deepseek-chat", language: "en", autoDaily: true, includeCustomerNames: false, maxPerDay: 10 },
   devices: { approval: "viewers" },
   branding: { systemName: "Back Office", tagline: "", footer: "", loginFooter: "", printFooter: "", printHeader: false, printStamp: false },
-  defaults: { startAdmin: "auto", startViewer: "auto", period: "fy" },
+  defaults: { startAdmin: "dashboard", startViewer: "dashboard", period: "day" },
   maintenance: {
     activityKeepDays: 0,
     mode: {

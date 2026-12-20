@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { NextRequest } from "next/server";
-import { clientIp, isSameOrigin, requireApiLiveAdmin } from "@/lib/auth/session";
+import { clientIp, isSameOrigin, requireApiLiveAdmin, stepUp403Response } from "@/lib/auth/session";
 import { hasSuperAdmin, logActivity } from "@/lib/store";
 import {
   MAX_UPLOAD_BYTES,
@@ -37,6 +37,7 @@ export async function POST(request: NextRequest) {
   }
   const auth = await requireApiLiveAdmin();
   if ("error" in auth) return Response.json({ error: auth.error.status === 401 ? "Sign in again." : "Only administrators can restore backups, from a device allowed to use administration." }, { status: auth.error.status });
+  if (auth.user.authLevel !== "full") return stepUp403Response("Confirm your password to upload database backups.");
   const user = auth.user;
   if (!isSameOrigin(request)) return Response.json({ error: "Cross-site request refused." }, { status: 403 });
   if (jobRunning()) return Response.json({ error: "A restore is running. Upload again when it has finished." }, { status: 409 });

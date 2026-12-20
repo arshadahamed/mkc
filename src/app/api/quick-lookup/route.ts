@@ -49,7 +49,12 @@ export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const mode = sp.get("mode") || "search";
   const settings = await getSettings();
-  const costPolicy = resolveUserCostPolicy(settings.costCode, user.role);
+  const baseCostPolicy = resolveUserCostPolicy(settings.costCode, user.role);
+  const costLockedByQuickPin = user.authLevel !== "full" && (baseCostPolicy.canRevealPrice || baseCostPolicy.canRevealCode);
+  const costPolicy =
+    user.authLevel === "full"
+      ? baseCostPolicy
+      : { ...baseCostPolicy, canRevealCode: false, canRevealPrice: false, idleDisplay: "masked" as const };
 
   if (mode === "init") {
     const canSeeCustomers = user.role === "admin" || canAccess(user, "customers") || canAccess(user, "reports") || canAccess(user, "sales");
@@ -70,6 +75,7 @@ export async function GET(request: NextRequest) {
           purchase: levels.purchase.label,
         },
         costPolicy,
+        costLockedByQuickPin,
         canSeeCustomers,
         canOpenItems: canAccess(user, "items"),
         canOpenSales: canAccess(user, "sales"),
@@ -145,6 +151,7 @@ export async function GET(request: NextRequest) {
       customerLimitPct,
       customerSummary,
       costPolicy,
+      costLockedByQuickPin,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

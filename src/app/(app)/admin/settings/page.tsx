@@ -44,7 +44,8 @@ import {
 import { apiKey, keyHint } from "@/lib/ai/deepseek";
 import { readInsights } from "@/lib/ai/insights";
 import { PasswordInput } from "@/components/password-input";
-import { clientIp, figuresHidden, requireAdmin } from "@/lib/auth/session";
+import { clientIp, figuresHidden, requireAdmin, type SessionUser } from "@/lib/auth/session";
+import { QuickPinSettingsCard } from "@/components/quick-pin-settings";
 import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { countPendingDemoRequests } from "@/lib/demo-mode";
 import { DemoModeAdminPanel, DemoModeQuickSwitches } from "@/components/admin/demo-mode-panel";
@@ -1503,7 +1504,9 @@ async function PerformanceTab({ s }: { s: Settings }) {
   );
 }
 
-async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoStep: boolean; meId: string }) {
+async function SecurityTab({ s, admin }: { s: Settings; admin: SessionUser }) {
+  const meHasTwoStep = admin.twoFactor;
+  const meId = admin.id;
   const [users, recentLogs, myIp] = await Promise.all([listUsers(), readActivity(120), clientIp()]);
   const active = users.filter((u) => u.active);
   const without = active.filter((u) => !u.totp);
@@ -1512,7 +1515,7 @@ async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoSte
   const otherOnlineCount = Object.values(online).filter((u) => u.online && u.userId !== meId).length;
   const posture = evaluateSecurityPosture(s, active.length, active.length - without.length);
   const securityEvents = recentLogs
-    .filter((e) => /login|lock|blocked|sign-out|security|preset|maintenance|two-step|password|device/i.test(e.action))
+    .filter((e) => /login|lock|blocked|sign-out|security|preset|maintenance|two-step|password|device|PIN /i.test(e.action))
     .slice(0, 6);
 
   const RULES = [
@@ -1595,6 +1598,17 @@ async function SecurityTab({ s, meHasTwoStep, meId }: { s: Settings; meHasTwoSte
             ))}
           </div>
         </Panel>
+
+        <section id="quick-pin" className="scroll-mt-20">
+          <Panel title="Enable Quick PIN" aside="4-digit shuffled keypad · this device only">
+            <QuickPinSettingsCard
+              hasQuickPin={Boolean(admin.hasQuickPin)}
+              authLevel={admin.authLevel}
+              baseAuthLevel={admin.baseAuthLevel}
+              deviceName={admin.device?.label}
+            />
+          </Panel>
+        </section>
 
         <Panel title="Sign-in rules">
           <ActionForm action={saveSecurityAction} submit="Save security settings" className="flex flex-col gap-5 p-4">
@@ -2631,7 +2645,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           {tab === "notices" && <NoticesTab s={s} />}
           {!isDemo && tab === "ai" && <AiTab s={s} />}
           {tab === "performance" && <PerformanceTab s={s} />}
-          {!isDemo && tab === "security" && <SecurityTab s={s} meHasTwoStep={admin.twoFactor} meId={admin.id} />}
+          {!isDemo && tab === "security" && <SecurityTab s={s} admin={admin} />}
           {!isDemo && tab === "maintenance" && <MaintenanceTab s={s} hidden={figuresHidden(admin)} />}
           {isSuperLive && tab === "demo" && <DemoModeAdminPanel />}
           {tab === "defaults" && (

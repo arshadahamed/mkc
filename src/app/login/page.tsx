@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { Wrench } from "lucide-react";
 import { getCurrentUser, startPath } from "@/lib/auth/session";
+import { getLoginQuickPinContext } from "@/lib/auth/quick-pin-actions";
 import { safeNextPath } from "@/lib/app-url";
 import { getLiveSettings, setupState } from "@/lib/store";
 import { readActiveDemoWait } from "@/lib/demo-actions";
@@ -16,6 +17,7 @@ export const dynamic = "force-dynamic";
 /** Why someone was sent back here (shown above the form). */
 const REASONS: Record<string, string> = {
   idle: "You were signed out because the app wasn't used for a while. Sign in again to continue.",
+  "quick-idle": "Your Quick PIN session locked after 15 minutes of inactivity. Enter your PIN or password to continue.",
   hours: "Viewer accounts can only use the app during the shop's sign-in hours.",
   network: "Viewer accounts can only access the system from approved shop network IP addresses.",
   signedout: "You were signed out by an administrator. Sign in again to continue.",
@@ -27,12 +29,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { next, reason } = await searchParams;
   const safeNext = safeNextPath(next) || undefined;
   const setupHref = safeNext ? `/setup?next=${encodeURIComponent(safeNext)}` : "/setup";
-  const [setup, user, settings, brand, activeDemoWait] = await Promise.all([
+  const [setup, user, settings, brand, activeDemoWait, quickPinContext] = await Promise.all([
     setupState(),
     getCurrentUser(),
     getLiveSettings(),
     getBrand(),
     readActiveDemoWait(),
+    getLoginQuickPinContext(),
   ]);
   if (setup === "open") redirect(setupHref);
   const maintenanceOn = Boolean(settings.maintenance.mode.enabled);
@@ -62,6 +65,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         initialNotice={setup === "admin" ? REASONS.setup : typeof reason === "string" ? REASONS[reason] : undefined}
         demoRequestEnabled={Boolean(settings.demoMode?.active && settings.demoMode?.showLoginButton)}
         initialDemoWait={settings.demoMode?.active ? activeDemoWait : null}
+        quickPinContext={setup === "admin" ? null : quickPinContext}
       />
       <p className="mt-6 text-center text-xs text-ink-3">Forgot your password? Ask an administrator to reset it under Users &amp; access.</p>
     </AuthShell>

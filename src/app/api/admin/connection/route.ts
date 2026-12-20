@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { clientIp, isSameOrigin, requireApiLiveAdmin } from "@/lib/auth/session";
+import { clientIp, isSameOrigin, requireApiLiveAdmin, stepUp403Response } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import { probeConnection, resetPool } from "@/lib/db";
 import { clearDataRangeCache } from "@/lib/queries/common";
@@ -19,6 +19,7 @@ export const dynamic = "force-dynamic";
 async function admin(request: NextRequest) {
   const auth = await requireApiLiveAdmin();
   if ("error" in auth) return { error: Response.json({ error: auth.error.status === 401 ? "Sign in again." : "Only administrators can change the database connection, from a device allowed to use administration." }, { status: auth.error.status }) };
+  if (auth.user.authLevel !== "full") return { error: stepUp403Response("Confirm your password to view or change database connection details.") };
   const user = auth.user;
   if (request.method !== "GET" && !isSameOrigin(request)) {
     return { error: Response.json({ error: "Cross-site request refused." }, { status: 403 }) };

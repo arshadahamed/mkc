@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { adminAllowedHere, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { adminAllowedHere, isSameOrigin, requireApiFullUser, requireApiUser } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import { deleteDayClose, listDayCloses, saveDayClose } from "@/lib/day-close-store";
 import { triggerSmsForDayClose } from "@/lib/sms-service";
@@ -15,7 +15,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const auth = await requireApiUser("sales");
+  const auth = await requireApiFullUser("sales", "Confirm your password to save End-of-Day cash reconciliation.");
   if ("error" in auth) return auth.error;
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = await requireApiUser("sales");
+  const auth = await requireApiFullUser("sales", "Confirm your password to delete End-of-Day close records.");
   if ("error" in auth) return auth.error;
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });

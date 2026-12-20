@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { isSameOrigin, requireApiFullUser, requireApiUser, stepUp403Response } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import {
   CHEQUE_STATUSES,
@@ -73,6 +73,9 @@ export async function POST(request: NextRequest) {
   }
 
   if (kind === "phone") {
+    if (auth.user.authLevel !== "full") {
+      return stepUp403Response("Confirm your password to modify customer contact details.");
+    }
     const partyCode = Number(body.partyCode);
     const phone = String(body.phone ?? "");
     try {
@@ -91,6 +94,9 @@ export async function POST(request: NextRequest) {
   }
 
   if (kind === "cheque") {
+    if (auth.user.authLevel !== "full") {
+      return stepUp403Response("Confirm your password to modify cheque payment details.");
+    }
     const entryKey = String(body.entryKey ?? "");
     const vchCode = Number(body.vchCode);
     const status = String(body.status ?? "in_hand") as ChequeStatus;
@@ -130,7 +136,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = await requireApiUser("customers");
+  const auth = await requireApiFullUser("customers", "Confirm your password to delete collection follow-up records.");
   if ("error" in auth) return auth.error;
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });

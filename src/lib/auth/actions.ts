@@ -9,7 +9,9 @@ import { openSecret, sealSecret } from "@/lib/secrets";
 import { passwordProblem } from "./password-policy";
 import { matchRecoveryCode, newRecoveryCodes, newTotpSecret, otpauthUri, verifyTotp } from "./totp";
 import { authAppName, isAuthApp, type AuthApp } from "./auth-apps";
-import { clientIp, endPending, endSession, getCurrentUser, readPending, startPath, startPending, startSession, twoStepRequired } from "./session";
+import { clientIp, endPending, endSession, getCurrentUser, readPending, revokeBrowserQuickPin, startPath, startPending, startSession, twoStepRequired, type SessionUser } from "./session";
+import { QUICK_PIN_IDLE_MINUTES } from "./quick-pin-policy";
+import { revokeAllQuickPinsForUser } from "./quick-pin-store";
 import { hoursText, withinHours } from "./hours";
 import { ipMatchesAllowlist } from "./ip-fence";
 import { currentDevice, deviceCode, endDeviceWait, readDeviceWait, registerSignIn, startDeviceWait } from "./devices";
@@ -29,6 +31,8 @@ export interface FormState {
   device?: { code: string; summary: string };
   /** At the code step: which authenticator app the account uses, so the prompt can name it. */
   app?: AuthApp;
+  /** True when a limited `quick` PIN session tried a protected action and must confirm the password first. */
+  stepUp?: boolean;
 }
 
 // ---------- throttling ----------
@@ -277,10 +281,11 @@ export async function idleSignOutAction(): Promise<void> {
   if (user) {
     leavePresence(user.id, undefined, user.device?.id);
     const { security } = await getSettings();
+    const idleMins = user.baseAuthLevel === "quick" ? QUICK_PIN_IDLE_MINUTES : security.idleSignOutMinutes;
     await logActivity({
       username: user.username,
       action: "Signed out (not used)",
-      detail: `${security.idleSignOutMinutes} minutes without use`,
+      detail: `${idleMins} minutes without use${user.baseAuthLevel === "quick" ? " (Quick PIN session locked)" : ""}`,
       device: user.device?.label,
       deviceId: user.device?.id,
       ip: await clientIp(),
@@ -291,16 +296,28 @@ export async function idleSignOutAction(): Promise<void> {
 
 export async function logoutAction() {
   const user = await getCurrentUser();
+  const ip = await clientIp();
   if (user) {
     leavePresence(user.id, undefined, user.device?.id);
+    if (user.hasQuickPin) {
+      await logActivity({
+        username: user.username,
+        action: "PIN disabled",
+        detail: "Quick PIN removed on sign-out",
+        device: user.device?.label,
+        deviceId: user.device?.id,
+        ip,
+      });
+    }
     await logActivity({
       username: user.username,
       action: "Signed out",
       device: user.device?.label,
       deviceId: user.device?.id,
-      ip: await clientIp(),
+      ip,
     });
   }
+  await revokeBrowserQuickPin();
   await endSession();
   redirect("/login");
 }
@@ -382,16 +399,19 @@ const passwordSchema = z
   .object({ current: z.string().min(1, "Enter your current password."), password: z.string(), confirm: z.string() })
   .refine((v) => v.password === v.confirm, { message: "The two new passwords don't match.", path: ["confirm"] });
 
-async function me(): Promise<AppUser> {
+async function me(): Promise<{ session: SessionUser; full: AppUser }> {
   const s = await getCurrentUser();
   if (!s) redirect("/login");
   const full = await getUserById(s.id);
   if (!full) redirect("/login");
-  return full;
+  return { session: s, full };
 }
 
 export async function changeOwnPasswordAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const full = await me();
+  const { session, full } = await me();
+  if (session.authLevel !== "full") {
+    return { error: "Confirm your password first before changing your password.", stepUp: true };
+  }
   const parsed = passwordSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   if (!(await bcrypt.compare(parsed.data.current, full.passwordHash))) return { error: "Your current password is not correct." };
@@ -404,16 +424,30 @@ export async function changeOwnPasswordAction(_prev: FormState, form: FormData):
     passwordChangedAt: new Date().toISOString(),
     sessionVersion: full.sessionVersion + 1,
   });
-  await restartSession(updated); // keep this browser signed in, sign out every other one
-  await logActivity({ username: full.username, action: "Changed own password", ip: await clientIp() });
-  return { ok: "Password changed. Other devices have been signed out." };
+  const cancelledPins = await revokeAllQuickPinsForUser(full.id);
+  await revokeBrowserQuickPin();
+  await restartSession(updated); // keep this browser signed in (as a full session), sign out every other one
+  const ip = await clientIp();
+  if (cancelledPins > 0) {
+    await logActivity({
+      username: full.username,
+      action: "PIN disabled",
+      detail: `Cancelled Quick PIN across ${cancelledPins} device${cancelledPins === 1 ? "" : "s"} after password change`,
+      ip,
+    });
+  }
+  await logActivity({ username: full.username, action: "Changed own password", ip });
+  return { ok: "Password changed. Other devices have been signed out and Quick PINs were cancelled." };
 }
 
 // ---------- own profile and devices ----------
 
 /** The name shown in the menu and the activity log. The username can only be changed by an administrator. */
 export async function updateOwnProfileAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const full = await me();
+  const { session, full } = await me();
+  if (session.authLevel !== "full") {
+    return { error: "Confirm your password first before changing your profile.", stepUp: true };
+  }
   const displayName = String(form.get("displayName") || "").trim().replace(/\s+/g, " ");
   if (!displayName) return { error: "Enter your name." };
   if (displayName.length > 60) return { error: "Keep your name to 60 characters." };
@@ -423,13 +457,27 @@ export async function updateOwnProfileAction(_prev: FormState, form: FormData): 
   return { ok: "Name saved." };
 }
 
-/** Signs out every other browser and phone; this one stays signed in. */
+/** Signs out every other browser and phone; this one stays signed in. Also cancels Quick PIN on every device. */
 export async function signOutOtherDevicesAction(): Promise<FormState> {
-  const full = await me();
+  const { session, full } = await me();
+  if (session.authLevel !== "full") {
+    return { error: "Confirm your password first before signing out all devices.", stepUp: true };
+  }
   const updated = await updateUser(full.id, { sessionVersion: full.sessionVersion + 1 });
+  const cancelledPins = await revokeAllQuickPinsForUser(full.id);
+  await revokeBrowserQuickPin();
   await restartSession(updated);
-  await logActivity({ username: full.username, action: "Signed out other devices", ip: await clientIp() });
-  return { ok: "Every other device has been signed out." };
+  const ip = await clientIp();
+  if (cancelledPins > 0) {
+    await logActivity({
+      username: full.username,
+      action: "PIN disabled",
+      detail: `Cancelled Quick PIN across ${cancelledPins} device${cancelledPins === 1 ? "" : "s"}`,
+      ip,
+    });
+  }
+  await logActivity({ username: full.username, action: "Signed out other devices", ip });
+  return { ok: "Every other device has been signed out and Quick PINs were cancelled." };
 }
 
 // ---------- two-step sign-in (authenticator app) ----------
@@ -448,8 +496,11 @@ export interface TwoStepSetup {
  * (encrypted) until a code from the app proves it was scanned. Also used to move to another app or phone
  * while two-step sign-in is on; the current app keeps working until the new one is confirmed.
  */
-export async function beginTwoStepSetupAction(app: AuthApp): Promise<TwoStepSetup | { error: string }> {
-  const full = await me();
+export async function beginTwoStepSetupAction(app: AuthApp): Promise<TwoStepSetup | { error: string; stepUp?: boolean }> {
+  const { session, full } = await me();
+  if (session.authLevel !== "full") {
+    return { error: "Confirm your password first before changing two-step sign-in.", stepUp: true };
+  }
   if (!isAuthApp(app)) return { error: "Choose Google Authenticator or Microsoft Authenticator." };
   const secret = newTotpSecret();
   await updateUser(full.id, { totpPending: { secret: sealSecret(secret, "totp"), createdAt: new Date().toISOString(), app } });
@@ -460,7 +511,10 @@ export async function beginTwoStepSetupAction(app: AuthApp): Promise<TwoStepSetu
 }
 
 export async function confirmTwoStepAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const full = await me();
+  const { session, full } = await me();
+  if (session.authLevel !== "full") {
+    return { error: "Confirm your password first before changing two-step sign-in.", stepUp: true };
+  }
   const password = String(form.get("password") || "");
   const code = String(form.get("code") || "");
   if (!(await bcrypt.compare(password, full.passwordHash))) return { error: "Your password is not correct." };
@@ -510,7 +564,10 @@ async function checkSecondFactor(full: AppUser, value: string): Promise<boolean>
 }
 
 export async function disableTwoStepAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const full = await me();
+  const { session, full } = await me();
+  if (session.authLevel !== "full") {
+    return { error: "Confirm your password first before turning off two-step sign-in.", stepUp: true };
+  }
   if (!full.totp) return { error: "Two-step sign-in is already off." };
   const { security } = await getSettings();
   if (twoStepRequired(security.requireTwoStep, full.role)) return { error: "Two-step sign-in is required for your account by an administrator, so it can't be turned off." };
@@ -522,7 +579,10 @@ export async function disableTwoStepAction(_prev: FormState, form: FormData): Pr
 }
 
 export async function newRecoveryCodesAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const full = await me();
+  const { session, full } = await me();
+  if (session.authLevel !== "full") {
+    return { error: "Confirm your password first before generating recovery codes.", stepUp: true };
+  }
   if (!full.totp) return { error: "Turn on two-step sign-in first." };
   if (!(await checkSecondFactor(full, String(form.get("code") || "")))) return { error: "Enter a current code from the app, or an unused recovery code." };
   const fresh = await getUserById(full.id);

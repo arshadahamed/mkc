@@ -14,7 +14,15 @@ import { idleSignOutAction } from "@/lib/auth/actions";
 const KEY = "mkc_last_active";
 const EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "scroll"] as const;
 
-export function IdleWatch({ hideAfter, signOutAfter }: { hideAfter: number; signOutAfter: number }) {
+export function IdleWatch({
+  hideAfter,
+  signOutAfter,
+  quickSession = false,
+}: {
+  hideAfter: number;
+  signOutAfter: number;
+  quickSession?: boolean;
+}) {
   const router = useRouter();
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const warning = useRef(false);
@@ -51,7 +59,7 @@ export function IdleWatch({ hideAfter, signOutAfter }: { hideAfter: number; sign
         leaving = true;
         void idleSignOutAction()
           .catch(() => {})
-          .finally(() => router.replace("/login?reason=idle"));
+          .finally(() => router.replace(quickSession ? "/login?reason=quick-idle" : "/login?reason=idle"));
       } else if (left <= 60_000) {
         warning.current = true;
         setSecondsLeft(Math.ceil(left / 1000));
@@ -67,17 +75,17 @@ export function IdleWatch({ hideAfter, signOutAfter }: { hideAfter: number; sign
       EVENTS.forEach((e) => window.removeEventListener(e, mark, { capture: true }));
       window.clearInterval(timer);
     };
-  }, [hideAfter, signOutAfter, router]);
+  }, [hideAfter, signOutAfter, quickSession, router]);
 
   if (secondsLeft === null) return null;
   return (
     <div role="alertdialog" aria-live="assertive" data-public className="no-print fixed left-1/2 top-4 z-50 flex w-[min(92vw,30rem)] -translate-x-1/2 items-center gap-3 rounded-xl border border-coconut/40 bg-surface px-4 py-3 shadow-lg">
       <Clock size={18} className="shrink-0 text-coconut" aria-hidden />
       <p className="min-w-0 flex-1 text-sm text-ink-2">
-        Signing out in <b className="tnum text-ink">{secondsLeft} s</b> because the app isn&rsquo;t being used.
+        {quickSession ? "Locking Quick PIN session" : "Signing out"} in <b className="tnum text-ink">{secondsLeft} s</b> because the app isn&rsquo;t being used.
       </p>
       <button type="button" className="h-9 shrink-0 rounded-lg bg-brand px-3 text-sm font-semibold text-white hover:bg-brand-strong">
-        Stay signed in
+        Stay active
       </button>
     </div>
   );

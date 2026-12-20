@@ -177,7 +177,7 @@ try {
   await runTest("JWT session tokens verify cleanly and reject 2FA/devwait/tampered tokens", async () => {
     const jwt = await token.signSession({ sub: "u1", v: 2, did: "d1", de: 0 }, 4);
     const verified = await token.verifySession(jwt);
-    assert.deepEqual(verified, { sub: "u1", v: 2, did: "d1", de: 0 });
+    assert.deepEqual(verified, { sub: "u1", v: 2, did: "d1", de: 0, al: "full" });
     assert.equal(await token.verifySession(jwt + "x"), null);
 
     const pending = await token.signPending({ sub: "u1", v: 2, next: "/dashboard" });
@@ -1940,6 +1940,175 @@ try {
     const deactivated = await demo.readLiveDemoModeFlags();
     assert.equal(deactivated.active, false);
     assert.equal(deactivated.showLoginButton, true);
+  });
+
+  // ---- 6b. 4-Digit Quick PIN Security, Shuffled Keypad, Device Binding & Limited Session ----
+  const pinPolicy = loadTs("lib/auth/quick-pin-policy.ts");
+  const pinStore = loadTs("lib/auth/quick-pin-store.ts");
+  const pinTokens = loadTs("lib/auth/token.ts");
+
+  await runTest("Quick PIN policy blocks repeated digits, ascending/descending sequences, and non-4-digit values", () => {
+    for (const bad of [
+      "",
+      "123",
+      "12345",
+      "12a4",
+      "0000",
+      "1111",
+      "5555",
+      "9999",
+      "0123",
+      "1234",
+      "2345",
+      "3456",
+      "4567",
+      "5678",
+      "6789",
+      "9876",
+      "8765",
+      "7654",
+      "6543",
+      "5432",
+      "4321",
+      "3210",
+      "7890",
+      "0987",
+    ]) {
+      assert.ok(pinPolicy.quickPinProblem(bad), `Expected weak/invalid PIN "${bad}" to be rejected`);
+    }
+    for (const good of ["2580", "7391", "4826", "0492", "9173"]) {
+      assert.equal(pinPolicy.quickPinProblem(good), null, `Expected strong PIN "${good}" to pass`);
+    }
+  });
+
+  await runTest("Shuffled keypad uses crypto.getRandomValues + Fisher-Yates and changes layout across opens/attempts", () => {
+    const orders = new Set();
+    for (let i = 0; i < 12; i++) {
+      const digits = pinPolicy.shuffleKeypadDigits();
+      assert.equal(digits.length, 10);
+      assert.deepEqual([...digits].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      orders.add(digits.join(""));
+    }
+    assert.ok(orders.size >= 10, `Expected high entropy across 12 keypad shuffles, got ${orders.size} distinct layouts`);
+  });
+
+  await runTest("Quick PIN store persists ONLY SHA-256 tokenHash and bcrypt pinHash (never plain-text PIN or raw token)", async () => {
+    const secretPin = "7391";
+    const { record, rawToken } = await pinStore.saveQuickPinForDevice({
+      userId: "user-pin-1",
+      deviceId: "dev-1",
+      pin: secretPin,
+    });
+    assert.ok(rawToken.length >= 40);
+    assert.notEqual(record.tokenHash, rawToken);
+    assert.notEqual(record.pinHash, secretPin);
+    assert.ok(record.pinHash.startsWith("$2"), "pinHash must be a bcrypt hash");
+
+    const diskRaw = fs.readFileSync(path.join(tempDataDir, "quick-pins.json"), "utf8");
+    assert.ok(!diskRaw.includes(`"${secretPin}"`), "Plain-text PIN must never appear in quick-pins.json");
+    assert.ok(!diskRaw.includes(rawToken), "Raw device token must never appear in quick-pins.json");
+
+    // Another browser / device (missing or different token) cannot use the PIN
+    const missingTokenRes = await pinStore.verifyQuickPinAttempt(undefined, secretPin);
+    assert.equal(missingTokenRes.status, "missing");
+    const otherDeviceRes = await pinStore.verifyQuickPinAttempt(pinStore.newPinDeviceToken(), secretPin);
+    assert.equal(otherDeviceRes.status, "missing");
+
+    // Correct device token + correct PIN succeeds
+    const okRes = await pinStore.verifyQuickPinAttempt(rawToken, secretPin);
+    assert.equal(okRes.status, "ok");
+    assert.equal(okRes.record.userId, "user-pin-1");
+  });
+
+  await runTest("Quick PIN locks out and deletes device PIN record on the 5th wrong attempt", async () => {
+    const { rawToken } = await pinStore.saveQuickPinForDevice({
+      userId: "user-pin-lockout",
+      pin: "4826",
+    });
+
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const r = await pinStore.verifyQuickPinAttempt(rawToken, "9042");
+      assert.equal(r.status, "wrong");
+      assert.equal(r.attemptsLeft, 5 - attempt);
+    }
+
+    // 5th wrong attempt turns off Quick PIN on that device immediately
+    const fifth = await pinStore.verifyQuickPinAttempt(rawToken, "9042");
+    assert.equal(fifth.status, "locked");
+
+    // Even entering the right PIN afterwards fails because the device PIN was disabled
+    const afterLock = await pinStore.verifyQuickPinAttempt(rawToken, "4826");
+    assert.equal(afterLock.status, "missing");
+  });
+
+  await runTest("Quick PIN enforces 30-day full-login expiry, 15-minute quick idle expiry, and logout/password-change revocations", async () => {
+    // 1. 30-day full login expiry
+    const thirtyOneDaysAgo = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    const expiredSetup = await pinStore.saveQuickPinForDevice({
+      userId: "user-pin-exp",
+      pin: "5927",
+      lastFullLoginAt: thirtyOneDaysAgo,
+    });
+    const expCheck = await pinStore.verifyQuickPinAttempt(expiredSetup.rawToken, "5927");
+    assert.equal(expCheck.status, "expired");
+
+    // 2. Active quick session + 15-minute idle check
+    const activeSetup = await pinStore.saveQuickPinForDevice({
+      userId: "user-pin-idle",
+      pin: "5927",
+    });
+    const loginOk = await pinStore.verifyQuickPinAttempt(activeSetup.rawToken, "5927");
+    assert.equal(loginOk.status, "ok");
+
+    const touchOk = await pinStore.validateAndTouchQuickSession({
+      pinRecordId: loginOk.record.id,
+      rawToken: activeSetup.rawToken,
+      userId: "user-pin-idle",
+    });
+    assert.equal(touchOk, "ok");
+
+    // Wrong browser token with valid pinRecordId is rejected
+    const wrongBrowser = await pinStore.validateAndTouchQuickSession({
+      pinRecordId: loginOk.record.id,
+      rawToken: pinStore.newPinDeviceToken(),
+      userId: "user-pin-idle",
+    });
+    assert.equal(wrongBrowser, "invalid");
+
+    // Simulate >15m idle
+    assert.equal(
+      pinStore.isQuickSessionIdleExpired(
+        { id: "synthetic-idle", quickLastActiveAt: new Date(Date.now() - 16 * 60_000).toISOString() },
+        Date.now(),
+      ),
+      true,
+    );
+
+    // 3. Logout revokes single device token; password change / sign-out-all revokes all devices for user
+    const devA = await pinStore.saveQuickPinForDevice({ userId: "user-multi", pin: "8264" });
+    const devB = await pinStore.saveQuickPinForDevice({ userId: "user-multi", pin: "3951" });
+
+    await pinStore.revokeQuickPinByToken(devA.rawToken);
+    assert.equal(await pinStore.findQuickPinByToken(devA.rawToken), null, "Logged-out device PIN must be deleted");
+    assert.ok(await pinStore.findQuickPinByToken(devB.rawToken), "Other device PIN remains until password change");
+
+    const wiped = await pinStore.revokeAllQuickPinsForUser("user-multi");
+    assert.equal(wiped, 1);
+    assert.equal(await pinStore.findQuickPinByToken(devB.rawToken), null, "Password change / sign-out-all must wipe all devices");
+  });
+
+  await runTest("Session JWT carries tamper-proof auth_level ('full' vs 'quick') and 10-minute step-up elevation timestamp", async () => {
+    const fullJwt = await pinTokens.signSession({ sub: "u1", v: 2, al: "full" }, 12);
+    const parsedFull = await pinTokens.verifySession(fullJwt);
+    assert.equal(parsedFull?.al, "full");
+    assert.equal(parsedFull?.eu, undefined);
+
+    const elevSec = Math.floor(Date.now() / 1000) + 600;
+    const quickJwt = await pinTokens.signSession({ sub: "u1", v: 2, al: "quick", pid: "pin-rec-1", eu: elevSec }, 12);
+    const parsedQuick = await pinTokens.verifySession(quickJwt);
+    assert.equal(parsedQuick?.al, "quick");
+    assert.equal(parsedQuick?.pid, "pin-rec-1");
+    assert.equal(parsedQuick?.eu, elevSec);
   });
 
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----

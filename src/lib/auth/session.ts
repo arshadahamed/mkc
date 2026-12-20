@@ -3,7 +3,29 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDevice, getSettings, getUserById, hasSuperAdmin, type AppUser, type DeviceRecord, type ModuleKey, type TwoStepRule } from "@/lib/store";
-import { demoSessionCookieName, demoWaitCookieName, deviceCookieName, pendingCookieName, sessionCookieName, sessionHours, signDemoSession, signPending, signSession, verifyPending, verifySession } from "./token";
+import {
+  demoSessionCookieName,
+  demoWaitCookieName,
+  deviceCookieName,
+  pendingCookieName,
+  pinDeviceCookieName,
+  sessionCookieName,
+  sessionHours,
+  signDemoSession,
+  signPending,
+  signSession,
+  verifyPending,
+  verifySession,
+  type AuthLevel,
+} from "./token";
+import { QUICK_PIN_STEP_UP_MINUTES } from "./quick-pin-policy";
+import {
+  findQuickPinByToken,
+  isQuickPinFullLoginExpired,
+  revokeQuickPinByToken,
+  syncQuickPinOnFullLogin,
+  validateAndTouchQuickSession,
+} from "./quick-pin-store";
 import { getActiveDemoContext, type ActiveDemoContext } from "@/lib/demo-context";
 import { deviceExpired, hashToken, touchDevice } from "./devices";
 import { withinHours } from "./hours";
@@ -26,6 +48,16 @@ export interface SessionDevice {
 export type SessionUser = Omit<AppUser, "passwordHash" | "totp" | "totpPending" | "recoveryCodes"> & {
   twoFactor: boolean;
   device: SessionDevice | null;
+  /** Effective authentication level right now ("full" after password login or 10m password confirmation; "quick" after PIN login). */
+  authLevel: AuthLevel;
+  /** Base authentication level of the login ("full" vs "quick"), even while temporarily elevated. */
+  baseAuthLevel: AuthLevel;
+  /** ISO timestamp until which a 10-minute password confirmation keeps this quick session at "full". */
+  elevatedUntil?: string;
+  /** Internal Quick PIN record id when baseAuthLevel === "quick". */
+  pinRecordId?: string;
+  /** True when this browser has an active Quick PIN configured for this user (enables the "Lock" button). */
+  hasQuickPin?: boolean;
   /** True when this browser is running inside a Super-Admin-approved isolated Demo Mode sandbox. */
   isDemo?: boolean;
   demoRequestId?: string;
@@ -33,6 +65,8 @@ export type SessionUser = Omit<AppUser, "passwordHash" | "totp" | "totpPending" 
   demoDatabase?: string;
   demoExpiresAt?: string;
 };
+
+export const STEP_UP_ERROR_CODE = "STEP_UP_REQUIRED";
 
 const DEMO_MODULES: ModuleKey[] = [
   "customers",
@@ -46,11 +80,37 @@ const DEMO_MODULES: ModuleKey[] = [
   "analysis",
 ];
 
-export async function startSession(user: AppUser, device?: Pick<DeviceRecord, "id" | "sessionEpoch">) {
+export async function startSession(
+  user: AppUser,
+  device?: Pick<DeviceRecord, "id" | "sessionEpoch">,
+  opts?: { authLevel?: AuthLevel; elevatedUntilSec?: number; pinRecordId?: string },
+) {
   const { security } = await getSettings();
   const hours = Math.min(168, Math.max(1, Number(security.sessionHours) || sessionHours()));
-  const token = await signSession({ sub: user.id, v: user.sessionVersion, ...(device ? { did: device.id, de: device.sessionEpoch } : {}) }, hours);
+  const baseLevel: AuthLevel = opts?.authLevel === "quick" ? "quick" : "full";
   const jar = await cookies();
+
+  if (baseLevel === "full") {
+    const rawPinToken = jar.get(pinDeviceCookieName())?.value;
+    if (rawPinToken) {
+      const syncResult = await syncQuickPinOnFullLogin(rawPinToken, user.id, device?.id);
+      if (syncResult === "revoked_other_user") {
+        jar.delete(pinDeviceCookieName());
+      }
+    }
+  }
+
+  const token = await signSession(
+    {
+      sub: user.id,
+      v: user.sessionVersion,
+      al: baseLevel,
+      ...(device ? { did: device.id, de: device.sessionEpoch } : {}),
+      ...(baseLevel === "quick" && opts?.pinRecordId ? { pid: opts.pinRecordId } : {}),
+      ...(baseLevel === "quick" && typeof opts?.elevatedUntilSec === "number" ? { eu: opts.elevatedUntilSec } : {}),
+    },
+    hours,
+  );
   jar.delete(demoSessionCookieName());
   jar.delete(demoWaitCookieName());
   jar.set(sessionCookieName(), token, {
@@ -60,6 +120,38 @@ export async function startSession(user: AppUser, device?: Pick<DeviceRecord, "i
     path: "/",
     maxAge: hours * 3600,
   });
+}
+
+/**
+ * Elevates an active `quick` session to `full` for 10 minutes after password confirmation.
+ * Automatically drops back to `quick` once `elevatedUntil` passes on the server.
+ */
+export async function elevateQuickSession(user: SessionUser): Promise<string | undefined> {
+  if (user.isDemo || user.baseAuthLevel !== "quick" || !user.pinRecordId) return undefined;
+  const full = await getUserById(user.id);
+  if (!full || !full.active) return undefined;
+  const dev = user.device ? await getDevice(user.device.id) : undefined;
+  const elevatedUntilSec = Math.floor(Date.now() / 1000) + QUICK_PIN_STEP_UP_MINUTES * 60;
+  await startSession(
+    full,
+    dev && dev.status === "approved" ? { id: dev.id, sessionEpoch: dev.sessionEpoch } : undefined,
+    {
+      authLevel: "quick",
+      pinRecordId: user.pinRecordId,
+      elevatedUntilSec,
+    },
+  );
+  return new Date(elevatedUntilSec * 1000).toISOString();
+}
+
+/** Revokes this browser's Quick PIN token on the server AND deletes the httpOnly PIN device cookie. */
+export async function revokeBrowserQuickPin() {
+  const jar = await cookies();
+  const rawToken = jar.get(pinDeviceCookieName())?.value;
+  if (rawToken) {
+    await revokeQuickPinByToken(rawToken);
+  }
+  jar.delete(pinDeviceCookieName());
 }
 
 export async function startDemoSession(ctx: Pick<ActiveDemoContext, "requestId" | "code" | "requesterName" | "grantRole" | "database" | "expiresAt">) {
@@ -98,9 +190,10 @@ export async function endSession() {
   jar.delete(demoWaitCookieName());
 }
 
-/** Set during a page render when the session belongs to a viewer blocked by sign-in hours or network IP fence. */
+/** Set during a page render when the session belongs to a viewer blocked by sign-in hours, network IP fence, or 15m quick idle. */
 const hoursBlock = cache(() => ({ blocked: false }));
 const ipBlock = cache(() => ({ blocked: false }));
+const quickIdleBlock = cache(() => ({ blocked: false }));
 
 /**
  * The signed-in user for this request, re-checked against the user store every time, and against the device list:
@@ -127,6 +220,9 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       updatedAt: nowIso,
       twoFactor: false,
       device: null,
+      authLevel: "full",
+      baseAuthLevel: "full",
+      hasQuickPin: false,
       isDemo: true,
       demoRequestId: demo.requestId,
       demoCode: demo.code,
@@ -136,6 +232,33 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   }
   const user = await getUserById(payload.sub);
   if (!user || !user.active || user.sessionVersion !== payload.v) return null;
+
+  const baseAuthLevel: AuthLevel = payload.al === "quick" ? "quick" : "full";
+  const rawPinToken = jar.get(pinDeviceCookieName())?.value;
+  let authLevel: AuthLevel = "full";
+  let elevatedUntil: string | undefined;
+  let hasQuickPin = false;
+
+  if (baseAuthLevel === "quick") {
+    const quickState = await validateAndTouchQuickSession({
+      pinRecordId: payload.pid,
+      rawToken: rawPinToken,
+      userId: user.id,
+    });
+    if (quickState === "idle_expired") {
+      quickIdleBlock().blocked = true;
+      return null;
+    }
+    if (quickState !== "ok") return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const isElevated = typeof payload.eu === "number" && payload.eu > nowSec;
+    authLevel = isElevated ? "full" : "quick";
+    elevatedUntil = isElevated ? new Date(payload.eu! * 1000).toISOString() : undefined;
+    hasQuickPin = true;
+  } else if (rawPinToken) {
+    const pinRec = await findQuickPinByToken(rawPinToken);
+    hasQuickPin = Boolean(pinRec && pinRec.userId === user.id && !isQuickPinFullLoginExpired(pinRec));
+  }
 
   let device: DeviceRecord | undefined;
   if (payload.did) {
@@ -173,6 +296,11 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   return {
     ...safe,
     twoFactor: Boolean(totp),
+    authLevel,
+    baseAuthLevel,
+    ...(elevatedUntil ? { elevatedUntil } : {}),
+    ...(baseAuthLevel === "quick" && payload.pid ? { pinRecordId: payload.pid } : {}),
+    hasQuickPin,
     device: device ? { id: device.id, label: deviceLabel, permissions: device.permissions, allowAdmin: device.allowAdmin !== false, hidden: Boolean(device.hiddenSince) } : null,
   };
 });
@@ -224,9 +352,9 @@ export function canAccess(user: Pick<SessionUser, "role" | "permissions" | "isDe
 }
 
 const MODULE_PATHS: Record<ModuleKey, string> = {
+  dashboard: "/dashboard",
   customers: "/customers",
   pricelist: "/price-list",
-  dashboard: "/dashboard",
   sales: "/sales",
   vouchers: "/vouchers",
   items: "/items",
@@ -261,7 +389,17 @@ export async function startPath(user: Pick<SessionUser, "role" | "permissions"> 
 export async function requireUser(module?: ModuleKey, opts: { securitySetup?: boolean } = {}): Promise<SessionUser> {
   if (!(await hasSuperAdmin())) redirect("/setup");
   const user = await getCurrentUser();
-  if (!user) redirect(ipBlock().blocked ? "/login?reason=network" : hoursBlock().blocked ? "/login?reason=hours" : "/login");
+  if (!user) {
+    redirect(
+      ipBlock().blocked
+        ? "/login?reason=network"
+        : hoursBlock().blocked
+          ? "/login?reason=hours"
+          : quickIdleBlock().blocked
+            ? "/login?reason=quick-idle"
+            : "/login",
+    );
+  }
   const settings = await getSettings();
   if (!user.isDemo && settings.maintenance.mode.enabled && user.role !== "admin") {
     redirect("/maintenance");
@@ -322,6 +460,27 @@ export async function requireSuperAdmin(): Promise<SessionUser> {
   return user;
 }
 
+/** Standard HTTP 403 JSON response when a `quick` PIN session calls a protected endpoint without password confirmation. */
+export function stepUp403Response(message = "Confirm your password to continue."): Response {
+  return Response.json(
+    { error: message, code: STEP_UP_ERROR_CODE },
+    { status: 403, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+/** API guard requiring both module access AND `authLevel === "full"` (returns HTTP 403 `STEP_UP_REQUIRED` for quick sessions). */
+export async function requireApiFullUser(
+  module?: ModuleKey | "admin",
+  message?: string,
+): Promise<{ user: SessionUser } | { error: Response }> {
+  const auth = await requireApiUser(module);
+  if ("error" in auth) return auth;
+  if (auth.user.authLevel !== "full") {
+    return { error: stepUp403Response(message) };
+  }
+  return auth;
+}
+
 /** API guard requiring a real, live (non-demo) administrator. */
 export async function requireApiLiveAdmin(): Promise<{ user: SessionUser } | { error: Response }> {
   const auth = await requireApiUser("admin");
@@ -332,9 +491,19 @@ export async function requireApiLiveAdmin(): Promise<{ user: SessionUser } | { e
   return auth;
 }
 
-/** API guard requiring a real, live Super Administrator. */
-export async function requireApiSuperAdmin(): Promise<{ user: SessionUser } | { error: Response }> {
+/** API guard requiring a real, live administrator with `authLevel === "full"` (returns 403 for quick PIN sessions). */
+export async function requireApiFullLiveAdmin(message?: string): Promise<{ user: SessionUser } | { error: Response }> {
   const auth = await requireApiLiveAdmin();
+  if ("error" in auth) return auth;
+  if (auth.user.authLevel !== "full") {
+    return { error: stepUp403Response(message) };
+  }
+  return auth;
+}
+
+/** API guard requiring a real, live Super Administrator (always requires `authLevel === "full"`). */
+export async function requireApiSuperAdmin(): Promise<{ user: SessionUser } | { error: Response }> {
+  const auth = await requireApiFullLiveAdmin("Confirm your password to manage Super Administrator settings.");
   if ("error" in auth) return auth;
   if (!isSuperAdmin(auth.user)) {
     return { error: Response.json({ error: "Super Administrator access required." }, { status: 403 }) };

@@ -19,6 +19,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LayoutGrid,
+  Lock,
   LogOut,
   MonitorSmartphone,
   Package,
@@ -40,6 +41,7 @@ import {
   X,
 } from "lucide-react";
 import { logoutAction } from "@/lib/auth/actions";
+import { lockSessionAction } from "@/lib/auth/quick-pin-actions";
 import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { LottieIcon } from "@/components/lottie/lottie-icon";
 import { BrandMark } from "@/components/brand-mark";
@@ -106,6 +108,8 @@ export interface ShellUser {
   role: "admin" | "viewer";
   superAdmin?: boolean;
   twoFactor: boolean;
+  hasQuickPin?: boolean;
+  baseAuthLevel?: "full" | "quick";
 }
 
 function useActive() {
@@ -399,22 +403,26 @@ function RailLink({ item, active, collapsed }: { item: NavItem; active: boolean;
 }
 
 function RailButton({ icon, label, collapsed, href, onClick, tone = "plain", fallback }: {
-  icon: "password" | "logout";
+  icon?: "password" | "logout";
   label: string;
   collapsed: boolean;
   href?: string;
   onClick?: () => void;
-  tone?: "plain" | "danger";
+  tone?: "plain" | "danger" | "amber";
   fallback: React.ReactNode;
 }) {
   const [n, setN] = useState(0);
-  const cls = `group relative flex h-9 items-center gap-2.5 rounded-lg text-xs transition-colors ${collapsed ? "w-9 justify-center" : "px-2.5"} ${
-    tone === "danger" ? "text-white/70 hover:bg-danger/25 hover:text-white" : "text-white/70 hover:bg-white/[0.06] hover:text-white"
+  const cls = `group relative flex h-9 items-center gap-2 rounded-lg text-xs transition-colors ${collapsed ? "w-9 justify-center" : "justify-center px-2"} ${
+    tone === "danger"
+      ? "text-white/70 hover:bg-danger/25 hover:text-white"
+      : tone === "amber"
+        ? "text-[#fde68a]/90 hover:bg-white/[0.1] hover:text-[#fde68a]"
+        : "text-white/70 hover:bg-white/[0.06] hover:text-white"
   }`;
   const inner = (
     <>
-      <LottieIcon name={icon} size={16} play={n} strokeWidth={1.75} fallback={fallback} />
-      {!collapsed && label}
+      {icon ? <LottieIcon name={icon} size={16} play={n} strokeWidth={1.75} fallback={fallback} /> : fallback}
+      {!collapsed && <span className="truncate">{label}</span>}
       {collapsed && (
         <span role="tooltip" className="pointer-events-none absolute left-full z-50 ml-3 whitespace-nowrap rounded-md bg-ink px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg group-hover:opacity-100">
           {label}
@@ -557,8 +565,21 @@ export function Rail({ brand, groups, user, collapsed: initiallyCollapsed }: { b
             </span>
           )}
         </div>
-        <div className={collapsed ? "flex flex-col items-center gap-1" : "grid grid-cols-2 gap-1"}>
-          <RailButton icon="password" label="My account" collapsed={collapsed} href="/account" fallback={<KeyRound size={16} />} />
+        <div
+          className={
+            collapsed
+              ? "flex flex-col items-center gap-1"
+              : user.hasQuickPin
+                ? "grid grid-cols-3 gap-1"
+                : "grid grid-cols-2 gap-1"
+          }
+        >
+          <RailButton icon="password" label={user.hasQuickPin ? "Account" : "My account"} collapsed={collapsed} href="/account" fallback={<KeyRound size={16} />} />
+          {user.hasQuickPin && (
+            <form action={lockSessionAction} className="contents">
+              <RailButton label="Lock" collapsed={collapsed} tone="amber" fallback={<Lock size={15} />} />
+            </form>
+          )}
           <form action={logoutAction} className="contents">
             <RailButton icon="logout" label="Sign out" collapsed={collapsed} tone="danger" fallback={<LogOut size={16} />} />
           </form>
@@ -959,18 +980,31 @@ export function BottomTabs({
                 <div className="mb-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.09em] text-ink-3">Appearance</div>
                 <ThemeToggle variant="labeled" />
               </div>
-              <div className="grid grid-cols-2 gap-2 pt-0.5">
+              <div className={`grid gap-2 pt-0.5 ${user.hasQuickPin ? "grid-cols-3" : "grid-cols-2"}`}>
                 <Link
                   href="/account"
-                  className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rule bg-surface px-3 text-xs font-semibold text-ink transition-colors hover:border-brand/50 hover:text-brand-strong active:scale-[0.98]"
+                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rule bg-surface px-2.5 text-xs font-semibold text-ink transition-colors hover:border-brand/50 hover:text-brand-strong active:scale-[0.98]"
                 >
                   <KeyRound size={15} strokeWidth={2} className="shrink-0 text-ink-3" aria-hidden />
-                  <span className="truncate">My account</span>
+                  <span className="truncate">{user.hasQuickPin ? "Account" : "My account"}</span>
                 </Link>
+                {user.hasQuickPin && (
+                  <form action={lockSessionAction} className="contents">
+                    <button
+                      type="submit"
+                      title="Lock screen (keeps Quick PIN active on this device)"
+                      className="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-coconut/40 bg-coconut-soft/65 px-2.5 text-xs font-semibold text-coconut-ink transition-colors hover:bg-coconut-soft active:scale-[0.98]"
+                    >
+                      <Lock size={15} strokeWidth={2} className="shrink-0" aria-hidden />
+                      <span className="truncate">Lock</span>
+                    </button>
+                  </form>
+                )}
                 <form action={logoutAction} className="contents">
                   <button
                     type="submit"
-                    className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-danger/25 bg-danger-soft/65 px-3 text-xs font-semibold text-danger transition-colors hover:bg-danger-soft active:scale-[0.98]"
+                    title={user.hasQuickPin ? "Sign out (also turns off Quick PIN on this device)" : "Sign out"}
+                    className="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-danger/25 bg-danger-soft/65 px-2.5 text-xs font-semibold text-danger transition-colors hover:bg-danger-soft active:scale-[0.98]"
                   >
                     <LogOut size={15} strokeWidth={2} className="shrink-0" aria-hidden />
                     <span className="truncate">Sign out</span>

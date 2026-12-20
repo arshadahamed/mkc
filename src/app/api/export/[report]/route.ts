@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { adminAllowedHere, canAccess, clientIp, figuresHidden, requireApiUser, type SessionUser } from "@/lib/auth/session";
+import { adminAllowedHere, canAccess, clientIp, figuresHidden, requireApiFullUser, type SessionUser } from "@/lib/auth/session";
 import { viewingYear } from "@/lib/fy";
 import { csvCell } from "@/lib/csv";
 import { listMasterPriceEvents } from "@/lib/price-monitor";
@@ -417,7 +417,10 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ report:
   const { report } = await ctx.params;
   const def = REPORTS[report];
   if (!def) return new Response("Unknown report", { status: 404 });
-  const auth = await requireApiUser(Array.isArray(def.module) ? undefined : def.module);
+  const auth = await requireApiFullUser(
+    Array.isArray(def.module) ? undefined : def.module,
+    "Confirm your password before exporting or downloading data.",
+  );
   if ("error" in auth) return auth.error;
   const user = auth.user;
   if (Array.isArray(def.module) && !def.module.some((m) => canAccess(user, m))) {

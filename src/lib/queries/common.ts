@@ -77,11 +77,11 @@ export function periodStart(period: DefaultPeriod, r: DataRange): string {
   }
 }
 
-export async function dateRange(sp: SearchParams) {
+export async function dateRange(sp: SearchParams, defaultPeriod?: DefaultPeriod) {
   const r = await getDataRange();
   let from = str(sp, "from");
   let to = str(sp, "to");
-  if (!isDay(from)) from = periodStart((await getSettings()).defaults.period, r);
+  if (!isDay(from)) from = periodStart(defaultPeriod ?? (await getSettings()).defaults.period, r);
   if (!isDay(to)) to = r.last;
   if (from > to) [from, to] = [to, from];
   return { from, to, data: r };

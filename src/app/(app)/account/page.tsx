@@ -10,6 +10,7 @@ import { Notice, PageHeader, Panel, Tag } from "@/components/ui";
 import { ActionForm } from "@/components/forms";
 import { NewPasswordFields, PasswordInput } from "@/components/password-input";
 import { TwoStepPanel } from "@/components/two-step-panel";
+import { QuickPinSettingsCard } from "@/components/quick-pin-settings";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { DemoModeBanner } from "@/components/demo-mode-banner";
 import { appTime } from "@/lib/format";
@@ -107,7 +108,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const done = checks.filter(Boolean).length;
 
   const recent = (await readActivity(3000))
-    .filter((e) => e.username.toLowerCase() === user.username.toLowerCase() && /signed in|login|password|two-step|recovery|signed out/i.test(e.action))
+    .filter((e) => e.username.toLowerCase() === user.username.toLowerCase() && /signed in|login|password|two-step|recovery|signed out|PIN |Locked screen/i.test(e.action))
     .slice(0, 8);
   const here = await currentDevice();
   const screens = user.role === "admin" ? ["Every screen, plus administration"] : MODULES.filter((m) => user.permissions.includes(m.key)).map((m) => m.label);
@@ -208,6 +209,17 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
               <div className="p-4">
                 <TwoStepPanel enabled={user.twoFactor} enabledAt={full?.totp?.enabledAt} codesLeft={codesLeft} username={user.username} app={full?.totp?.app} product={(await getBrand()).full} />
               </div>
+            </Panel>
+          </section>
+
+          <section id="quick-pin" className="scroll-mt-20">
+            <Panel title="Enable Quick PIN" aside={user.hasQuickPin ? <span className="inline-flex items-center gap-1 text-brand-strong"><ShieldCheck size={14} /> On (this device)</span> : <span className="text-ink-3">This device only</span>}>
+              <QuickPinSettingsCard
+                hasQuickPin={Boolean(user.hasQuickPin)}
+                authLevel={user.authLevel}
+                baseAuthLevel={user.baseAuthLevel}
+                deviceName={here ? here.label ?? deviceSummary(here.info) : undefined}
+              />
             </Panel>
           </section>
         </div>

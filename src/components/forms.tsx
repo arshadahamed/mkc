@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useEffect, useRef, type ReactNode } from "react";
 import type { FormState } from "@/lib/auth/actions";
+import { requestPasswordStepUp } from "@/components/step-up-modal";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
 
@@ -49,6 +50,9 @@ export function ActionForm({
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (state.ok && resetOnSuccess) ref.current?.reset();
+    if (state.stepUp) {
+      requestPasswordStepUp({ reason: state.error });
+    }
   }, [state, resetOnSuccess]);
 
   return (

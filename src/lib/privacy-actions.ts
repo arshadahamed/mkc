@@ -1,7 +1,8 @@
 "use server";
 
 import bcrypt from "bcryptjs";
-import { clientIp, endSession, getCurrentUser } from "@/lib/auth/session";
+import { revalidatePath } from "next/cache";
+import { clientIp, elevateQuickSession, endSession, getCurrentUser } from "@/lib/auth/session";
 import { getSettings, getUserById, logActivity, updateDevice, updateUser } from "@/lib/store";
 
 /**
@@ -31,7 +32,7 @@ export async function hideFiguresAction(): Promise<{ ok: boolean }> {
 const store = globalThis as unknown as { __mkcShowTries?: Map<string, number> };
 const tries = (store.__mkcShowTries ??= new Map<string, number>());
 
-export type ShowResult = { ok: true } | { error: string; signedOut?: boolean };
+export type ShowResult = { ok: true; elevatedUntil?: string } | { error: string; signedOut?: boolean };
 
 export async function showFiguresAction(password: string): Promise<ShowResult> {
   const user = await getCurrentUser();
@@ -62,6 +63,19 @@ export async function showFiguresAction(password: string): Promise<ShowResult> {
 
   tries.delete(key);
   await setHidden(false);
+  let elevatedUntil: string | undefined;
+  if (user.baseAuthLevel === "quick") {
+    elevatedUntil = await elevateQuickSession(user);
+    await logActivity({
+      username: full.username,
+      action: "Password confirmation",
+      detail: "Confirmed password to show hidden figures (elevated Quick PIN session for 10 minutes)",
+      device: user.device?.label,
+      deviceId: user.device?.id,
+      ip,
+    });
+  }
   await logActivity({ username: full.username, action: "Showed hidden figures", ip });
-  return { ok: true };
+  revalidatePath("/", "layout");
+  return { ok: true, ...(elevatedUntil ? { elevatedUntil } : {}) };
 }

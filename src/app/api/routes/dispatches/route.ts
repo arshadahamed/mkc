@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { isSameOrigin, requireApiFullUser, requireApiUser } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import { getDeliveryRoute } from "@/lib/routes-store";
 import { getRouteDispatchManifest } from "@/lib/queries/dispatch";
@@ -158,7 +158,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = await requireApiUser("customers");
+  const auth = await requireApiFullUser("customers", "Confirm your password to delete a dispatch run.");
   if ("error" in auth) return auth.error;
   if (!isSameOrigin(request)) return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });
 

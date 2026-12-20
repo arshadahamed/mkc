@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { adminAllowedHere, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { adminAllowedHere, isSameOrigin, requireApiFullUser, requireApiUser, stepUp403Response } from "@/lib/auth/session";
 import { getSettings, logActivity } from "@/lib/store";
 import {
   DEFAULT_SHOP_LOCATION,
@@ -143,6 +143,9 @@ async function handleUpsert(request: NextRequest) {
     if (auth.user.role !== "admin" || !adminAllowedHere(auth.user)) {
       return Response.json({ error: "Only administrators can change the shop origin location." }, { status: 403 });
     }
+    if (auth.user.authLevel !== "full") {
+      return stepUp403Response("Confirm your password to change the shop HQ origin location.");
+    }
     const name = typeof body.name === "string" && body.name.trim() ? body.name.trim() : DEFAULT_SHOP_LOCATION.name;
     const address = typeof body.address === "string" ? body.address : "";
     const mapsUrl = typeof body.mapsUrl === "string" ? body.mapsUrl : undefined;
@@ -211,7 +214,7 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = await requireApiUser("customers");
+  const auth = await requireApiFullUser("customers", "Confirm your password to delete a saved customer location.");
   if ("error" in auth) return auth.error;
   if (!isSameOrigin(request)) {
     return Response.json({ error: "Cross-origin request blocked." }, { status: 403 });

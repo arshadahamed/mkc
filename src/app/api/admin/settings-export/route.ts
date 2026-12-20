@@ -1,5 +1,5 @@
 import { localDay } from "@/lib/format";
-import { clientIp, figuresHidden, requireApiLiveAdmin } from "@/lib/auth/session";
+import { clientIp, figuresHidden, requireApiFullLiveAdmin } from "@/lib/auth/session";
 import { getSettings, logActivity } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
  * Users, passwords and database credentials are not part of it. Administrators only.
  */
 export async function GET() {
-  const auth = await requireApiLiveAdmin();
+  const auth = await requireApiFullLiveAdmin("Confirm your password before downloading settings backups.");
   if ("error" in auth) return auth.error;
   const user = auth.user;
   // Sales targets and discount limits are figures: not while they're hidden on this device (Ctrl+Shift+H).

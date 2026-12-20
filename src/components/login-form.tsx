@@ -13,6 +13,8 @@ import {
   type DemoWaitInfo,
 } from "@/lib/demo-actions";
 import { authAppName, type AuthApp } from "@/lib/auth/auth-apps";
+import type { LoginQuickPinContext } from "@/lib/auth/quick-pin-actions";
+import { ShuffledPinKeypad } from "@/components/shuffled-pin-keypad";
 import { LottieIcon } from "@/components/lottie/lottie-icon";
 
 type UAData = { platform?: string; mobile?: boolean; getHighEntropyValues?: (h: string[]) => Promise<{ platformVersion?: string; model?: string }> };
@@ -477,17 +479,19 @@ function DemoRequestStep({
   );
 }
 
-/** Two-step sign-in form: password first, then (if turned on) the authenticator code, plus optional Super Admin Demo Mode request flow. */
+/** Two-step sign-in form: Quick PIN keypad first when configured on this device, otherwise normal password + 2FA login, plus optional Demo Mode request flow. */
 export function LoginForm({
   next,
   initialNotice,
   demoRequestEnabled = false,
   initialDemoWait = null,
+  quickPinContext = null,
 }: {
   next?: string;
   initialNotice?: string;
   demoRequestEnabled?: boolean;
   initialDemoWait?: DemoWaitInfo | null;
+  quickPinContext?: LoginQuickPinContext | null;
 }) {
   const [state, action] = useActionState(loginAction, {});
   // The result object that was "backed out of", so the code step closes and the password step shows again.
@@ -495,6 +499,8 @@ export function LoginForm({
   const [notice, setNotice] = useState<string | null>(initialNotice ?? null);
   const [demoView, setDemoView] = useState<"none" | "form" | "waiting">(initialDemoWait ? "waiting" : "none");
   const [demoWait, setDemoWait] = useState<DemoWaitInfo | null>(initialDemoWait);
+  const [pinAvailable, setPinAvailable] = useState<boolean>(Boolean(quickPinContext));
+  const [usePinScreen, setUsePinScreen] = useState<boolean>(Boolean(quickPinContext && !initialDemoWait));
 
   const codeStep = state.step === "code" && state !== dismissed;
   const deviceStep = state.step === "device" && state !== dismissed;
@@ -524,6 +530,25 @@ export function LoginForm({
     );
   }
 
+  if (usePinScreen && pinAvailable && quickPinContext && !codeStep && !deviceStep) {
+    return (
+      <ShuffledPinKeypad
+        context={quickPinContext}
+        next={next}
+        initialNotice={notice}
+        onUsePasswordInstead={() => {
+          setNotice(null);
+          setUsePinScreen(false);
+        }}
+        onRequirePassword={(message) => {
+          setPinAvailable(false);
+          setUsePinScreen(false);
+          setNotice(message);
+        }}
+      />
+    );
+  }
+
   if (deviceStep) {
     return (
       <DeviceStep
@@ -546,6 +571,18 @@ export function LoginForm({
   ) : (
     <div className="flex flex-col gap-4">
       <PasswordStep state={state === dismissed ? {} : state} action={action} next={next} notice={notice} />
+      {pinAvailable && quickPinContext && (
+        <button
+          type="button"
+          onClick={() => {
+            setNotice(null);
+            setUsePinScreen(true);
+          }}
+          className="cursor-pointer text-center text-xs font-semibold text-brand-strong hover:underline"
+        >
+          Back to Quick PIN for {quickPinContext.displayName}
+        </button>
+      )}
       {demoRequestEnabled && (
         <div className="border-t border-rule/80 pt-3.5">
           <button

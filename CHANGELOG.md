@@ -14,6 +14,22 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.9.0] - 2026-12-20
+
+### Added
+- **Device-Bound 4-Digit Quick PIN & CSPRNG Shuffled Keypad** (`Settings → Security → "Enable Quick PIN"`, `/account#quick-pin`, `/login`, `src/lib/auth/quick-pin-policy.ts`, `src/lib/auth/quick-pin-store.ts`, `src/lib/auth/quick-pin-actions.ts`, `src/components/shuffled-pin-keypad.tsx`, `src/components/quick-pin-settings.tsx`):
+  - Added per-device 4-digit Quick PIN setup (requires full password login, password re-entry, and double PIN confirmation; blocks repeated digits `0000`–`9999` and ascending/descending sequences `0123`, `1234`…`9876`).
+  - Added a mobile-friendly 3×4 on-screen keypad (`0–9`, `Clear`, `Back`) shuffled with `crypto.getRandomValues` + unbiased Fisher–Yates on every open and after every wrong attempt, showing 4 masked dots only, blocking physical keyboard digit entry/paste/autocomplete, and auto-submitting on the 4th digit in a single request.
+  - Stored only SHA-256 `tokenHash` (matching an `httpOnly`, `SameSite=Lax`, `Secure`/`__Host-` device cookie) and `bcrypt` (cost 12) `pinHash` in `data/quick-pins.json`, with 5-wrong-attempt auto-disable, 30-day full-login freshness, **Lock** button (keeps PIN) vs **Sign out** (revokes PIN), password-change / sign-out-all revocation across all devices, and full audit logging (`PIN enabled`, `PIN disabled`, `PIN success`, `PIN failure`, `PIN lockout`, `Password confirmation`).
+- **Limited Quick Session (`auth_level: "quick"`) & 10-Minute Password Step-Up** (`src/lib/auth/token.ts`, `src/lib/auth/session.ts`, `src/components/step-up-modal.tsx`, `src/components/idle-watch.tsx`):
+  - Enforced backend `403 STEP_UP_REQUIRED` restrictions on `quick` sessions across all exports/downloads, hidden figure & purchase-cost reveals, password/profile/2FA/PIN/admin/SMS/push/DB settings, payment/cheque/day-close mutations, and `DELETE` endpoints, plus a 15-minute server- and client-enforced inactivity lock.
+  - Added a global **"Confirm your password"** step-up modal that elevates a `quick` session to `full` for **10 minutes** before automatically dropping back to `quick`.
+
+### Changed
+- **Default Post-Login Dashboard Period Set to Latest Day** (`src/app/(app)/dashboard/page.tsx`, `src/lib/queries/common.ts`, `src/lib/auth/session.ts`, `src/lib/store.ts`):
+  - Updated post-login default start screens to `/dashboard` and set the Dashboard's default date filter to **Latest day** (`period: "day"`).
+
+---
 ## [1.8.0] - 2026-12-20
 
 ### Added

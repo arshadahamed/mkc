@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Eye, Fingerprint, Lock } from "lucide-react";
+import { requestPasswordStepUp } from "@/components/step-up-modal";
 import type { CostIdleDisplay } from "@/lib/cost-code";
 import { money } from "@/lib/format";
 
@@ -20,6 +21,8 @@ export interface HoldToRevealCostProps {
   priceLabel?: string;
   /** Compact size for dense tables. */
   compact?: boolean;
+  /** True when the user's role can view cost, but they signed in with Quick PIN and must confirm their password first. */
+  requiresStepUp?: boolean;
   /** Optional class override. */
   className?: string;
 }
@@ -37,6 +40,7 @@ export function HoldToRevealCost({
   idleDisplay = "masked",
   priceLabel = "Cost",
   compact = false,
+  requiresStepUp = false,
   className = "",
 }: HoldToRevealCostProps) {
   const [phase, setPhase] = useState<"idle" | "charging" | "revealed">("idle");
@@ -74,6 +78,28 @@ export function HoldToRevealCost({
   }, [stop]);
 
   if (!canRevealAnything) {
+    if (requiresStepUp) {
+      return (
+        <button
+          type="button"
+          data-compact={compact ? "true" : undefined}
+          onClick={(e) => {
+            e.stopPropagation();
+            requestPasswordStepUp({
+              reason: `Confirm your password to reveal ${priceLabel.toLowerCase()} and margin data.`,
+            });
+          }}
+          aria-label={`Confirm password to reveal ${priceLabel.toLowerCase()}`}
+          title="Quick PIN session: confirm password to unlock cost prices for 10 minutes"
+          className={`hold-cost-pill cursor-pointer ${className}`}
+        >
+          <span className="relative z-10 inline-flex items-center gap-1.5 text-coconut-ink">
+            <Lock size={compact ? 11 : 12} className="shrink-0" aria-hidden />
+            <span className="text-[0.68rem] font-semibold">Password</span>
+          </span>
+        </button>
+      );
+    }
     return (
       <span className={`inline-flex items-center gap-1 text-xs text-ink-3/60 ${className}`}>
         <span>—</span>

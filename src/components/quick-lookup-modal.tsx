@@ -22,6 +22,7 @@ import {
 import type { CostIdleDisplay, CostRevealMode } from "@/lib/cost-code";
 import type { QuickCustomerSummary, QuickLookupScope } from "@/lib/queries/quick-lookup";
 import { HoldToRevealCost } from "@/components/hold-to-reveal-cost";
+import { STEP_UP_CONFIRMED_EVENT } from "@/components/step-up-modal";
 import { date, int, money, qty } from "@/lib/format";
 import { conversionText, hasAltUnit } from "@/lib/units";
 
@@ -115,6 +116,7 @@ interface InitPayload {
   suppliers: SupplierOpt[];
   priceLabels: { list: string; counter: string; loose: string; purchase: string };
   costPolicy: CostPolicyClient;
+  costLockedByQuickPin?: boolean;
   canSeeCustomers: boolean;
   canOpenItems: boolean;
   canOpenSales: boolean;
@@ -156,6 +158,7 @@ interface SearchPayload {
   customerLimitPct: number | null;
   customerSummary: QuickCustomerSummary | null;
   costPolicy: CostPolicyClient;
+  costLockedByQuickPin?: boolean;
 }
 
 const norm = (s: string) =>
@@ -170,6 +173,7 @@ export function QuickLookupModal() {
   const [init, setInit] = useState<InitPayload | null>(null);
   const [initError, setInitError] = useState<string | null>(null);
   const [lockedMsg, setLockedMsg] = useState<string | null>(null);
+  const [stepUpTick, setStepUpTick] = useState(0);
 
   const [q, setQ] = useState("");
   const [party, setParty] = useState<number>(0);
@@ -205,9 +209,12 @@ export function QuickLookupModal() {
     };
     window.addEventListener(OPEN_EVENT, onOpenEvent);
     window.addEventListener("keydown", onKeyDown);
+    const onStepUpConfirmed = () => setStepUpTick((n) => n + 1);
+    window.addEventListener(STEP_UP_CONFIRMED_EVENT, onStepUpConfirmed);
     return () => {
       window.removeEventListener(OPEN_EVENT, onOpenEvent);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(STEP_UP_CONFIRMED_EVENT, onStepUpConfirmed);
     };
   }, []);
 
@@ -263,7 +270,7 @@ export function QuickLookupModal() {
     return () => {
       active = false;
     };
-  }, [open]);
+  }, [open, stepUpTick]);
 
   // Debounced live product + customer discount search
   const runSearch = useCallback(
@@ -318,7 +325,7 @@ export function QuickLookupModal() {
       void runSearch({ q, party, supplier, inStock, scope });
     }, q ? 170 : 20);
     return () => window.clearTimeout(t);
-  }, [open, lockedMsg, q, party, supplier, inStock, scope, runSearch]);
+  }, [open, lockedMsg, q, party, supplier, inStock, scope, stepUpTick, runSearch]);
 
   const selectedCustomer = useMemo(
     () => (party > 0 ? init?.customers.find((c) => c.code === party) ?? null : null),
@@ -342,7 +349,8 @@ export function QuickLookupModal() {
   if (!open || typeof document === "undefined") return null;
 
   const costPolicy = data?.costPolicy ?? init?.costPolicy;
-  const showCostCol = Boolean(costPolicy && (costPolicy.canRevealCode || costPolicy.canRevealPrice));
+  const costLockedByQuickPin = Boolean(data?.costLockedByQuickPin ?? init?.costLockedByQuickPin);
+  const showCostCol = Boolean(costPolicy && (costPolicy.canRevealCode || costPolicy.canRevealPrice || costLockedByQuickPin));
   const labels = init?.priceLabels ?? { list: "List price (MRP)", counter: "Counter price", loose: "Loose price", purchase: "Purchase price" };
   const items = data?.items ?? [];
 
@@ -750,6 +758,7 @@ export function QuickLookupModal() {
                                     compareRate={effectiveSellRate}
                                     idleDisplay={costPolicy?.idleDisplay ?? "masked"}
                                     priceLabel={labels.purchase}
+                                    requiresStepUp={costLockedByQuickPin}
                                     compact
                                   />
                                 </td>
@@ -885,6 +894,7 @@ export function QuickLookupModal() {
                                 compareRate={effectiveSellRate}
                                 idleDisplay={costPolicy?.idleDisplay ?? "masked"}
                                 priceLabel={labels.purchase}
+                                requiresStepUp={costLockedByQuickPin}
                               />
                             )}
                           </div>

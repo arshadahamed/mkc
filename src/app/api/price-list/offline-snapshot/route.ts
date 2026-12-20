@@ -1,4 +1,4 @@
-import { figuresHidden, requireApiUser } from "@/lib/auth/session";
+import { figuresHidden, requireApiFullUser } from "@/lib/auth/session";
 import { getSettings } from "@/lib/store";
 import { listItems } from "@/lib/queries/items";
 
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
  * Purchase prices are NEVER included in offline snapshots regardless of user role.
  */
 export async function GET() {
-  const auth = await requireApiUser("pricelist");
+  const auth = await requireApiFullUser("pricelist", "Confirm your password before downloading an offline price snapshot.");
   if ("error" in auth) return auth.error;
 
   const settings = await getSettings();
