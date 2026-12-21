@@ -15,6 +15,8 @@ import {
   DEFAULT_SMS_EVENTS,
   DEFAULT_SMS_TEMPLATES,
   SMS_EVENT_KEYS,
+  SMS_MAX_PER_DAY_DEFAULT,
+  normalizeSmsMaxPerDay,
   type SmsEventKey,
 } from "@/lib/sms-templates";
 import { DEFAULT_DEMO_MODE_SETTINGS, normalizeDemoModeSettings, type DemoModeSettings } from "@/lib/demo-mode";
@@ -384,6 +386,8 @@ export interface SmsSettings {
   enabled: boolean;
   /** Optional mobile number for owner-facing SMS events such as End-of-Day Z-Report. */
   ownerPhone: string;
+  /** Spend cap: at most this many automatic SMS are sent per day (test and manual resends don't count). */
+  maxPerDay: number;
   /** Per-event automatic SMS toggles (every event starts false). */
   events: Record<SmsEventKey, boolean>;
   /** Editable SMS template string per event. */
@@ -803,6 +807,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sms: {
     enabled: false,
     ownerPhone: "",
+    maxPerDay: SMS_MAX_PER_DAY_DEFAULT,
     events: { ...DEFAULT_SMS_EVENTS },
     templates: { ...DEFAULT_SMS_TEMPLATES },
   },
@@ -879,6 +884,7 @@ function withDefaults(raw: Partial<Settings>): Settings {
     sms: {
       enabled: Boolean(raw.sms?.enabled),
       ownerPhone: typeof raw.sms?.ownerPhone === "string" ? raw.sms.ownerPhone.trim().slice(0, 40) : d.sms.ownerPhone,
+      maxPerDay: normalizeSmsMaxPerDay(raw.sms?.maxPerDay),
       events: Object.fromEntries(
         SMS_EVENT_KEYS.map((k) => [k, Boolean(raw.sms?.events?.[k])]),
       ) as Record<SmsEventKey, boolean>,

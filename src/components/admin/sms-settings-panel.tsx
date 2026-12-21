@@ -21,6 +21,9 @@ import {
   DEFAULT_SMS_TEMPLATES,
   SMS_EVENTS,
   SMS_EVENT_MAP,
+  SMS_MAX_PER_DAY_DEFAULT,
+  SMS_MAX_PER_DAY_MAX,
+  SMS_MAX_PER_DAY_MIN,
   measureSms,
   previewSmsTemplate,
   validateSmsTemplate,
@@ -58,6 +61,7 @@ export function SmsSettingsPanel({
   // Master & per-event switches draft state
   const [enabled, setEnabled] = useState<boolean>(initialSms.enabled);
   const [ownerPhone, setOwnerPhone] = useState<string>(initialSms.ownerPhone);
+  const [maxPerDay, setMaxPerDay] = useState<string>(String(initialSms.maxPerDay ?? SMS_MAX_PER_DAY_DEFAULT));
   const [events, setEvents] = useState<Record<SmsEventKey, boolean>>(initialSms.events);
   const [savingSwitches, setSavingSwitches] = useState(false);
   const [switchesNotice, setSwitchesNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
@@ -187,6 +191,7 @@ export function SmsSettingsPanel({
           kind: "save-settings",
           enabled,
           ownerPhone: ownerPhone.trim(),
+          maxPerDay: Number(maxPerDay),
           events,
         }),
       });
@@ -202,10 +207,11 @@ export function SmsSettingsPanel({
       setSavedSms(data.sms);
       setEnabled(data.sms.enabled);
       setOwnerPhone(data.sms.ownerPhone);
+      setMaxPerDay(String(data.sms.maxPerDay));
       setEvents(data.sms.events);
       setSwitchesNotice({
         tone: "ok",
-        text: `Saved SMS switches (Master ${data.sms.enabled ? "ON" : "OFF"} · ${SMS_EVENTS.filter((e) => data.sms!.events[e.key]).length} event(s) active).`,
+        text: `Saved SMS switches (Master ${data.sms.enabled ? "ON" : "OFF"} · ${SMS_EVENTS.filter((e) => data.sms!.events[e.key]).length} event(s) active · at most ${data.sms.maxPerDay} per day).`,
       });
     } catch {
       setSwitchesNotice({ tone: "err", text: "Network error while saving SMS switches." });
@@ -543,6 +549,25 @@ export function SmsSettingsPanel({
               />
               <span className="mt-1 block text-[0.7rem] text-ink-3">
                 Used when &ldquo;End-of-Day Z-Report signed off&rdquo; is enabled. Falls back to Business Phone if blank.
+              </span>
+
+              <label className="mt-3 block font-semibold text-ink" htmlFor="sms-max-per-day">
+                Daily limit for automatic SMS
+              </label>
+              <input
+                id="sms-max-per-day"
+                type="number"
+                inputMode="numeric"
+                min={SMS_MAX_PER_DAY_MIN}
+                max={SMS_MAX_PER_DAY_MAX}
+                step={1}
+                value={maxPerDay}
+                onChange={(e) => setMaxPerDay(e.target.value)}
+                className="field-input mt-1.5 h-9 w-full text-xs"
+              />
+              <span className="mt-1 block text-[0.7rem] text-ink-3">
+                Once this many automatic messages have gone out today, the rest wait in SMS history as failed (send them by hand
+                with Resend). Test messages and resends don&rsquo;t count.
               </span>
             </div>
           </div>

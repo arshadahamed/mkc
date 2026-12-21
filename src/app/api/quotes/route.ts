@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { canAccess, isSameOrigin, requireApiFullUser, requireApiUser } from "@/lib/auth/session";
+import { canAccess, isSameOrigin, requireApiFullUser, requireApiUser, type SessionUser } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import {
   QUOTE_STATUSES,
@@ -15,8 +15,9 @@ import { triggerSmsForQuote } from "@/lib/sms-service";
 
 export const dynamic = "force-dynamic";
 
-function canQuotes(user: { role: string; permissions: string[] }) {
-  return user.role === "admin" || canAccess(user as never, "pricelist") || canAccess(user as never, "customers") || canAccess(user as never, "sales");
+/** Quotes follow the screens they come from. canAccess already lets administrators in, but still applies this device's screen limits. */
+function canQuotes(user: SessionUser) {
+  return canAccess(user, "pricelist") || canAccess(user, "customers") || canAccess(user, "sales");
 }
 
 export async function GET() {

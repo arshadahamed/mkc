@@ -175,10 +175,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const negativeStockEnabled =
     !viewing &&
     settings.negativeStockAlerts.enabled &&
-    (user.role === "admin" || canAccess(user, "items") || canAccess(user, "sales")) &&
+    (canAccess(user, "items") || canAccess(user, "sales")) &&
     (settings.negativeStockAlerts.audience === "everyone" || user.role === "admin");
   const canQuickLookup =
-    user.role === "admin" ||
     canAccess(user, "pricelist") ||
     canAccess(user, "items") ||
     canAccess(user, "customers") ||

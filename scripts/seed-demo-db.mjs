@@ -12,6 +12,8 @@
  *   node scripts/seed-demo-db.mjs --seed-json         # Also backup data/ and write matching demo JSONs
  *   node scripts/seed-demo-db.mjs --switch            # Also switch data/connection.json to BusyComp_Demo_2026
  *   node scripts/seed-demo-db.mjs --switch --seed-json
+ *     --seed-json replaces data/users.json with demo accounts (one-time random passwords, printed once); when real
+ *     accounts exist it refuses unless --replace-live-users is also given.
  *   node scripts/seed-demo-db.mjs --add-live-sale     # Insert 1 fresh demo sale (triggers live sale popup!)
  *   node scripts/seed-demo-db.mjs --db BusyComp_Demo_2026
  */
@@ -117,6 +119,38 @@ if (TARGET_DB.toLowerCase() === "busycomp0021_db12026") {
   console.error("REFUSED: Will never write to BusyComp0021_db12026.");
   process.exit(1);
 }
+
+// ---------- LIVE ACCOUNTS GUARD ----------
+// --seed-json replaces data/users.json (the accounts that sign in to this website, including on the public address)
+// with two demo accounts. When real accounts are there, that needs an explicit --replace-live-users: they are backed
+// up first and come back with `npm run demo:restore-live`, but until then only the demo accounts can sign in.
+const REPLACE_LIVE_USERS = hasFlag("--replace-live-users");
+function liveAccountCount() {
+  try {
+    const users = JSON.parse(fs.readFileSync(path.join(DATA_DIR, "users.json"), "utf8"));
+    return Array.isArray(users) ? users.filter((u) => u && typeof u.id === "string" && !u.id.startsWith("demo-user-")).length : 0;
+  } catch {
+    return 0;
+  }
+}
+if (DO_JSON && !SANDBOX_ONLY && !ADD_LIVE_SALE && !REPLACE_LIVE_USERS) {
+  const live = liveAccountCount();
+  if (live > 0) {
+    console.error(
+      `REFUSED: data/users.json has ${live} real account${live === 1 ? "" : "s"}. --seed-json would replace them with demo accounts\n` +
+        "until `npm run demo:restore-live`. To do that on purpose, add --replace-live-users\n" +
+        "(e.g. node scripts/seed-demo-db.mjs --switch --seed-json --replace-live-users).\n" +
+        "For Demo Mode inside the live site, use `npm run demo:sandbox` instead: it never touches live accounts.",
+    );
+    process.exit(1);
+  }
+}
+
+/** One-time random demo passwords (never written anywhere except as bcrypt hashes; printed once at the end). */
+const DEMO_PASSWORDS = {
+  admin: crypto.randomBytes(12).toString("base64url"),
+  staff: crypto.randomBytes(12).toString("base64url"),
+};
 
 // ---------- SQL Server connection helper ----------
 
@@ -2002,7 +2036,7 @@ function seedCompanionJsonFiles(ds, { dir = DATA_DIR, isSandbox = false } = {}) 
   const nowIso = new Date().toISOString();
   const bcrypt = require("bcryptjs");
 
-  // 0. Demo Users (`admin` / `admin@123` + `staff` / `staff@123`), clean Devices & Demo-friendly Settings
+  // 0. Demo Users (`admin` + `staff`, one-time random passwords printed at the end), clean Devices & Demo-friendly Settings
   if (!isSandbox) {
     const allModules = [
       "customers", "pricelist", "dashboard", "sales", "vouchers",
@@ -2013,7 +2047,7 @@ function seedCompanionJsonFiles(ds, { dir = DATA_DIR, isSandbox = false } = {}) 
         id: "demo-user-admin",
         username: "admin",
         displayName: "Demo Admin",
-        passwordHash: bcrypt.hashSync("admin@123", 10),
+        passwordHash: bcrypt.hashSync(DEMO_PASSWORDS.admin, 10),
         role: "admin",
         superAdmin: true,
         permissions: allModules,
@@ -2027,7 +2061,7 @@ function seedCompanionJsonFiles(ds, { dir = DATA_DIR, isSandbox = false } = {}) 
         id: "demo-user-staff",
         username: "staff",
         displayName: "Counter Staff (Demo)",
-        passwordHash: bcrypt.hashSync("staff@123", 10),
+        passwordHash: bcrypt.hashSync(DEMO_PASSWORDS.staff, 10),
         role: "viewer",
         permissions: ["customers", "pricelist", "dashboard", "sales", "items"],
         active: true,
@@ -2895,7 +2929,12 @@ async function main() {
     }
     if (DO_JSON) {
       seedCompanionJsonFiles(ds);
-      console.log("Seeded companion demo JSON files (demo login admin/admin@123, locations, routes, dispatches, quotes, CRM, cheques, POs, day-closes, price-monitor).");
+      console.log("Seeded companion demo JSON files (demo logins, locations, routes, dispatches, quotes, CRM, cheques, POs, day-closes, price-monitor).");
+      console.log(
+        "\nDemo sign-in (shown once, saved nowhere; run the seeder again for new ones):\n" +
+          `  admin  /  ${DEMO_PASSWORDS.admin}   (Super Administrator)\n` +
+          `  staff  /  ${DEMO_PASSWORDS.staff}   (viewer)`,
+      );
     }
     if (DO_SWITCH) {
       switchConnectionToDemo();

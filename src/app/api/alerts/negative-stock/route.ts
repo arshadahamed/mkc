@@ -57,8 +57,7 @@ export async function GET(request: NextRequest) {
   const auth = await requireApiUser(undefined, { touchQuickActivity: false });
   if ("error" in auth) return auth.error;
 
-  const hasPermission =
-    auth.user.role === "admin" || canAccess(auth.user, "items") || canAccess(auth.user, "sales");
+  const hasPermission = canAccess(auth.user, "items") || canAccess(auth.user, "sales");
   if (!hasPermission) {
     return Response.json(
       { error: "You don't have access to stock or sales alerts." },

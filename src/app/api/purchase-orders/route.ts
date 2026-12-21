@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { canAccess, isSameOrigin, requireApiFullUser, requireApiUser } from "@/lib/auth/session";
+import { canAccess, isSameOrigin, requireApiFullUser, requireApiUser, type SessionUser } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import {
   PO_STATUSES,
@@ -17,8 +17,9 @@ import { triggerSmsForPurchaseOrder } from "@/lib/sms-service";
 
 export const dynamic = "force-dynamic";
 
-function canSuppliers(user: { role: string; permissions: string[] }) {
-  return user.role === "admin" || canAccess(user as never, "vouchers") || canAccess(user as never, "items") || canAccess(user as never, "accounts");
+/** Suppliers & purchase orders follow the screens they come from. canAccess already lets administrators in, but still applies this device's screen limits. */
+function canSuppliers(user: SessionUser) {
+  return canAccess(user, "vouchers") || canAccess(user, "items") || canAccess(user, "accounts");
 }
 
 export async function GET() {

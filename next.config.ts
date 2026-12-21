@@ -26,18 +26,54 @@ const APP_VERSION = readPackageVersion();
 const APP_BUILD = readGitShortSha();
 const APP_BUILD_DATE = new Date().toISOString().slice(0, 10);
 
+function hostOf(raw: string | undefined): string {
+  if (!raw) return "";
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The addresses the development server answers fully, besides localhost: this PC and the shop network.
+ * The public address (PUBLIC_APP_URL, e.g. busy.mkctc.cc) is left out on purpose: the dev server shows source code,
+ * stack traces and a live-reload channel, so the internet should only ever reach the production build (start-app.ps1).
+ * ALLOW_PUBLIC_DEV=true adds it back for a short test.
+ */
 function devOrigins(): string[] {
-  const origins = new Set(["127.0.0.1", "192.168.*.*", "busy.mkctc.cc"]);
-  for (const raw of [process.env.PUBLIC_APP_URL, process.env.LOCAL_APP_URL]) {
-    if (!raw) continue;
-    try {
-      const host = new URL(raw).hostname;
-      if (host && host !== "localhost") origins.add(host);
-    } catch {
-      // ignore invalid URL
-    }
+  const origins = new Set(["127.0.0.1", "192.168.*.*"]);
+  const local = hostOf(process.env.LOCAL_APP_URL);
+  if (local && local !== "localhost") origins.add(local);
+  if (process.env.ALLOW_PUBLIC_DEV === "true") {
+    const publicHost = hostOf(process.env.PUBLIC_APP_URL) || "busy.mkctc.cc";
+    origins.add(publicHost);
   }
   return [...origins];
+}
+
+/**
+ * Full Content-Security-Policy, sent as Report-Only for now: the browser console lists anything it would block, without
+ * blocking it. Once a few days of normal use show no reports, it can replace the enforced policy below.
+ * Next.js injects inline scripts without nonces, so 'unsafe-inline' stays for scripts; dev mode also needs 'unsafe-eval'.
+ */
+function reportOnlyCsp(): string {
+  const dev = process.env.NODE_ENV !== "production";
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-src https://www.google.com https://maps.google.com",
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join("; ");
 }
 
 const nextConfig: NextConfig = {
@@ -56,8 +92,8 @@ const nextConfig: NextConfig = {
   // Development only (`npm run dev`): the addresses people open the dev server by, besides localhost. Next.js refuses
   // its dev scripts and live connection to any other address, and then pages never become interactive there (buttons
   // such as "Show figures" do nothing). 127.0.0.1 has separate cookies from localhost; 192.168.*.* is the shop
-  // network (phones and other PCs); PUBLIC_APP_URL is the public address. The production build (`npm start`) doesn't
-  // need this list.
+  // network (phones and other PCs). The public address is not on the list (see devOrigins). The production build
+  // (`npm start`) doesn't need this list.
   allowedDevOrigins: devOrigins(),
   // Development only: don't print server action arguments in the terminal. They include passwords (showing hidden
   // figures, changing a password) and would otherwise appear there in plain text.
@@ -72,6 +108,7 @@ const nextConfig: NextConfig = {
           // Nobody can show these pages inside a frame (stops click-jacking of the sign-in form).
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+          { key: "Content-Security-Policy-Report-Only", value: reportOnlyCsp() },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "same-origin" },
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },

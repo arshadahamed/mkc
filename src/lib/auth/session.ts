@@ -33,6 +33,8 @@ import { ipMatchesAllowlist } from "./ip-fence";
 import { deviceSummary } from "@/lib/device-info";
 import { touchPresence } from "@/lib/presence";
 import { isSuperAdmin } from "./super-admin";
+import { secureCookie } from "./cookie-secure";
+import { clientAddressFrom } from "./client-address";
 
 /** What a page knows about the device the user is on (from the device approval list). */
 export interface SessionDevice {
@@ -116,7 +118,7 @@ export async function startSession(
   jar.set(sessionCookieName(), token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.COOKIE_SECURE === "true",
+    secure: await secureCookie(),
     path: "/",
     maxAge: hours * 3600,
   });
@@ -166,7 +168,7 @@ export async function startDemoSession(ctx: Pick<ActiveDemoContext, "requestId" 
   jar.set(demoSessionCookieName(), token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.COOKIE_SECURE === "true",
+    secure: await secureCookie(),
     path: "/",
     maxAge: remainingSec,
   });
@@ -347,7 +349,7 @@ export async function startPending(user: AppUser, next: string) {
   (await cookies()).set(pendingCookieName(), token, {
     httpOnly: true,
     sameSite: "strict",
-    secure: process.env.COOKIE_SECURE === "true",
+    secure: await secureCookie(),
     path: "/",
     maxAge: 5 * 60,
   });
@@ -548,15 +550,12 @@ export async function requireApiSuperAdmin(): Promise<{ user: SessionUser } | { 
 }
 
 /**
- * Client address for the activity log only (never for security decisions).
- * Forwarding headers can be forged by any client, so they are read only when the app sits
- * behind a reverse proxy you control (TRUST_PROXY=true); then the last hop, which that proxy
- * appended, is used.
+ * The visitor's address, for the activity log, the viewer network IP fence and sign-in throttling.
+ * Forwarding headers are read only behind a reverse proxy you control (TRUST_PROXY=true); with EDGE_SHARED_SECRET
+ * set, Cloudflare's address is believed only on requests proven to come through Cloudflare (see client-address.ts).
  */
 export async function clientIp(): Promise<string> {
-  if (process.env.TRUST_PROXY !== "true") return "direct";
-  const h = await headers();
-  return h.get("cf-connecting-ip")?.trim() || h.get("x-forwarded-for")?.split(",").at(-1)?.trim() || h.get("x-real-ip") || "unknown";
+  return clientAddressFrom(await headers());
 }
 
 /**

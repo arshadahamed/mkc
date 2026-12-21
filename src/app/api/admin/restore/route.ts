@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { NextRequest } from "next/server";
 import { clientIp, isSameOrigin, requireApiLiveAdmin, stepUp403Response } from "@/lib/auth/session";
+import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { hasSuperAdmin, listYears, logActivity, saveYear } from "@/lib/store";
 import { getConnectionSettings } from "@/lib/connection";
 import { fyLabel, yearFromName } from "@/lib/fy";
@@ -38,6 +39,8 @@ async function admin(request: NextRequest) {
   const auth = await requireApiLiveAdmin();
   if ("error" in auth) return { error: Response.json({ error: auth.error.status === 401 ? "Sign in again." : "Only administrators can restore backups, from a device allowed to use administration." }, { status: auth.error.status }) };
   if (auth.user.authLevel !== "full") return { error: stepUp403Response("Confirm your password to manage database backups and restores.") };
+  // Restoring replaces the whole BUSY database on this PC, so it is kept to the Super Administrator.
+  if (!isSuperAdmin(auth.user)) return { error: Response.json({ error: "Only the Super Administrator can restore database backups." }, { status: 403 }) };
   const user = auth.user;
   if (request.method !== "GET" && !isSameOrigin(request)) {
     return { error: Response.json({ error: "Cross-site request refused." }, { status: 403 }) };

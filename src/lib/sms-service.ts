@@ -8,6 +8,7 @@ import { date as fmtDate, localDay, money } from "@/lib/format";
 import { computeBusyTendered, computeSaleBalance } from "@/lib/live-sale-math";
 import { getSettings, logActivity } from "@/lib/store";
 import { activeSandboxDataDir, getActiveDemoContext } from "@/lib/demo-context";
+import { isPrivateOrLoopbackHost } from "@/lib/net/private-address";
 import {
   SMS_EVENT_MAP,
   hasUnfilledPlaceholders,
@@ -84,6 +85,8 @@ interface SmsHistoryStoreFile {
     saleVchCode?: number;
     receiptVchCode?: number;
   };
+  /** Automatic SMS handed to the gateway today (the daily spend cap, Settings > SMS). */
+  daily?: { day: string; count: number };
 }
 
 /* ---------- Test Transport Injection & Process State ---------- */
@@ -127,39 +130,6 @@ interface SmsEnvCredentials {
   baseUrlError: string | null;
 }
 
-function isPrivateHost(rawHost: string): boolean {
-  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
-  if (!host) return true;
-  if (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    host === "::1" ||
-    host === "::" ||
-    host === "0.0.0.0" ||
-    host.startsWith("fe80:") ||
-    host.startsWith("fc") ||
-    host.startsWith("fd")
-  ) {
-    return true;
-  }
-  if (host.startsWith("::ffff:")) {
-    const tail = host.slice(7);
-    return tail.includes(":") ? true : isPrivateHost(tail);
-  }
-  if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) return true;
-  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4) {
-    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-  }
-  return false;
-}
-
 export function validateTextLkBaseUrl(rawUrl: string): string | null {
   const trimmed = rawUrl.trim().replace(/\/+$/, "");
   if (!trimmed) return "TEXTLK_BASE_URL cannot be empty.";
@@ -178,7 +148,7 @@ export function validateTextLkBaseUrl(rawUrl: string): string | null {
   if (/\/api\/http(\/|$)/i.test(parsed.pathname)) {
     return "Text.lk HTTP query-string API (/api/http/) is blocked for security; use v3 (/api/v3).";
   }
-  if (isPrivateHost(parsed.hostname)) {
+  if (isPrivateOrLoopbackHost(parsed.hostname)) {
     return "TEXTLK_BASE_URL cannot target localhost, private LAN, or link-local addresses.";
   }
   return null;
@@ -386,6 +356,9 @@ async function readStoreUnsafe(): Promise<SmsHistoryStoreFile> {
       entries: Array.isArray(parsed.entries) ? parsed.entries : [],
       dedupKeys: parsed.dedupKeys && typeof parsed.dedupKeys === "object" ? parsed.dedupKeys : {},
       watermarks: parsed.watermarks && typeof parsed.watermarks === "object" ? parsed.watermarks : {},
+      ...(parsed.daily && typeof parsed.daily.day === "string" && Number.isFinite(parsed.daily.count)
+        ? { daily: { day: parsed.daily.day, count: parsed.daily.count } }
+        : {}),
     };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
@@ -409,6 +382,7 @@ async function writeStoreUnsafe(store: SmsHistoryStoreFile): Promise<void> {
     entries: store.entries.slice(0, MAX_HISTORY_ENTRIES),
     dedupKeys: trimDedupKeys(store.dedupKeys),
     watermarks: store.watermarks,
+    ...(store.daily ? { daily: store.daily } : {}),
   };
   const tmp = `${dest}.${process.pid}.${Date.now()}.${randomUUID().slice(0, 6)}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(normalized, null, 2), "utf8");
@@ -447,6 +421,22 @@ async function claimDedupKey(dedupKey: string): Promise<boolean> {
   } finally {
     inFlightKeys.delete(dedupKey);
   }
+}
+
+/**
+ * Takes one slot of today's automatic SMS allowance. Returns false (and takes nothing) once `maxPerDay` automatic
+ * messages have gone to the gateway today, so a runaway trigger or a flood of vouchers can't run up the bill.
+ */
+async function claimDailySend(maxPerDay: number): Promise<boolean> {
+  return serial(async () => {
+    const store = await readStoreUnsafe();
+    const today = localDay();
+    const used = store.daily?.day === today ? store.daily.count : 0;
+    if (used >= maxPerDay) return false;
+    store.daily = { day: today, count: used + 1 };
+    await writeStoreUnsafe(store);
+    return true;
+  });
 }
 
 async function appendHistoryEntry(entry: SmsHistoryEntry): Promise<SmsHistoryEntry> {
@@ -708,6 +698,35 @@ export async function sendEventSms(input: SendEventSmsInput): Promise<SendEventS
         resendCount: 0,
       });
       return { action: "failed", entry: failedEntry };
+    }
+
+    if (!(await claimDailySend(settings.sms.maxPerDay))) {
+      // Kept as "failed" so an administrator can still send it by hand with Resend in SMS history.
+      const cappedEntry = await appendHistoryEntry({
+        id: randomUUID(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        event: input.event,
+        eventLabel: def.label,
+        recordKey,
+        dedupKey,
+        partyCode: input.partyCode ?? null,
+        partyName: input.partyName?.trim() || null,
+        rawPhone: resolvedRawPhone || null,
+        recipient: phoneNorm.phone,
+        senderId: creds.senderId,
+        message: rendered.message,
+        encoding: metrics.encoding,
+        length: metrics.length,
+        parts: metrics.parts,
+        status: "failed",
+        providerId: null,
+        providerStatus: null,
+        error: `Daily automatic SMS limit reached (${settings.sms.maxPerDay} per day, Settings > SMS). Not sent.`,
+        triggeredBy: input.triggeredBy || "system",
+        resendCount: 0,
+      });
+      return { action: "failed", entry: cappedEntry };
     }
 
     gatewayAttempted = true;

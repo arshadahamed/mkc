@@ -5,7 +5,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Lightweight, zero-secret readiness endpoint for Windows startup scripts and health checks.
- * Never exposes database credentials, internal paths, or business figures.
+ * Never exposes database credentials, internal paths, or business figures. The git build id is left out too:
+ * this answers anyone on the internet, and an exact commit tells an attacker which source to study.
  */
 export async function GET() {
   const settings = await getSettings().catch(() => null);
@@ -17,7 +18,6 @@ export async function GET() {
       maintenance,
       service: "mkc-back-office",
       version: APP_VERSION.semver,
-      build: APP_VERSION.build,
       timestamp: new Date().toISOString(),
     },
     {

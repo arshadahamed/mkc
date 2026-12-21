@@ -214,6 +214,17 @@ export const SMS_EVENT_MAP: Readonly<Record<SmsEventKey, SmsEventDefinition>> = 
   SMS_EVENTS.map((e) => [e.key, e]),
 ) as Record<SmsEventKey, SmsEventDefinition>;
 
+/** Daily spend cap for automatic SMS (Settings > SMS). Test messages and manual resends are not counted. */
+export const SMS_MAX_PER_DAY_DEFAULT = 200;
+export const SMS_MAX_PER_DAY_MIN = 1;
+export const SMS_MAX_PER_DAY_MAX = 5000;
+
+export function normalizeSmsMaxPerDay(raw: unknown): number {
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n <= 0) return SMS_MAX_PER_DAY_DEFAULT;
+  return Math.min(SMS_MAX_PER_DAY_MAX, Math.max(SMS_MAX_PER_DAY_MIN, n));
+}
+
 export const DEFAULT_SMS_EVENTS: Record<SmsEventKey, boolean> = {
   sale_completed: false,
   credit_sale_due: false,

@@ -29,8 +29,8 @@ export async function GET(request: NextRequest) {
   if ("error" in auth) return auth.error;
   const user = auth.user;
 
+  // canAccess lets administrators in already, while still applying this device's screen limits.
   const allowed =
-    user.role === "admin" ||
     canAccess(user, "pricelist") ||
     canAccess(user, "items") ||
     canAccess(user, "customers") ||
@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
       : { ...baseCostPolicy, canRevealCode: false, canRevealPrice: false, idleDisplay: "masked" as const };
 
   if (mode === "init") {
-    const canSeeCustomers = user.role === "admin" || canAccess(user, "customers") || canAccess(user, "reports") || canAccess(user, "sales");
+    const canSeeCustomers = canAccess(user, "customers") || canAccess(user, "reports") || canAccess(user, "sales");
     const [customers, suppliers, levels] = await Promise.all([
       canSeeCustomers ? listSalesCustomers(false).catch(() => []) : Promise.resolve([]),
       listItemSuppliers().catch(() => []),
@@ -85,7 +85,7 @@ export async function GET(request: NextRequest) {
   }
 
   const q = (sp.get("q") ?? "").trim().slice(0, 80);
-  const canSeeCustomers = user.role === "admin" || canAccess(user, "customers") || canAccess(user, "reports") || canAccess(user, "sales");
+  const canSeeCustomers = canAccess(user, "customers") || canAccess(user, "reports") || canAccess(user, "sales");
   const party = canSeeCustomers ? Math.max(0, Math.floor(Number(sp.get("party") || 0) || 0)) : 0;
   const supplier = Math.max(0, Math.floor(Number(sp.get("supplier") || 0) || 0));
   const inStock = sp.get("inStock") === "1";

@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { adminAllowedHere, canAccess, clientIp, getCurrentUser } from "@/lib/auth/session";
+import { secureCookie } from "@/lib/auth/cookie-secure";
 import { listYears, logActivity, removeYear, saveYear } from "@/lib/store";
 import { FY_COOKIE } from "@/lib/fy";
 import { activeYear, describeDatabase, scanServer, toYearDb } from "@/lib/years";
@@ -27,7 +28,7 @@ export async function switchYearAction(database: string): Promise<Result> {
   jar.set(FY_COOKIE, year.database, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.COOKIE_SECURE === "true",
+    secure: await secureCookie(),
     path: "/",
     maxAge: 12 * 3600,
   });

@@ -4,6 +4,8 @@ import path from "node:path";
 import { openSecret, sealSecret } from "@/lib/secrets";
 import { getSettings, logActivity, type PushChannelSettings } from "@/lib/store";
 import { localDay } from "@/lib/format";
+import { isPrivateOrLoopbackHost } from "@/lib/net/private-address";
+import { resolvesToPrivateAddress } from "@/lib/net/public-host";
 
 /**
  * Proactive Owner Push Alerts & Daily Closing Digest Engine (Feature #10).
@@ -71,45 +73,10 @@ export function openWebhookUrl(sealed?: string): string | null {
   return sealed ? openSecret(sealed, WEBHOOK_PURPOSE) : null;
 }
 
-/** Checks whether a hostname resolves structurally to loopback, link-local, RFC1918 private LAN, or IPv6 private space. */
-function isPrivateOrLoopbackHost(rawHost: string): boolean {
-  const host = rawHost.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
-  if (!host) return true;
-  if (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    host === "::1" ||
-    host === "::" ||
-    host === "0.0.0.0" ||
-    host.startsWith("fe80:") ||
-    host.startsWith("fc") ||
-    host.startsWith("fd")
-  ) {
-    return true;
-  }
-  // IPv6-mapped IPv4 e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1
-  if (host.startsWith("::ffff:")) {
-    const tail = host.slice(7);
-    if (tail.includes(":")) return true;
-    return isPrivateOrLoopbackHost(tail);
-  }
-  // Single integer / hex / octal IP representations (e.g. 2130706433, 0x7f000001)
-  if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) return true;
-
-  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4) {
-    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-  }
-  return false;
-}
-
-/** Rejects non-HTTPS, loopback, link-local, cloud metadata, and private LAN addresses to prevent SSRF. */
+/**
+ * Rejects non-HTTPS, loopback, link-local, cloud metadata, private LAN addresses and LAN-only names to prevent SSRF.
+ * This checks the URL as written; sendWebhook also checks where the name resolves just before each send.
+ */
 export function validateWebhookUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return "Enter a webhook URL.";
@@ -232,6 +199,11 @@ async function sendTelegram(botToken: string, chatId: string, text: string): Pro
 async function sendWebhook(url: string, title: string, text: string, kind: PushDeliveryRecord["kind"]): Promise<{ ok: boolean; error?: string }> {
   const errMsg = validateWebhookUrl(url);
   if (errMsg) return { ok: false, error: errMsg };
+  // A public-looking name can still point at this PC or the shop network (or be re-pointed later), so check
+  // where it resolves now, right before sending.
+  if (await resolvesToPrivateAddress(new URL(url.trim()).hostname)) {
+    return { ok: false, error: "Webhook host resolves to a private or local network address, so it was not called." };
+  }
   try {
     const res = await fetch(url, {
       method: "POST",

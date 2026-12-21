@@ -1237,6 +1237,8 @@ function formatUptime(totalSeconds: number): string {
 
 function evaluateSecurityPosture(s: Settings, activeCount: number, withTwoStepCount: number) {
   const cookieSecure = process.env.COOKIE_SECURE === "true";
+  // Behind the tunnel (TRUST_PROXY=true) HTTPS visits get Secure cookies and HSTS even when LAN HTTP is allowed.
+  const httpsVisitsSecure = !cookieSecure && process.env.TRUST_PROXY === "true";
   const hasSessionSecret = Boolean(process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 32);
   const twoStepRatio = activeCount > 0 ? withTwoStepCount / activeCount : 1;
 
@@ -1302,10 +1304,10 @@ function evaluateSecurityPosture(s: Settings, activeCount: number, withTwoStepCo
     },
     {
       label: "Transport & cookie signing",
-      ok: cookieSecure && hasSessionSecret,
-      pts: (cookieSecure ? 5 : 0) + (hasSessionSecret ? 5 : 0),
+      ok: (cookieSecure || httpsVisitsSecure) && hasSessionSecret,
+      pts: (cookieSecure ? 5 : httpsVisitsSecure ? 4 : 0) + (hasSessionSecret ? 5 : 0),
       max: 10,
-      detail: `${cookieSecure ? "HTTPS cookies on" : "COOKIE_SECURE off (HTTP/LAN)"} · ${hasSessionSecret ? "SESSION_SECRET set" : "SESSION_SECRET short/missing"}`,
+      detail: `${cookieSecure ? "HTTPS cookies on" : httpsVisitsSecure ? "Secure cookies on HTTPS visits, plain on LAN HTTP" : "COOKIE_SECURE off (HTTP/LAN)"} · ${hasSessionSecret ? "SESSION_SECRET set" : "SESSION_SECRET short/missing"}`,
     },
   ];
 

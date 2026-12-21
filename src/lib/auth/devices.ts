@@ -4,8 +4,8 @@ import { cookies, headers } from "next/headers";
 import { describeDevice, deviceSummary, type ClientHints } from "@/lib/device-info";
 import { getDeviceByTokenHash, getSettings, listDevices, logActivity, newId, saveDevice, updateDevice, type AppUser, type DeviceRecord, type DeviceStatus } from "@/lib/store";
 import { deviceCookieName, deviceWaitCookieName, signDeviceWait, verifyDeviceWait } from "./token";
+import { secureCookie } from "./cookie-secure";
 
-const secure = () => process.env.COOKIE_SECURE === "true";
 const DAY = 86_400_000;
 
 export const hashToken = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -28,7 +28,7 @@ async function ensureDeviceToken(): Promise<string> {
   const existing = jar.get(deviceCookieName())?.value;
   if (existing && /^[A-Za-z0-9_-]{32,64}$/.test(existing)) return existing;
   const token = randomBytes(32).toString("base64url");
-  jar.set(deviceCookieName(), token, { httpOnly: true, sameSite: "lax", secure: secure(), path: "/", maxAge: 400 * 24 * 3600 });
+  jar.set(deviceCookieName(), token, { httpOnly: true, sameSite: "lax", secure: await secureCookie(), path: "/", maxAge: 400 * 24 * 3600 });
   return token;
 }
 
@@ -121,7 +121,7 @@ export async function registerSignIn(user: AppUser, hints: ClientHints, ip: stri
 
 export async function startDeviceWait(user: AppUser, device: DeviceRecord, next: string) {
   const token = await signDeviceWait({ sub: user.id, v: user.sessionVersion, did: device.id, next });
-  (await cookies()).set(deviceWaitCookieName(), token, { httpOnly: true, sameSite: "strict", secure: secure(), path: "/", maxAge: 30 * 60 });
+  (await cookies()).set(deviceWaitCookieName(), token, { httpOnly: true, sameSite: "strict", secure: await secureCookie(), path: "/", maxAge: 30 * 60 });
 }
 
 export async function readDeviceWait() {

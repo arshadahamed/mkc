@@ -473,7 +473,7 @@ export function Rail({ brand, groups, user, collapsed: initiallyCollapsed }: { b
     setCollapsed(next);
     setToggleN((v) => v + 1);
     // Cookie, not localStorage, so the server renders the right width (no jump on reload).
-    document.cookie = `mkc_rail=${next ? "collapsed" : "open"}; path=/; max-age=31536000; samesite=lax`;
+    document.cookie = `mkc_rail=${next ? "collapsed" : "open"}; path=/; max-age=31536000; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
   };
 
   return (

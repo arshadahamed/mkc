@@ -18,7 +18,9 @@ import { currentDevice, deviceCode, endDeviceWait, readDeviceWait, registerSignI
 import { deviceSummary, readClientHints, type ClientHints } from "@/lib/device-info";
 import { clearUserPresence, leavePresence, touchPresence } from "@/lib/presence";
 import { clearLockoutFor, lockedFor, recordFailureCount } from "./lockouts";
-import { safeNextPath } from "@/lib/app-url";
+import { firstSetupAllowedHere } from "./setup-guard";
+import { throttleAddress } from "./client-address";
+import { localAppUrl, safeNextPath } from "@/lib/app-url";
 
 export interface FormState {
   error?: string;
@@ -36,7 +38,10 @@ export interface FormState {
 }
 
 // ---------- throttling ----------
-// Backed by src/lib/auth/lockouts.ts (keyed on username so changing IP or headers can't reset counters).
+// Backed by src/lib/auth/lockouts.ts. Two limits:
+// - per username (changing IP or headers can't reset it); each repeat lockout doubles the lock time, up to 24 hours;
+// - per visitor address, across all usernames (stops one address guessing many accounts), only when the address is a
+//   real one: "direct"/"unknown" and loopback are shared, so limiting them would lock everyone out together.
 
 /** Failed attempts allowed and lock time, from Settings > Security (kept within safe bounds). */
 async function lockPolicy() {
@@ -47,16 +52,32 @@ async function lockPolicy() {
   };
 }
 
-/** Records a failure and slows the reply down a little more each time (up to 2.5 s). */
-async function recordFailure(key: string) {
+const ADDRESS_MIN_FAILS = 20;
+const ADDRESS_MIN_LOCK_MS = 15 * 60_000;
+const addressKey = (ip: string) => {
+  const addr = throttleAddress(ip);
+  return addr ? `ip:${addr}` : null;
+};
+
+/** Records a failure for the username and the visitor's address, and slows the reply down a little more each time (up to 2.5 s). */
+async function recordFailure(key: string, ip: string) {
   const { maxFails, lockMs } = await lockPolicy();
   const count = recordFailureCount(key, maxFails, lockMs);
+  const byAddress = addressKey(ip);
+  if (byAddress) recordFailureCount(byAddress, Math.max(ADDRESS_MIN_FAILS, maxFails * 2), Math.max(ADDRESS_MIN_LOCK_MS, lockMs));
   await new Promise((r) => setTimeout(r, Math.min(400 * count, 2500)));
+}
+
+/** How long sign-in is locked for this username or this visitor's address (0 when not locked). */
+function lockedForSignIn(key: string, ip: string): number {
+  const byAddress = addressKey(ip);
+  return Math.max(lockedFor(key), byAddress ? lockedFor(byAddress) : 0);
 }
 
 const lockMessage = (ms: number) => {
   const mins = Math.ceil(ms / 60_000);
-  return `Too many failed attempts. Try again in ${mins} minute${mins > 1 ? "s" : ""}.`;
+  const span = mins >= 120 ? `${Math.ceil(mins / 60)} hours` : `${mins} minute${mins > 1 ? "s" : ""}`;
+  return `Too many failed attempts. Try again in ${span}.`;
 };
 
 // Compared against when the username doesn't exist, so both cases take the same time
@@ -169,15 +190,15 @@ export async function loginAction(_prev: FormState, form: FormData): Promise<For
 
   const ip = await clientIp();
   const key = username.toLowerCase();
-  const locked = lockedFor(key);
+  const locked = lockedForSignIn(key, ip);
   if (locked) return { error: lockMessage(locked) };
 
   const user = await getUserByUsername(username);
   const ok = await bcrypt.compare(password, user?.passwordHash ?? getDummyHash());
   if (!user || !ok) {
-    await recordFailure(key);
+    await recordFailure(key, ip);
     await logActivity({ username, action: "Login failed", detail: "wrong username or password", ip });
-    const nowLocked = lockedFor(key);
+    const nowLocked = lockedForSignIn(key, ip);
     return { error: nowLocked ? lockMessage(nowLocked) : "That username and password don't match." };
   }
   if (!user.active) {
@@ -227,7 +248,7 @@ export async function secondStepAction(_prev: FormState, form: FormData): Promis
     }
   }
   const key = user.username.toLowerCase();
-  const locked = lockedFor(key);
+  const locked = lockedForSignIn(key, ip);
   if (locked) {
     await endPending();
     return { error: lockMessage(locked) };
@@ -256,9 +277,9 @@ export async function secondStepAction(_prev: FormState, form: FormData): Promis
     }
   }
 
-  await recordFailure(key);
+  await recordFailure(key, ip);
   await logActivity({ username: user.username, action: "Login failed", detail: mode === "code" ? "wrong authenticator code" : "wrong recovery code", ip });
-  const nowLocked = lockedFor(key);
+  const nowLocked = lockedForSignIn(key, ip);
   if (nowLocked) {
     await endPending();
     return { error: lockMessage(nowLocked) };
@@ -344,6 +365,10 @@ const setupSchema = z
 export async function setupAction(_prev: FormState, form: FormData): Promise<FormState> {
   const state = await setupState();
   if (state === "done") redirect("/login");
+  if (state === "open" && !(await firstSetupAllowedHere())) {
+    await logActivity({ username: "guest", action: "Setup refused (not on the shop network)", ip: await clientIp() });
+    return { error: `First-time setup only works on the shop PC or the shop network. Open ${localAppUrl()}/setup on the server PC.` };
+  }
   const me = state === "admin" ? await getCurrentUser() : null;
   if (state === "admin" && me?.role !== "admin") redirect("/login?reason=setup");
 

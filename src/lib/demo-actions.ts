@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { demoWaitCookieName, signDemoWait, verifyDemoWait } from "@/lib/auth/token";
 import { clientIp, endDemoSession, startDemoSession } from "@/lib/auth/session";
+import { secureCookie } from "@/lib/auth/cookie-secure";
 import { describeDevice, deviceSummary, readClientHints } from "@/lib/device-info";
 import { getLiveSettings, logActivity } from "@/lib/store";
 import {
@@ -26,7 +27,6 @@ export interface DemoRequestFormState {
   demo?: DemoWaitInfo;
 }
 
-const secureCookie = () => process.env.COOKIE_SECURE === "true";
 
 /** Reads any active pending demo request cookie so refreshing /login keeps the waiting screen intact. */
 export async function readActiveDemoWait(): Promise<DemoWaitInfo | null> {
@@ -82,7 +82,7 @@ export async function requestDemoModeAction(
   (await cookies()).set(demoWaitCookieName(), token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: secureCookie(),
+    secure: await secureCookie(),
     path: "/",
     maxAge: 30 * 60,
   });

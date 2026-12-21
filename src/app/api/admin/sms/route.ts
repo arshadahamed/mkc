@@ -8,6 +8,7 @@ import {
   SMS_EVENT_KEYS,
   SMS_EVENT_MAP,
   isSmsEventKey,
+  normalizeSmsMaxPerDay,
   normalizeSriLankaSmsPhone,
   validateSmsTemplate,
   type SmsEventKey,
@@ -110,12 +111,15 @@ export async function POST(request: NextRequest) {
       await baselineBusySmsWatermarks();
     }
 
+    const maxPerDay = body.maxPerDay === undefined ? prev.maxPerDay : normalizeSmsMaxPerDay(body.maxPerDay);
+
     const saved = await updateSettings((s) => ({
       ...s,
       sms: {
         ...s.sms,
         enabled,
         ownerPhone: rawOwnerPhone.slice(0, 40),
+        maxPerDay,
         events: nextEvents,
       },
     }));
@@ -124,7 +128,7 @@ export async function POST(request: NextRequest) {
     await logActivity({
       username: auth.user.username,
       action: "Updated Text.lk SMS switches",
-      detail: `Master ${saved.sms.enabled ? "ON" : "OFF"} · ${activeCount}/${SMS_EVENT_KEYS.length} event(s) enabled`,
+      detail: `Master ${saved.sms.enabled ? "ON" : "OFF"} · ${activeCount}/${SMS_EVENT_KEYS.length} event(s) enabled · max ${saved.sms.maxPerDay}/day`,
       path: "/admin/settings?tab=sms",
     });
     revalidatePath("/admin/settings");

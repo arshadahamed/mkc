@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import { Crown, HardDrive } from "lucide-react";
 import { logoutAction, setupAction } from "@/lib/auth/actions";
 import { getCurrentUser } from "@/lib/auth/session";
-import { safeNextPath } from "@/lib/app-url";
+import { localAppUrl, safeNextPath } from "@/lib/app-url";
+import { firstSetupAllowedHere } from "@/lib/auth/setup-guard";
 import { getSettings, setupState } from "@/lib/store";
 import { getBrand } from "@/lib/branding";
 import { ActionForm } from "@/components/forms";
@@ -35,6 +36,24 @@ export default async function SetupPage({
     redirect(safeNext ? `/login?reason=setup&next=${encodeURIComponent(safeNext)}` : "/login?reason=setup");
   }
   const brand = await getBrand();
+
+  if (state === "open" && !(await firstSetupAllowedHere())) {
+    return (
+      <AuthShell
+        brand={brand}
+        title="Finish setup on the shop PC"
+        lead={
+          <>
+            This system has no administrator yet. For safety, the first account can only be created on the server PC or a
+            computer on the shop&rsquo;s network. Open <strong className="font-semibold text-ink-2">{localAppUrl()}/setup</strong> on the
+            server PC.
+          </>
+        }
+      >
+        <span />
+      </AuthShell>
+    );
+  }
 
   if (me && me.role !== "admin") {
     return (

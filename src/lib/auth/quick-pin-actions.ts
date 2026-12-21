@@ -17,6 +17,7 @@ import {
 } from "@/lib/store";
 import type { FormState } from "./actions";
 import { currentDevice, deviceExpired } from "./devices";
+import { secureCookie } from "./cookie-secure";
 import { hoursText, withinHours } from "./hours";
 import { ipMatchesAllowlist } from "./ip-fence";
 import {
@@ -139,7 +140,7 @@ export async function enableQuickPinAction(_prev: FormState, form: FormData): Pr
   jar.set(pinDeviceCookieName(), rawToken, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.COOKIE_SECURE === "true",
+    secure: await secureCookie(),
     path: "/",
     maxAge: PIN_COOKIE_MAX_AGE,
   });

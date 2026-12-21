@@ -37,7 +37,7 @@ Additional guides:
 | **Public Dashboard (Cloudflare Tunnel)** | `https://busy.mkctc.cc/dashboard` |
 | **Sign-In Screen** | `/login` (always open for administrators, even in Maintenance Mode) |
 | **Maintenance Status Screen** | `/maintenance` (admins can preview anytime at `/maintenance?preview=1`) |
-| **Readiness / Health JSON** | `/api/health` (returns HTTP `200`, `status`, `maintenance`, `version`, `build`) |
+| **Readiness / Health JSON** | `/api/health` (returns HTTP `200`, `status`, `maintenance`, `version`) |
 | **Runtime Secrets (Never in Git)** | `.env.local` |
 | **Runtime App Data (Never in Git)** | `data\` (users, 2FA, devices, settings, price history, collections/cheques, day closes, quotes, supplier contacts/POs, customer locations, delivery routes & dispatches, AI chats, push log, activity log, branding) |
 
@@ -284,7 +284,7 @@ git push origin main --follow-tags
 | `stop-app.bat` | Cleanly stops running web app / tunnel processes |
 | `start-app.ps1` | Builds (if changed) and starts Next.js production server on port `3002` |
 | `npm run verify` | Validates `.env.local`, SQL Server reachability, and read-only access |
-| `npm run demo:seed` | Creates & seeds isolated `BusyComp_Demo_2026` demo DB, backs up live `data/`, and switches to Demo Mode (`admin` / `admin@123`) |
+| `npm run demo:seed` | Creates & seeds isolated `BusyComp_Demo_2026` demo DB, backs up live `data/`, and switches to Demo Mode (demo `admin` / `staff` with one-time random passwords printed by the seeder; refuses while real accounts exist unless `--replace-live-users` is added) |
 | `npm run demo:sandbox` | Populates isolated `data/demo/` & `data/demo/.baseline/` JSON fixtures for per-session Super Admin Demo Mode approvals |
 | `npm run demo:sale` | Inserts one fresh demo sale into `BusyComp_Demo_2026` to trigger the live New Sale popup & Windows notification |
 | `npm run demo:restore-live` | Restores your backed-up live `data/` files and switches back to the untouched live BUSY database |
