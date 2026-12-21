@@ -39,9 +39,11 @@ export interface FormState {
 
 // ---------- throttling ----------
 // Backed by src/lib/auth/lockouts.ts. Two limits:
-// - per username (changing IP or headers can't reset it); each repeat lockout doubles the lock time, up to 24 hours;
+// - per username (changing IP or headers can't reset it), always the configured lock time, so a stranger who knows a
+//   username can't stretch the owner's lockout;
 // - per visitor address, across all usernames (stops one address guessing many accounts), only when the address is a
-//   real one: "direct"/"unknown" and loopback are shared, so limiting them would lock everyone out together.
+//   real one: "direct"/"unknown" and loopback are shared, so limiting them would lock everyone out together. Each
+//   repeat lockout of the same address doubles its lock time, up to 24 hours.
 
 /** Failed attempts allowed and lock time, from Settings > Security (kept within safe bounds). */
 async function lockPolicy() {

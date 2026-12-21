@@ -7,17 +7,21 @@ import path from "node:path";
  * state), saved to data/login-lockouts.json so a restart doesn't hand an attacker a fresh set of attempts.
  *
  * Keys: a lowercase username, or `ip:<address>` for the per-address limit (src/lib/auth/actions.ts).
- * Each lockout of the same key doubles the lock time (capped at 24 hours) until a successful sign-in clears it,
- * or a day passes without failures.
+ * Username locks always last the configured time: anyone who knows a username can trigger them, so letting them
+ * grow would let a stranger lock the owner out for a day. Address locks belong to whoever is guessing, so each
+ * repeat lockout of the same address doubles (capped at 24 hours) until a day passes without failures from it.
  */
 
 type Fail = {
   count: number;
   until: number;
   lastAt: number;
-  /** Lockouts in a row for this key; the next lock lasts lockMs × 2^strikes. */
+  /** Address keys only: lockouts in a row; the next lock lasts lockMs × 2^strikes. */
   strikes?: number;
 };
+
+/** Only per-address locks grow on repeat; username locks stay at the configured length. */
+const escalates = (key: string) => key.startsWith("ip:");
 
 const STALE_UNLOCKED_MS = 15 * 60_000;
 const STRIKE_MEMORY_MS = 24 * 3600_000;
@@ -158,9 +162,14 @@ export function recordFailureCount(key: string, maxFails: number, lockMs: number
   const prev = fails.get(key);
   const lockOver = Boolean(prev && prev.until > 0 && prev.until <= now);
   const stale = Boolean(prev && prev.until === 0 && now - prev.lastAt > STALE_UNLOCKED_MS);
-  const strikes = prev && strikesRemembered(prev, now) ? prev.strikes ?? 0 : 0;
+  const strikes = escalates(key) && prev && strikesRemembered(prev, now) ? prev.strikes ?? 0 : 0;
   const count = (lockOver || stale ? 0 : prev?.count ?? 0) + 1;
   if (count >= maxFails) {
+    if (!escalates(key)) {
+      fails.set(key, { count, until: now + lockMs, lastAt: now });
+      scheduleSave();
+      return count;
+    }
     const lockFor = Math.min(MAX_LOCK_MS, lockMs * 2 ** Math.min(strikes, 16));
     fails.set(key, { count, until: now + lockFor, lastAt: now, strikes: strikes + 1 });
   } else {
