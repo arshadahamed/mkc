@@ -14,10 +14,10 @@ import { QUICK_PIN_IDLE_MINUTES } from "./quick-pin-policy";
 import { revokeAllQuickPinsForUser } from "./quick-pin-store";
 import { hoursText, withinHours } from "./hours";
 import { ipMatchesAllowlist } from "./ip-fence";
-import { currentDevice, deviceCode, endDeviceWait, readDeviceWait, registerSignIn, startDeviceWait } from "./devices";
+import { currentDevice, deviceCode, endDeviceWait, knownDeviceFor, readDeviceWait, registerSignIn, startDeviceWait } from "./devices";
 import { deviceSummary, readClientHints, type ClientHints } from "@/lib/device-info";
 import { clearUserPresence, leavePresence, touchPresence } from "@/lib/presence";
-import { clearLockoutFor, lockedFor, recordFailureCount } from "./lockouts";
+import { clearLockoutFor, deviceLockKey, lockedFor, recordFailureCount } from "./lockouts";
 import { firstSetupAllowedHere } from "./setup-guard";
 import { throttleAddress } from "./client-address";
 import { localAppUrl, safeNextPath } from "@/lib/app-url";
@@ -38,12 +38,13 @@ export interface FormState {
 }
 
 // ---------- throttling ----------
-// Backed by src/lib/auth/lockouts.ts. Two limits:
-// - per username (changing IP or headers can't reset it), always the configured lock time, so a stranger who knows a
-//   username can't stretch the owner's lockout;
+// Backed by src/lib/auth/lockouts.ts. Each attempt counts against two limits:
+// - the account: per username (changing IP or headers can't reset it) for browsers this account has never signed in
+//   on, or per device for one it has (knownDeviceFor). A stranger can't earn a known device without the password, so
+//   however long they lock the username, the owner's own devices keep their separate limit and can still sign in;
 // - per visitor address, across all usernames (stops one address guessing many accounts), only when the address is a
-//   real one: "direct"/"unknown" and loopback are shared, so limiting them would lock everyone out together. Each
-//   repeat lockout of the same address doubles its lock time, up to 24 hours.
+//   real one: "direct"/"unknown" and loopback are shared, so limiting them would lock everyone out together.
+// Each repeat lockout of the same key doubles its lock time, up to 24 hours.
 
 /** Failed attempts allowed and lock time, from Settings > Security (kept within safe bounds). */
 async function lockPolicy() {
@@ -54,6 +55,12 @@ async function lockPolicy() {
   };
 }
 
+/** The account's throttling key: this device's own when the account has signed in on it before, else the username. */
+async function accountLockKey(username: string): Promise<string> {
+  const device = await knownDeviceFor(username);
+  return device ? deviceLockKey(device.id, username) : username.toLowerCase();
+}
+
 const ADDRESS_MIN_FAILS = 20;
 const ADDRESS_MIN_LOCK_MS = 15 * 60_000;
 const addressKey = (ip: string) => {
@@ -61,7 +68,7 @@ const addressKey = (ip: string) => {
   return addr ? `ip:${addr}` : null;
 };
 
-/** Records a failure for the username and the visitor's address, and slows the reply down a little more each time (up to 2.5 s). */
+/** Records a failure for the account key and the visitor's address, and slows the reply down a little more each time (up to 2.5 s). */
 async function recordFailure(key: string, ip: string) {
   const { maxFails, lockMs } = await lockPolicy();
   const count = recordFailureCount(key, maxFails, lockMs);
@@ -70,7 +77,7 @@ async function recordFailure(key: string, ip: string) {
   await new Promise((r) => setTimeout(r, Math.min(400 * count, 2500)));
 }
 
-/** How long sign-in is locked for this username or this visitor's address (0 when not locked). */
+/** How long sign-in is locked for this account key or this visitor's address (0 when not locked). */
 function lockedForSignIn(key: string, ip: string): number {
   const byAddress = addressKey(ip);
   return Math.max(lockedFor(key), byAddress ? lockedFor(byAddress) : 0);
@@ -191,7 +198,7 @@ export async function loginAction(_prev: FormState, form: FormData): Promise<For
   if (!username || !password) return { error: "Enter your username and password." };
 
   const ip = await clientIp();
-  const key = username.toLowerCase();
+  const key = await accountLockKey(username);
   const locked = lockedForSignIn(key, ip);
   if (locked) return { error: lockMessage(locked) };
 
@@ -208,6 +215,7 @@ export async function loginAction(_prev: FormState, form: FormData): Promise<For
     return { error: "This account is disabled. Ask an administrator to enable it." };
   }
 
+  // On a known device this clears only that device's count: the username's lock (strangers' guesses) stays.
   clearLockoutFor(key);
   // Settings > Maintenance Mode & Sign-in hours (viewers only; administrators can always sign in).
   if (user.role !== "admin") {
@@ -249,7 +257,7 @@ export async function secondStepAction(_prev: FormState, form: FormData): Promis
       return { error: "The system is currently in maintenance mode. Only administrators can sign in until maintenance finishes." };
     }
   }
-  const key = user.username.toLowerCase();
+  const key = await accountLockKey(user.username);
   const locked = lockedForSignIn(key, ip);
   if (locked) {
     await endPending();

@@ -5,18 +5,13 @@ import { describeDevice, deviceSummary, type ClientHints } from "@/lib/device-in
 import { getDeviceByTokenHash, getSettings, listDevices, logActivity, newId, saveDevice, updateDevice, type AppUser, type DeviceRecord, type DeviceStatus } from "@/lib/store";
 import { deviceCookieName, deviceWaitCookieName, signDeviceWait, verifyDeviceWait } from "./token";
 import { secureCookie } from "./cookie-secure";
+import { deviceCode } from "./device-code";
+
+export { deviceCode };
 
 const DAY = 86_400_000;
 
 export const hashToken = (value: string) => createHash("sha256").update(value).digest("hex");
-
-/** Short code shown on the waiting screen and in the admin list, so the right device gets approved. */
-export function deviceCode(id: string): string {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes = createHash("sha256").update(id).digest();
-  const chars = Array.from(bytes.subarray(0, 8), (b) => alphabet[b % alphabet.length]).join("");
-  return `${chars.slice(0, 4)}-${chars.slice(4)}`;
-}
 
 export function deviceExpired(d: Pick<DeviceRecord, "expiresAt">, now = new Date()): boolean {
   return Boolean(d.expiresAt && d.expiresAt < now.toLocaleDateString("en-CA"));
@@ -36,6 +31,18 @@ async function ensureDeviceToken(): Promise<string> {
 export async function currentDevice(): Promise<DeviceRecord | undefined> {
   const value = (await cookies()).get(deviceCookieName())?.value;
   return value ? getDeviceByTokenHash(hashToken(value)) : undefined;
+}
+
+/**
+ * This browser's device, when it is one this username has already signed in on: approved, not blocked or past
+ * its end date, with at least one completed sign-in by that user. Only the right password (and code) earns that,
+ * so a stranger can't get one; sign-in throttling gives such a device its own limit (src/lib/auth/actions.ts).
+ */
+export async function knownDeviceFor(username: string): Promise<DeviceRecord | undefined> {
+  const device = await currentDevice();
+  if (!device || device.status !== "approved" || deviceExpired(device)) return undefined;
+  const name = username.toLowerCase();
+  return device.users.some((u) => u.username.toLowerCase() === name && u.signIns > 0) ? device : undefined;
 }
 
 function initialStatus(user: AppUser, approval: "off" | "viewers" | "everyone", all: DeviceRecord[]): DeviceStatus {

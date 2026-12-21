@@ -1838,10 +1838,10 @@ async function SecurityTab({ s, admin }: { s: Settings; admin: SessionUser }) {
                 {lockouts.length > 0 ? (
                   <ul className="mt-2 space-y-1.5 text-xs">
                     {lockouts.map((l) => (
-                      <li key={l.username} className="flex items-center justify-between gap-2 rounded-lg border border-danger/25 bg-danger-soft/50 px-2.5 py-1.5 text-danger">
+                      <li key={l.key} className="flex items-center justify-between gap-2 rounded-lg border border-danger/25 bg-danger-soft/50 px-2.5 py-1.5 text-danger">
                         <span className="font-mono font-semibold">{l.username}</span>
                         <span className="tnum font-medium">
-                          {Math.ceil(l.remainingSeconds / 60)}m left ({l.attempts} tries)
+                          {l.remainingSeconds >= 7200 ? `${Math.ceil(l.remainingSeconds / 3600)}h` : `${Math.ceil(l.remainingSeconds / 60)}m`} left ({l.attempts} tries)
                         </span>
                       </li>
                     ))}

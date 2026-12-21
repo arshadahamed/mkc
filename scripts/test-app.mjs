@@ -230,6 +230,23 @@ try {
     assert.equal(lockouts.lockedFor("tester"), 0);
   });
 
+  await runTest("Login lockouts double on repeat and keep known devices separate from the username", () => {
+    lockouts.clearAllLockouts();
+    const live = globalThis.__mkcLoginFails;
+    for (let i = 0; i < 3; i++) lockouts.recordFailureCount("owner", 3, 60_000);
+    assert.ok(lockouts.lockedFor("owner") <= 60_000);
+    live.get("owner").until = Date.now() - 1;
+    for (let i = 0; i < 3; i++) lockouts.recordFailureCount("owner", 3, 60_000);
+    assert.ok(lockouts.lockedFor("owner") > 119_000, "second username lock doubles");
+    const dev = lockouts.deviceLockKey("11111111-2222-3333-4444-555555555555", "Owner");
+    assert.equal(dev, "dev:11111111-2222-3333-4444-555555555555:owner");
+    assert.equal(lockouts.lockedFor(dev), 0, "a locked username leaves its known devices unlocked");
+    for (let i = 0; i < 3; i++) lockouts.recordFailureCount(dev, 3, 60_000);
+    const shown = lockouts.listActiveLockouts().find((l) => l.key === dev);
+    assert.match(shown?.username ?? "", /^owner on device [A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    lockouts.clearAllLockouts();
+  });
+
   await runTest("Super Admin governance protects founder and superAdmin accounts", () => {
     assert.equal(superAdmin.isSuperAdmin({ username: "mkctc", role: "admin" }), true);
     assert.equal(superAdmin.isSuperAdmin({ username: "other", role: "admin", superAdmin: true }), true);

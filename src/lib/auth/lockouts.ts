@@ -1,27 +1,46 @@
 import "server-only";
 import fs from "node:fs";
 import path from "node:path";
+import { deviceCode } from "./device-code";
 
 /**
  * Shared login throttling registry (on globalThis so pages, actions and Settings > Security share the same live
  * state), saved to data/login-lockouts.json so a restart doesn't hand an attacker a fresh set of attempts.
  *
- * Keys: a lowercase username, or `ip:<address>` for the per-address limit (src/lib/auth/actions.ts).
- * Username locks always last the configured time: anyone who knows a username can trigger them, so letting them
- * grow would let a stranger lock the owner out for a day. Address locks belong to whoever is guessing, so each
- * repeat lockout of the same address doubles (capped at 24 hours) until a day passes without failures from it.
+ * Keys (chosen in src/lib/auth/actions.ts):
+ * - a lowercase username: failures from browsers this account has never signed in on;
+ * - `dev:<device id>:<username>`: failures from a device this account has already signed in on, so a stranger
+ *   locking the username out can't lock the owner out of their own devices;
+ * - `ip:<address>`: the per-address limit across all usernames.
+ * Each repeat lockout of the same key doubles its lock time (capped at 24 hours) until a day passes without
+ * failures for it.
  */
 
 type Fail = {
   count: number;
   until: number;
   lastAt: number;
-  /** Address keys only: lockouts in a row; the next lock lasts lockMs × 2^strikes. */
+  /** Lockouts in a row; the next lock lasts lockMs × 2^strikes. */
   strikes?: number;
 };
 
-/** Only per-address locks grow on repeat; username locks stay at the configured length. */
-const escalates = (key: string) => key.startsWith("ip:");
+const DEVICE_PREFIX = "dev:";
+
+/** The throttling key for `username` signing in on one of the devices it has already used. */
+export function deviceLockKey(deviceId: string, username: string): string {
+  return `${DEVICE_PREFIX}${deviceId}:${username.toLowerCase()}`;
+}
+
+/** How a key reads in Settings > Security. */
+function keyLabel(key: string): string {
+  if (key.startsWith("ip:")) return `address ${key.slice(3)}`;
+  if (key.startsWith(DEVICE_PREFIX)) {
+    const rest = key.slice(DEVICE_PREFIX.length);
+    const cut = rest.indexOf(":");
+    if (cut > 0) return `${rest.slice(cut + 1)} on device ${deviceCode(rest.slice(0, cut))}`;
+  }
+  return key;
+}
 
 const STALE_UNLOCKED_MS = 15 * 60_000;
 const STRIKE_MEMORY_MS = 24 * 3600_000;
@@ -112,6 +131,9 @@ function scheduleSave() {
 }
 
 export interface ActiveLockout {
+  /** The registry key (unique; for React lists). */
+  key: string;
+  /** What is locked, as shown to administrators: a username, "<username> on device <code>" or "address <ip>". */
   username: string;
   attempts: number;
   remainingSeconds: number;
@@ -162,14 +184,9 @@ export function recordFailureCount(key: string, maxFails: number, lockMs: number
   const prev = fails.get(key);
   const lockOver = Boolean(prev && prev.until > 0 && prev.until <= now);
   const stale = Boolean(prev && prev.until === 0 && now - prev.lastAt > STALE_UNLOCKED_MS);
-  const strikes = escalates(key) && prev && strikesRemembered(prev, now) ? prev.strikes ?? 0 : 0;
+  const strikes = prev && strikesRemembered(prev, now) ? prev.strikes ?? 0 : 0;
   const count = (lockOver || stale ? 0 : prev?.count ?? 0) + 1;
   if (count >= maxFails) {
-    if (!escalates(key)) {
-      fails.set(key, { count, until: now + lockMs, lastAt: now });
-      scheduleSave();
-      return count;
-    }
     const lockFor = Math.min(MAX_LOCK_MS, lockMs * 2 ** Math.min(strikes, 16));
     fails.set(key, { count, until: now + lockFor, lastAt: now, strikes: strikes + 1 });
   } else {
@@ -184,7 +201,7 @@ export function clearLockoutFor(key: string): void {
   if (fails.delete(key)) scheduleSave();
 }
 
-/** Returns every username (and network address) currently locked out after repeated failed sign-in attempts. */
+/** Returns every username (and device or network address) currently locked out after repeated failed sign-in attempts. */
 export function listActiveLockouts(): ActiveLockout[] {
   ensureLoaded();
   const now = Date.now();
@@ -192,7 +209,8 @@ export function listActiveLockouts(): ActiveLockout[] {
   for (const [key, f] of fails.entries()) {
     if (f.until > now) {
       active.push({
-        username: key.startsWith("ip:") ? `address ${key.slice(3)}` : key,
+        key,
+        username: keyLabel(key),
         attempts: f.count,
         remainingSeconds: Math.max(1, Math.ceil((f.until - now) / 1000)),
         until: new Date(f.until).toISOString(),
