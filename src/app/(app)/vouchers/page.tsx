@@ -1,8 +1,9 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth/session";
-import { dateRange, num, page, str, type SearchParams } from "@/lib/queries/common";
+import { dateRange, num, page, str, tradingDayNear, type SearchParams } from "@/lib/queries/common";
 import { VOUCHER_SORTS, listSeries, listVoucherParties, listVouchers } from "@/lib/queries/vouchers";
+import { monthlyTotals } from "@/lib/queries/reports";
 import { VOUCHER_TABS } from "@/lib/busy";
 import { numFilter, readSort } from "@/lib/sort";
 import { Field, FilterBar, PageHeader, Pagination, Panel } from "@/components/ui";
@@ -25,10 +26,14 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
   const maxAmount = numFilter(sp, "max");
   const sort = readSort(sp, VOUCHER_SORTS, "date");
   const pg = page(sp, 50);
-  const [list, parties, seriesList] = await Promise.all([
+  const singleDay = from === to;
+  const [list, parties, seriesList, monthly, tradingBefore, tradingAfter] = await Promise.all([
     listVouchers({ types: [tab.type], from, to, q, party, series, minAmount, maxAmount, orderBy: sort.orderBy, offset: pg.offset, pageSize: pg.pageSize }),
     listVoucherParties([tab.type]),
     listSeries([tab.type]),
+    monthlyTotals(tab.type).catch(() => ({}) as Record<string, number>),
+    singleDay ? tradingDayNear(from, -1, tab.type).catch(() => null) : Promise.resolve(null),
+    singleDay ? tradingDayNear(from, 1, tab.type).catch(() => null) : Promise.resolve(null),
   ]);
   const partyLabel = tab.type === 8 ? "Location" : tab.type === 2 || tab.type === 10 ? "Supplier" : tab.type === 14 ? "Received into" : "Customer";
   const active =
@@ -57,7 +62,17 @@ export default async function VouchersPage({ searchParams }: { searchParams: Pro
         })}
       </nav>
 
-      <PeriodSection basePath="/vouchers" sp={sp} range={{ from, to }} span={data} vchType={tab.type} monthlyLabel={tab.label.toLowerCase()} />
+      <PeriodSection
+        basePath="/vouchers"
+        sp={sp}
+        range={{ from, to }}
+        span={data}
+        vchType={tab.type}
+        monthly={monthly}
+        monthlyLabel={tab.label.toLowerCase()}
+        tradingBefore={tradingBefore}
+        tradingAfter={tradingAfter}
+      />
 
       <FilterBar
         resetHref={hrefWith("/vouchers", { type: tab.slug, from: str(sp, "from"), to: str(sp, "to") })}

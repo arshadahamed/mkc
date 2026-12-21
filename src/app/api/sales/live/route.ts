@@ -71,7 +71,7 @@ function cleanCounter(series: string | null): string {
  *   archived financial years, and hidden-figures privacy mode.
  */
 export async function GET(request: NextRequest) {
-  const auth = await requireApiUser("sales");
+  const auth = await requireApiUser("sales", { touchQuickActivity: false });
   if ("error" in auth) return auth.error;
 
   const year = await viewingYear();

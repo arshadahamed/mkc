@@ -80,7 +80,7 @@ export interface NotificationCenterPayload {
  * scoped strictly to the signed-in user's permissions and privacy state.
  */
 export async function GET() {
-  const auth = await requireApiUser();
+  const auth = await requireApiUser(undefined, { touchQuickActivity: false });
   if ("error" in auth) return auth.error;
 
   const user = auth.user;

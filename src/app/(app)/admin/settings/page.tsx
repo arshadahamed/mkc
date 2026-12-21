@@ -124,6 +124,7 @@ import { CostCodeSettingsCard } from "@/components/admin/cost-code-settings";
 import { ShopLocationSettingsCard } from "@/components/admin/shop-location-settings";
 import { PushChannelsSettingsCard } from "@/components/admin/push-channels-settings";
 import { SmsSettingsPanel } from "@/components/admin/sms-settings-panel";
+import { HoldToRevealCost } from "@/components/hold-to-reveal-cost";
 import { readPushLog, toPublicPushSettings } from "@/lib/push-channels";
 import { getPublicSmsConnectionInfo, listSmsHistory } from "@/lib/sms-service";
 import { DEFAULT_SHOP_LOCATION, getLocationsData } from "@/lib/routes-store";
@@ -989,7 +990,23 @@ async function AlertsTab({ s }: { s: Settings }) {
   );
 }
 
-async function SmsTab({ s }: { s: Settings }) {
+async function SmsTab({ s, admin }: { s: Settings; admin: SessionUser }) {
+  if (admin.authLevel !== "full") {
+    return (
+      <Panel title="SMS gateway (Text.lk v3)">
+        <div className="p-4">
+          <Notice tone="amber">
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <span>
+                <strong>Quick PIN session:</strong> Confirm your password to manage SMS gateway switches, templates, and customer delivery logs.
+              </span>
+              <HoldToRevealCost requiresStepUp priceLabel="SMS gateway & delivery logs" compact />
+            </span>
+          </Notice>
+        </div>
+      </Panel>
+    );
+  }
   const connection = getPublicSmsConnectionInfo();
   const historyRes = await listSmsHistory({ limit: 200 }).catch(() => ({
     entries: [],
@@ -2640,7 +2657,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </div>
           )}
           {tab === "sms" && (
-            <SmsTab s={s} />
+            <SmsTab s={s} admin={admin} />
           )}
           {tab === "notices" && <NoticesTab s={s} />}
           {!isDemo && tab === "ai" && <AiTab s={s} />}

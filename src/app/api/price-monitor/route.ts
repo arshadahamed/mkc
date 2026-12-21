@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { adminAllowedHere, canAccess, clientIp, figuresHidden, isSameOrigin, requireApiUser } from "@/lib/auth/session";
+import { adminAllowedHere, canAccess, clientIp, figuresHidden, isSameOrigin, requireApiUser, stepUp403Response } from "@/lib/auth/session";
 import { logActivity } from "@/lib/store";
 import { getPriceLevels } from "@/lib/price-levels";
 import { redactEventForViewer, sanitizeWatchlistForViewer } from "@/lib/price-monitor-core";
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   }
 
   const sp = request.nextUrl.searchParams;
-  const isAdmin = user.role === "admin";
+  const canSeeCost = user.role === "admin" && user.authLevel === "full";
 
   // 1) Autocomplete search for adding items to the watchlist
   const search = sp.get("search")?.trim();
@@ -54,13 +54,13 @@ export async function GET(request: NextRequest) {
     if (!Number.isInteger(code) || code <= 0) {
       return NextResponse.json({ error: "Invalid product code." }, { status: 400 });
     }
-    const [timeline, levels] = await Promise.all([getUnifiedProductPriceTimeline(code, isAdmin), getPriceLevels()]);
+    const [timeline, levels] = await Promise.all([getUnifiedProductPriceTimeline(code, canSeeCost), getPriceLevels()]);
     if (!timeline) {
       return NextResponse.json({ error: "Product not found in BUSY." }, { status: 404 });
     }
     return NextResponse.json(
       {
-        canSeeCost: isAdmin,
+        canSeeCost,
         labels: {
           list: levels.list.label,
           counter: levels.counter.label,
@@ -76,11 +76,11 @@ export async function GET(request: NextRequest) {
   // 3) Monitor status + recent summary
   const [status, recent] = await Promise.all([
     getMonitorStatus(),
-    listMasterPriceEvents({ includeCost: isAdmin, pageSize: 20 }),
+    listMasterPriceEvents({ includeCost: canSeeCost, pageSize: 20 }),
   ]);
   return NextResponse.json(
     {
-      canSeeCost: isAdmin,
+      canSeeCost,
       status,
       recentCount: recent.total,
       last30DaysCount: recent.last30DaysCount,
@@ -109,6 +109,7 @@ export async function POST(request: NextRequest) {
 
   const action = typeof body.action === "string" ? body.action : "";
   const isAdmin = user.role === "admin";
+  const canSeeCost = isAdmin && user.authLevel === "full";
   const ip = await clientIp();
 
   if (action === "scan") {
@@ -120,7 +121,7 @@ export async function POST(request: NextRequest) {
         device: user.device?.label,
         deviceId: user.device?.id,
       });
-      const visibleNew = isAdmin
+      const visibleNew = canSeeCost
         ? result.newEvents
         : result.newEvents.map(redactEventForViewer).filter((e) => e !== null);
       return NextResponse.json(
@@ -148,13 +149,16 @@ export async function POST(request: NextRequest) {
     if (!Number.isInteger(code) || code <= 0) {
       return NextResponse.json({ error: "Please choose a valid product." }, { status: 400 });
     }
-    // Non-admins pass `undefined` so existing admin-configured cost/margin thresholds are preserved.
-    const minMarginPct = !isAdmin
+    if (isAdmin && !canSeeCost && (body.minMarginPct !== undefined || body.maxCost !== undefined)) {
+      return stepUp403Response("Confirm your password to modify cost or margin alert thresholds.");
+    }
+    // Non-admins and un-elevated Quick PIN sessions pass `undefined` so existing admin-configured cost/margin thresholds are preserved.
+    const minMarginPct = !canSeeCost
       ? undefined
       : body.minMarginPct !== null && body.minMarginPct !== undefined && body.minMarginPct !== ""
         ? Number(body.minMarginPct)
         : null;
-    const maxCost = !isAdmin
+    const maxCost = !canSeeCost
       ? undefined
       : body.maxCost !== null && body.maxCost !== undefined && body.maxCost !== ""
         ? Number(body.maxCost)
@@ -178,7 +182,7 @@ export async function POST(request: NextRequest) {
     }).catch(() => undefined);
 
     return NextResponse.json(
-      { ok: true, entry: isAdmin ? entry : sanitizeWatchlistForViewer(entry) },
+      { ok: true, entry: canSeeCost ? entry : sanitizeWatchlistForViewer(entry) },
       { headers: { "Cache-Control": "no-store" } },
     );
   }
@@ -205,6 +209,9 @@ export async function POST(request: NextRequest) {
   if (action === "note") {
     if (!isAdmin || !adminAllowedHere(user)) {
       return NextResponse.json({ error: "Only administrators can save price change notes." }, { status: 403 });
+    }
+    if (!canSeeCost) {
+      return stepUp403Response("Confirm your password to save price change notes.");
     }
     const eventId = typeof body.eventId === "string" ? body.eventId.trim() : "";
     const note = typeof body.note === "string" ? body.note : "";

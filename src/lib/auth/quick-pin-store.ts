@@ -300,14 +300,16 @@ export async function verifyQuickPinAttempt(
 /**
  * Checks that a `quick` session's device PIN record still exists, matches this browser's PIN cookie,
  * is within the 30-day full-login window, and has not been idle for more than 15 minutes.
- * Updates activity timestamp when valid.
+ * Updates activity timestamp when `touchActivity !== false` (background pollers pass `false` so
+ * automated heartbeats never defeat the 15-minute inactivity lock).
  */
 export async function validateAndTouchQuickSession(params: {
   pinRecordId: string | undefined;
   rawToken: string | undefined;
   userId: string;
+  touchActivity?: boolean;
 }): Promise<"ok" | "idle_expired" | "invalid"> {
-  const { pinRecordId, rawToken, userId } = params;
+  const { pinRecordId, rawToken, userId, touchActivity = true } = params;
   if (!pinRecordId || !rawToken || rawToken.length < 20) return "invalid";
   const th = hashPinDeviceToken(rawToken);
   const store = await readStore();
@@ -319,6 +321,10 @@ export async function validateAndTouchQuickSession(params: {
   if (isQuickSessionIdleExpired(rec, nowMs)) {
     activeMsMap.delete(rec.id);
     return "idle_expired";
+  }
+
+  if (!touchActivity) {
+    return "ok";
   }
 
   activeMsMap.set(rec.id, nowMs);

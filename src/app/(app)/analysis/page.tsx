@@ -31,10 +31,11 @@ import {
   Wallet,
 } from "lucide-react";
 import { canAccess, requireUser } from "@/lib/auth/session";
-import { dateRange, str, type SearchParams } from "@/lib/queries/common";
+import { dateRange, str, tradingDayNear, type SearchParams } from "@/lib/queries/common";
 import { getAnalysisRaw } from "@/lib/queries/analysis";
 import { getMarketBasketAnalysis } from "@/lib/queries/market-basket";
 import { getSeasonalPlanner } from "@/lib/queries/seasonal";
+import { monthlyTotals } from "@/lib/queries/reports";
 import { buildAnalysis, type Analysis, type Finding, type Segment, type SupplierTier } from "@/lib/analysis";
 import { getSettings } from "@/lib/store";
 import { AGE_RAMP, SERIES } from "@/lib/chart-colors";
@@ -419,10 +420,14 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const data = range.data;
   const from = picked ? range.from : data.fyStart;
   const to = picked ? range.to : data.last;
-  const [raw, basket, seasonal] = await Promise.all([
+  const singleDay = from === to;
+  const [raw, basket, seasonal, monthly, tradingBefore, tradingAfter] = await Promise.all([
     getAnalysisRaw(from, to, { dealerSeries: settings.dealerSeries }),
     getMarketBasketAnalysis(from, to, { dealerSeries: settings.dealerSeries }),
     getSeasonalPlanner().catch(() => null),
+    monthlyTotals(9).catch(() => ({}) as Record<string, number>),
+    singleDay ? tradingDayNear(from, -1, 9).catch(() => null) : Promise.resolve(null),
+    singleDay ? tradingDayNear(from, 1, 9).catch(() => null) : Promise.resolve(null),
   ]);
   const a: Analysis = buildAnalysis(raw, {
     restockDays: settings.thresholds.restockDays,
@@ -622,6 +627,9 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         range={{ from, to }}
         span={data}
         compare={hasPrev ? { from: raw.prevFrom, to: raw.prevTo } : null}
+        monthly={monthly}
+        tradingBefore={tradingBefore}
+        tradingAfter={tradingAfter}
       />
 
       {/* ==================== STICKY SCROLL-SPY SECTION RIBBON ==================== */}

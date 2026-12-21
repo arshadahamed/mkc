@@ -1,6 +1,14 @@
 import type { NextRequest } from "next/server";
 import { cookies } from "next/headers";
-import { clientIp, getCurrentUser, isSameOrigin } from "@/lib/auth/session";
+import {
+  clientIp,
+  getCurrentUser,
+  getCurrentUserWithoutTouch,
+  isSameOrigin,
+  wasHoursBlocked,
+  wasIpBlocked,
+  wasQuickIdleBlocked,
+} from "@/lib/auth/session";
 import { sessionCookieName, verifySession } from "@/lib/auth/token";
 import { getUserById, logActivity } from "@/lib/store";
 import { leavePresence, screenNameForPath, shouldLogNavigation, touchPresence } from "@/lib/presence";
@@ -36,19 +44,27 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await readBody(request);
-  const user = await getCurrentUser();
+  // Periodic background heartbeats (`!body.nav`) verify session state without resetting the 15-minute Quick PIN idle clock.
+  const user = body.nav ? await getCurrentUser() : await getCurrentUserWithoutTouch();
 
   if (!user) {
-    // Distinguish blocked vs signed-out only when the browser actually holds a validly signed token for that account.
-    let reason: "blocked" | "signedout" | "expired" = "expired";
+    let reason: "blocked" | "signedout" | "expired" | "quick-idle" | "hours" | "network" = "expired";
     try {
       const jar = await cookies();
-      const payload = await verifySession(jar.get(sessionCookieName())?.value);
-      if (payload) {
-        const account = await getUserById(payload.sub);
-        if (!account || !account.active) reason = "blocked";
-        else if (account.sessionVersion !== payload.v) reason = "signedout";
-        else reason = "signedout";
+      if (wasQuickIdleBlocked()) {
+        reason = "quick-idle";
+        jar.delete(sessionCookieName());
+      } else if (wasHoursBlocked()) {
+        reason = "hours";
+      } else if (wasIpBlocked()) {
+        reason = "network";
+      } else {
+        const payload = await verifySession(jar.get(sessionCookieName())?.value);
+        if (payload) {
+          const account = await getUserById(payload.sub);
+          if (!account || !account.active) reason = "blocked";
+          else reason = "signedout";
+        }
       }
     } catch {
       // fall back to expired

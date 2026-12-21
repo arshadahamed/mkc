@@ -258,6 +258,8 @@ export async function PeriodSection({
   vchType = 9,
   monthly: given,
   monthlyLabel,
+  tradingBefore: givenBefore,
+  tradingAfter: givenAfter,
 }: {
   basePath: string;
   sp: SearchParams;
@@ -267,12 +269,22 @@ export async function PeriodSection({
   vchType?: number;
   monthly?: Record<string, number>;
   monthlyLabel?: string;
+  tradingBefore?: string | null;
+  tradingAfter?: string | null;
 }) {
   const single = range.from === range.to;
   const [monthly, tradingBefore, tradingAfter] = await Promise.all([
     given ?? monthlyTotals(vchType).catch(() => ({}) as Record<string, number>),
-    single ? tradingDayNear(range.from, -1, vchType).catch(() => null) : null,
-    single ? tradingDayNear(range.from, 1, vchType).catch(() => null) : null,
+    single
+      ? givenBefore !== undefined
+        ? Promise.resolve(givenBefore)
+        : tradingDayNear(range.from, -1, vchType).catch(() => null)
+      : null,
+    single
+      ? givenAfter !== undefined
+        ? Promise.resolve(givenAfter)
+        : tradingDayNear(range.from, 1, vchType).catch(() => null)
+      : null,
   ]);
   const picked = Boolean(str(sp, "from") || str(sp, "to"));
   return (

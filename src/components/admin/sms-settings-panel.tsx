@@ -406,7 +406,7 @@ export function SmsSettingsPanel({
               <ShieldCheck size={15} className="text-brand" aria-hidden />
               Server-side API v3 credentials (.env.local)
             </div>
-            <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-y-2 text-xs">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
               <dt className="text-ink-3">API Token</dt>
               <dd className="font-medium text-ink">
                 {connection.configured ? (
@@ -832,7 +832,7 @@ export function SmsSettingsPanel({
                 ))}
               </select>
 
-              <div className="relative min-w-[13rem] flex-1 sm:flex-initial">
+              <div className="relative min-w-[min(100%,13rem)] flex-1 sm:flex-initial">
                 <Search
                   size={13}
                   className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3"

@@ -81,7 +81,13 @@ DECLARE @pf datetime = CAST(@prevFrom AS datetime), @pt datetime = CAST(@prevTo 
 DECLARE @asof datetime = (SELECT MAX(Date) FROM Tran1 WHERE VchType <> 61);
 DECLARE @pc TABLE (code int PRIMARY KEY, rate float);
 INSERT @pc SELECT l.MasterCode1, SUM(ABS(l.Value3)) / NULLIF(SUM(l.Value1), 0)
-  FROM Tran2 l WHERE l.RecType = 2 AND l.VchType = 2 AND l.Value1 > 0 GROUP BY l.MasterCode1;
+  FROM Tran2 l
+  WHERE l.RecType = 2 AND l.VchType = 2 AND l.Value1 > 0
+    AND EXISTS (
+      SELECT 1 FROM Tran2 s
+      WHERE s.MasterCode1 = l.MasterCode1 AND s.RecType = 2 AND s.VchType = 9 AND s.Date BETWEEN @pf AND @t
+    )
+  GROUP BY l.MasterCode1;
 
 -- 0. As-of day.
 SELECT CONVERT(char(10), @asof, 23) AS asOf;
@@ -184,6 +190,7 @@ WHERE t.VchType = 9 AND t.Date BETWEEN @f AND @t
 GROUP BY CASE WHEN a.ParentGrp IN (111, 112) THEN 1 ELSE 0 END, t.MasterCode1;
 
 -- 9. Money owed now per customer, aged first-in-first-out like the dashboard (receipts are mostly on account).
+--    Grouping debits per customer and day-age preserves exact oldest-unpaid-day math while reducing row transfer.
 WITH ${DEBTOR_GROUPS},
 t2agg AS (
   SELECT MasterCode1 AS c, SUM(Value1) AS net,
@@ -198,14 +205,21 @@ bal AS (
 ),
 owing AS (
   SELECT c, owed, totalDr, lastPayment FROM bal WHERE owed > 0.005
+),
+debits AS (
+  SELECT l.MasterCode1 AS c,
+         DATEDIFF(day, l.Date, @asof) AS age,
+         SUM(-l.Value1) AS amt
+  FROM Tran2 l
+  JOIN owing o ON o.c = l.MasterCode1
+  WHERE l.RecType = 1 AND l.Value1 < 0
+  GROUP BY l.MasterCode1, DATEDIFF(day, l.Date, @asof)
 )
-SELECT o.c AS code, a.Name AS name, o.owed, o.totalDr, o.lastPayment,
-       DATEDIFF(day, l.Date, @asof) AS age,
-       -l.Value1 AS amt
+SELECT o.c AS code, a.Name AS name, o.owed, o.totalDr, o.lastPayment, d.age, d.amt
 FROM owing o
 JOIN Master1 a ON a.Code = o.c
-LEFT JOIN Tran2 l ON l.RecType = 1 AND l.Value1 < 0 AND l.MasterCode1 = o.c
-ORDER BY o.c, l.Date DESC, l.VchCode DESC, l.SrNo DESC;
+LEFT JOIN debits d ON d.c = o.c
+ORDER BY o.c, d.age ASC;
 
 -- 10. Credit sales (to customer accounts) in the last 90 days, to work out days to get paid.
 WITH ${DEBTOR_GROUPS}

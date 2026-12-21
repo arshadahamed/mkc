@@ -312,6 +312,61 @@ ORDER BY ${f.orderBy};`,
   );
 }
 
+export async function customerBillsPage(
+  code: number,
+  opts: { offset: number; pageSize: number },
+): Promise<{ rows: CustomerBill[]; total: number }> {
+  const safeOffset = Math.max(0, Math.floor(opts.offset) || 0);
+  const safeSize = Math.max(1, Math.min(5000, Math.floor(opts.pageSize) || 10));
+  const rows = await query<CustomerBill & { total: number }>(
+    `
+WITH paged AS (
+  SELECT t.VchCode, t.Date, t.VchNo, t.VchSeriesCode, t.VchAmtBaseCur,
+         COUNT(*) OVER () AS total,
+         ROW_NUMBER() OVER (ORDER BY t.Date DESC, t.VchCode DESC) AS _rn
+  FROM Tran1 t
+  WHERE t.VchType = 9 AND t.MasterCode1 = @code
+)
+SELECT paged.VchCode AS vchCode, paged.Date AS date, LTRIM(RTRIM(paged.VchNo)) AS vchNo, s.Name AS series,
+       ISNULL(li.lines, 0) AS lines, ISNULL(li.listValue, 0) AS listValue, ISNULL(li.discount, 0) AS lineDiscount,
+       ISNULL(bs.discount, 0) AS billDiscount, paged.VchAmtBaseCur AS amount,
+       p.CashAmt AS cash, p.CCAmt1 + p.CCAmt2 + p.CCAmt3 AS card, p.ChequeAmt AS cheque,
+       paged.total
+FROM paged
+LEFT JOIN Master1 s ON s.Code = paged.VchSeriesCode
+LEFT JOIN POSDet p ON p.VchCode = paged.VchCode
+${alt(
+  `OUTER APPLY (
+  SELECT COUNT(*) AS lines, SUM(l.D4 * ABS(l.D1)) AS listValue, SUM(l.D10 * ABS(l.D1)) AS discount
+  FROM Tran2 l WHERE l.VchCode = paged.VchCode AND l.RecType = 2
+) li
+OUTER APPLY (
+  SELECT SUM(b2.Value3) AS discount FROM Tran2 b2 JOIN Master1 m ON m.Code = b2.MasterCode1
+  WHERE b2.VchCode = paged.VchCode AND b2.RecType = 3 AND m.Name LIKE '%Discount%'
+) bs`,
+  `LEFT JOIN (
+  SELECT l.VchCode, COUNT(*) AS lines, SUM(l.D4 * ABS(l.D1)) AS listValue, SUM(l.D10 * ABS(l.D1)) AS discount
+  FROM Tran2 l JOIN Tran1 h ON h.VchCode = l.VchCode
+  WHERE l.RecType = 2 AND h.VchType = 9 AND h.MasterCode1 = @code
+  GROUP BY l.VchCode
+) li ON li.VchCode = paged.VchCode
+LEFT JOIN (
+  SELECT b2.VchCode, SUM(b2.Value3) AS discount
+  FROM Tran2 b2 JOIN Master1 m ON m.Code = b2.MasterCode1 JOIN Tran1 h ON h.VchCode = b2.VchCode
+  WHERE b2.RecType = 3 AND m.Name LIKE '%Discount%' AND h.VchType = 9 AND h.MasterCode1 = @code
+  GROUP BY b2.VchCode
+) bs ON bs.VchCode = paged.VchCode`,
+)}
+WHERE paged._rn > @offset AND paged._rn <= @offset + @pageSize
+ORDER BY paged._rn;`,
+    { code, offset: safeOffset, pageSize: safeSize },
+  );
+  return {
+    rows,
+    total: rows.length > 0 ? Number(rows[0]!.total) : 0,
+  };
+}
+
 export interface CustomerBill {
   vchCode: number;
   date: Date;

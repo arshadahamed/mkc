@@ -19,8 +19,8 @@ import {
   X,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { dateRange, num, page, str, type SearchParams } from "@/lib/queries/common";
-import { DISCOUNT_SORTS, customerLastDiscounts, listSalesCustomers } from "@/lib/queries/reports";
+import { dateRange, num, page, str, tradingDayNear, type SearchParams } from "@/lib/queries/common";
+import { DISCOUNT_SORTS, customerLastDiscounts, listSalesCustomers, monthlyTotals } from "@/lib/queries/reports";
 import { getCustomerCard } from "@/lib/queries/customers";
 import { numFilter, readSort } from "@/lib/sort";
 import { RangeFields, SortHeader, SortSelect } from "@/components/sort";
@@ -88,7 +88,8 @@ export default async function CustomerDiscountsPage({ searchParams }: { searchPa
   const grouped = sort.key === "party";
   const pg = page(sp, 100);
 
-  const [{ rows, total, summary }, customers, customerCard] = await Promise.all([
+  const singleDay = from === to;
+  const [{ rows, total, summary }, customers, customerCard, monthly, tradingBefore, tradingAfter] = await Promise.all([
     customerLastDiscounts({
       from,
       to,
@@ -106,6 +107,9 @@ export default async function CustomerDiscountsPage({ searchParams }: { searchPa
     }),
     listSalesCustomers(includeWalkIn),
     party ? getCustomerCard(party).catch(() => null) : Promise.resolve(null),
+    monthlyTotals(9).catch(() => ({}) as Record<string, number>),
+    singleDay ? tradingDayNear(from, -1, 9).catch(() => null) : Promise.resolve(null),
+    singleDay ? tradingDayNear(from, 1, 9).catch(() => null) : Promise.resolve(null),
   ]);
 
   const selectedCustomer = party ? customers.find((c) => c.code === party) : undefined;
@@ -536,7 +540,15 @@ export default async function CustomerDiscountsPage({ searchParams }: { searchPa
       </header>
 
       {/* ==================== PERIOD PICKER ==================== */}
-      <PeriodSection basePath="/reports/customer-discounts" sp={sp} range={{ from, to }} span={data} />
+      <PeriodSection
+        basePath="/reports/customer-discounts"
+        sp={sp}
+        range={{ from, to }}
+        span={data}
+        monthly={monthly}
+        tradingBefore={tradingBefore}
+        tradingAfter={tradingAfter}
+      />
 
       {/* ==================== QUICK FILTER PRESET STRIP ==================== */}
       <div className="no-print dsc-quick-strip mb-4" role="region" aria-label="Quick discount filters">

@@ -2111,6 +2111,170 @@ try {
     assert.equal(parsedQuick?.eu, elevSec);
   });
 
+  await runTest("Customer page per-page combo box & customerBillsPage SQL pass read-only guard and MySQL translation", () => {
+    const custSqlSource = fs.readFileSync(path.join(srcRoot, "lib", "queries", "customers.ts"), "utf8");
+    assert.ok(custSqlSource.includes("export async function customerBillsPage"), "customerBillsPage must exist");
+    const dialect = loadTs("lib/sql-dialect.ts");
+    const sampleSql = `
+WITH paged AS (
+  SELECT t.VchCode, t.Date, t.VchNo, t.VchSeriesCode, t.VchAmtBaseCur,
+         COUNT(*) OVER () AS total,
+         ROW_NUMBER() OVER (ORDER BY t.Date DESC, t.VchCode DESC) AS _rn
+  FROM Tran1 t
+  WHERE t.VchType = 9 AND t.MasterCode1 = @code
+)
+SELECT paged.VchCode AS vchCode, paged.Date AS date, LTRIM(RTRIM(paged.VchNo)) AS vchNo, s.Name AS series,
+       ISNULL(li.lines, 0) AS lines, ISNULL(li.listValue, 0) AS listValue, ISNULL(li.discount, 0) AS lineDiscount,
+       ISNULL(bs.discount, 0) AS billDiscount, paged.VchAmtBaseCur AS amount,
+       p.CashAmt AS cash, p.CCAmt1 + p.CCAmt2 + p.CCAmt3 AS card, p.ChequeAmt AS cheque,
+       paged.total
+FROM paged
+LEFT JOIN Master1 s ON s.Code = paged.VchSeriesCode
+LEFT JOIN POSDet p ON p.VchCode = paged.VchCode
+${dialect.alt(
+  `OUTER APPLY (SELECT COUNT(*) AS lines, SUM(l.D4 * ABS(l.D1)) AS listValue, SUM(l.D10 * ABS(l.D1)) AS discount FROM Tran2 l WHERE l.VchCode = paged.VchCode AND l.RecType = 2) li
+   OUTER APPLY (SELECT SUM(b2.Value3) AS discount FROM Tran2 b2 JOIN Master1 m ON m.Code = b2.MasterCode1 WHERE b2.VchCode = paged.VchCode AND b2.RecType = 3 AND m.Name LIKE '%Discount%') bs`,
+  `LEFT JOIN (SELECT l.VchCode, COUNT(*) AS lines, SUM(l.D4 * ABS(l.D1)) AS listValue, SUM(l.D10 * ABS(l.D1)) AS discount FROM Tran2 l JOIN Tran1 h ON h.VchCode = l.VchCode WHERE l.RecType = 2 AND h.VchType = 9 AND h.MasterCode1 = @code GROUP BY l.VchCode) li ON li.VchCode = paged.VchCode
+   LEFT JOIN (SELECT b2.VchCode, SUM(b2.Value3) AS discount FROM Tran2 b2 JOIN Master1 m ON m.Code = b2.MasterCode1 JOIN Tran1 h ON h.VchCode = b2.VchCode WHERE b2.RecType = 3 AND m.Name LIKE '%Discount%' AND h.VchType = 9 AND h.MasterCode1 = @code GROUP BY b2.VchCode) bs ON bs.VchCode = paged.VchCode`,
+)}
+WHERE paged._rn > @offset AND paged._rn <= @offset + @pageSize
+ORDER BY paged._rn;`;
+    assertReadOnly(dialect.forEngine(sampleSql, "mssql"));
+    const mysqlBranch = dialect.forEngine(sampleSql, "mysql");
+    assertReadOnly(mysqlBranch);
+    const mysqlTranslated = toMySql(mysqlBranch, { code: 1, offset: 0, pageSize: 10 });
+    assert.ok(!mysqlTranslated.sql.includes("ISNULL(") && !mysqlTranslated.sql.includes("OUTER APPLY"));
+  });
+
+  await runTest("Quick PIN background polling (touchActivity: false) enforces 15-min idle timeout without resetting clock", async () => {
+    const setup = await pinStore.saveQuickPinForDevice({ userId: "user-poll-idle", pin: "7391" });
+    const login = await pinStore.verifyQuickPinAttempt(setup.rawToken, "7391");
+    assert.equal(login.status, "ok");
+
+    // Rewind activity timestamp to 14 minutes ago (both in-memory activeMsMap and quick-pins.json)
+    const fourteenMinAgoMs = Date.now() - 14 * 60_000;
+    const fourteenMinAgoIso = new Date(fourteenMinAgoMs).toISOString();
+    globalThis.__mkcQuickPinActiveMs?.set(login.record.id, fourteenMinAgoMs);
+    const qFile = path.join(tempDataDir, "quick-pins.json");
+    const qJson = JSON.parse(fs.readFileSync(qFile, "utf8"));
+    const targetRec = qJson.pins.find((p) => p.id === login.record.id);
+    targetRec.quickLastActiveAt = fourteenMinAgoIso;
+    targetRec.lastUsedAt = fourteenMinAgoIso;
+    fs.writeFileSync(qFile, JSON.stringify(qJson, null, 2), "utf8");
+
+    // Background poll (touchActivity: false) succeeds at 14m WITHOUT refreshing activeMsMap
+    const pollAt14m = await pinStore.validateAndTouchQuickSession({
+      pinRecordId: login.record.id,
+      rawToken: setup.rawToken,
+      userId: "user-poll-idle",
+      touchActivity: false,
+    });
+    assert.equal(pollAt14m, "ok");
+    assert.equal(globalThis.__mkcQuickPinActiveMs?.get(login.record.id), fourteenMinAgoMs, "Background poll must not refresh activeMsMap");
+
+    // Rewind 2 more minutes -> 16m idle -> background poll now detects idle_expired
+    const sixteenMinAgoMs = Date.now() - 16 * 60_000;
+    const sixteenMinAgoIso = new Date(sixteenMinAgoMs).toISOString();
+    globalThis.__mkcQuickPinActiveMs?.set(login.record.id, sixteenMinAgoMs);
+    targetRec.quickLastActiveAt = sixteenMinAgoIso;
+    targetRec.lastUsedAt = sixteenMinAgoIso;
+    fs.writeFileSync(qFile, JSON.stringify(qJson, null, 2), "utf8");
+
+    const pollAt16m = await pinStore.validateAndTouchQuickSession({
+      pinRecordId: login.record.id,
+      rawToken: setup.rawToken,
+      userId: "user-poll-idle",
+      touchActivity: false,
+    });
+    assert.equal(pollAt16m, "idle_expired");
+  });
+
+  await runTest("Optimized Dashboard & Analysis SQL batches pass read-only guard & MySQL translation, and .gitignore excludes local launcher scripts", () => {
+    // 1. Verify .gitignore excludes all 4 local Windows launcher/tunnel files
+    const gitignore = fs.readFileSync(path.join(root, ".gitignore"), "utf8");
+    for (const launcher of ["/setup-windows.bat", "/start-app.ps1", "/start-busy-tunnel.bat", "/stop-busy-tunnel.bat"]) {
+      assert.ok(gitignore.includes(launcher), `.gitignore must ignore ${launcher}`);
+    }
+
+    // 2. Verify optimized @pc EXISTS filter, @st table variable, and grouped FIFO ageing SQL translate cleanly to MySQL
+    const sampleCostAndStockBatch = `
+SET NOCOUNT ON;
+DECLARE @f datetime = CAST(@from AS datetime), @t datetime = CAST(@to AS datetime);
+DECLARE @pf datetime = CAST(@prevFrom AS datetime), @pt datetime = CAST(@prevTo AS datetime);
+DECLARE @asof datetime = (SELECT MAX(Date) FROM Tran1 WHERE VchType <> 61);
+DECLARE @pc TABLE (code int PRIMARY KEY, rate float);
+INSERT @pc SELECT l.MasterCode1, SUM(ABS(l.Value3)) / NULLIF(SUM(l.Value1), 0)
+  FROM Tran2 l
+  WHERE l.RecType = 2 AND l.VchType = 2 AND l.Value1 > 0
+    AND EXISTS (
+      SELECT 1 FROM Tran2 s
+      WHERE s.MasterCode1 = l.MasterCode1 AND s.RecType = 2 AND s.VchType = 9 AND s.Date BETWEEN @pf AND @t
+    )
+  GROUP BY l.MasterCode1;
+DECLARE @st TABLE (Code int PRIMARY KEY, price float, CM1 int, q float, lastSale datetime);
+INSERT @st SELECT i.Code, i.D4 AS price, i.CM1, ISNULL(o.q, 0) + ISNULL(m.q, 0) AS q, m.lastSale
+  FROM Master1 i
+  LEFT JOIN (SELECT MasterCode1, SUM(D1) AS q FROM Tran4 GROUP BY MasterCode1) o ON o.MasterCode1 = i.Code
+  LEFT JOIN (SELECT MasterCode1, SUM(Value1) AS q, MAX(CASE WHEN VchType = 9 THEN Date END) AS lastSale FROM Tran2 WHERE RecType = 2 GROUP BY MasterCode1) m ON m.MasterCode1 = i.Code
+  WHERE i.MasterType = 6;
+SELECT COUNT(*) AS items,
+  ISNULL(SUM(CASE WHEN q > 0.0005 AND (lastSale IS NULL OR lastSale < DATEADD(day, -@slowDays, @asof)) THEN q * price END), 0) AS slowValue
+FROM @st s;
+WITH grp AS (
+  SELECT Code FROM Master1 WHERE MasterType = 1 AND Code = 116
+  UNION ALL SELECT m.Code FROM Master1 m JOIN grp ON m.ParentGrp = grp.Code WHERE m.MasterType = 1
+),
+t2agg AS (
+  SELECT MasterCode1 AS c, SUM(Value1) AS net, SUM(CASE WHEN Value1 < 0 THEN -Value1 ELSE 0 END) AS totalDr
+  FROM Tran2 WHERE RecType = 1 GROUP BY MasterCode1
+),
+bal AS (
+  SELECT a.Code AS c, -(ISNULL(f.D1, 0) + ISNULL(t2.net, 0)) AS owed, ISNULL(t2.totalDr, 0) AS totalDr
+  FROM Master1 a LEFT JOIN Folio1 f ON f.MasterCode = a.Code LEFT JOIN t2agg t2 ON t2.c = a.Code
+  WHERE a.MasterType = 2 AND a.ParentGrp IN (SELECT Code FROM grp)
+),
+owing AS (
+  SELECT c, owed, totalDr FROM bal WHERE owed > 0.005
+),
+debits AS (
+  SELECT l.MasterCode1 AS c,
+         CASE
+           WHEN DATEDIFF(day, l.Date, @asof) <= 30 THEN 15
+           WHEN DATEDIFF(day, l.Date, @asof) <= 60 THEN 45
+           WHEN DATEDIFF(day, l.Date, @asof) <= 90 THEN 75
+           ELSE 120
+         END AS age,
+         SUM(-l.Value1) AS amt
+  FROM Tran2 l
+  JOIN owing o ON o.c = l.MasterCode1
+  WHERE l.RecType = 1 AND l.Value1 < 0
+  GROUP BY l.MasterCode1,
+           CASE
+             WHEN DATEDIFF(day, l.Date, @asof) <= 30 THEN 15
+             WHEN DATEDIFF(day, l.Date, @asof) <= 60 THEN 45
+             WHEN DATEDIFF(day, l.Date, @asof) <= 90 THEN 75
+             ELSE 120
+           END
+)
+SELECT o.c, o.owed, o.totalDr, d.age, d.amt
+FROM owing o
+LEFT JOIN debits d ON d.c = o.c
+ORDER BY o.c, d.age ASC;
+`;
+    assertReadOnly(sampleCostAndStockBatch);
+    const tr = toMySql(sampleCostAndStockBatch, {
+      from: "2026-12-01",
+      to: "2026-12-04",
+      prevFrom: "2026-11-27",
+      prevTo: "2026-11-30",
+      slowDays: 90,
+    });
+    assert.ok(tr.sql.includes("CREATE TEMPORARY TABLE _tv_pc"), "MySQL translation must create _tv_pc");
+    assert.ok(tr.sql.includes("CREATE TEMPORARY TABLE _tv_st"), "MySQL translation must create _tv_st");
+    assert.ok(tr.sql.includes("WITH RECURSIVE grp"), "MySQL translation must add RECURSIVE to grp CTE");
+    assert.ok(!tr.sql.includes("ISNULL("), "MySQL translation must convert ISNULL to IFNULL");
+  });
+
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----
   const liveIdx = process.argv.indexOf("--live");
   if (liveIdx >= 0) {

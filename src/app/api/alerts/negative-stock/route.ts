@@ -54,7 +54,7 @@ function fmtQty(n: number): string {
  *   archived financial years, quiet hours, and hidden-figures privacy mode.
  */
 export async function GET(request: NextRequest) {
-  const auth = await requireApiUser();
+  const auth = await requireApiUser(undefined, { touchQuickActivity: false });
   if ("error" in auth) return auth.error;
 
   const hasPermission =

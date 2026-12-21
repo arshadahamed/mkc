@@ -34,6 +34,115 @@ function isProtectedDownloadAnchor(anchor: HTMLAnchorElement): boolean {
 }
 
 /**
+ * Inline responsive Quick PIN session banner rendered at the top of `<main>` so it never collides
+ * with the mobile bottom tab bar, floating privacy pill, or collapsed desktop sidebar.
+ */
+export function QuickSessionBanner({
+  baseAuthLevel,
+  initialElevatedUntil,
+}: {
+  baseAuthLevel: AuthLevel;
+  initialElevatedUntil?: string;
+}) {
+  const router = useRouter();
+  const [elevatedUntilIso, setElevatedUntilIso] = useState<string | null>(initialElevatedUntil ?? null);
+  const [secondsLeft, setSecondsLeft] = useState<number>(0);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setElevatedUntilIso(initialElevatedUntil ?? null);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [initialElevatedUntil]);
+
+  useEffect(() => {
+    if (baseAuthLevel !== "quick") return;
+    const onConfirmed = (e: Event) => {
+      const iso = (e as CustomEvent<{ elevatedUntil?: string } | undefined>).detail?.elevatedUntil;
+      if (iso) setElevatedUntilIso(iso);
+    };
+    window.addEventListener(STEP_UP_CONFIRMED_EVENT, onConfirmed);
+    return () => window.removeEventListener(STEP_UP_CONFIRMED_EVENT, onConfirmed);
+  }, [baseAuthLevel]);
+
+  useEffect(() => {
+    if (baseAuthLevel !== "quick" || !elevatedUntilIso) {
+      const id = window.setTimeout(() => setSecondsLeft(0), 0);
+      return () => window.clearTimeout(id);
+    }
+    const targetMs = Date.parse(elevatedUntilIso);
+    if (!Number.isFinite(targetMs)) return;
+
+    const tick = () => {
+      const remSec = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+      setSecondsLeft(remSec);
+      if (remSec <= 0) {
+        setElevatedUntilIso(null);
+        router.refresh();
+      }
+    };
+    const initTimer = window.setTimeout(tick, 0);
+    const interval = window.setInterval(tick, 1000);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.clearInterval(interval);
+    };
+  }, [baseAuthLevel, elevatedUntilIso, router]);
+
+  if (baseAuthLevel !== "quick") return null;
+
+  const mins = Math.floor(secondsLeft / 60);
+  const secs = secondsLeft % 60;
+
+  return (
+    <div
+      data-public
+      role="status"
+      className={`no-print mb-4 flex flex-col gap-2 rounded-xl border px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between ${
+        secondsLeft > 0
+          ? "border-brand/35 bg-brand-soft/60 text-brand-strong"
+          : "border-coconut/40 bg-coconut-soft/65 text-coconut-ink"
+      }`}
+    >
+      {secondsLeft > 0 ? (
+        <>
+          <div className="flex min-w-0 items-center gap-2">
+            <ShieldCheck size={15} className="shrink-0" aria-hidden />
+            <p className="min-w-0">
+              <b>Full access unlocked</b> — sensitive figures, exports, and settings are open temporarily and will return to Quick PIN mode automatically.
+            </p>
+          </div>
+          <span className="tnum inline-flex h-7 shrink-0 items-center self-start rounded-full border border-brand/30 bg-surface px-2.5 text-xs font-bold text-brand-strong sm:self-center">
+            {mins}:{String(secs).padStart(2, "0")} left
+          </span>
+        </>
+      ) : (
+        <>
+          <div className="flex min-w-0 items-center gap-2">
+            <Clock size={15} className="shrink-0" aria-hidden />
+            <p className="min-w-0">
+              <b>Quick PIN session</b> — exports, raw costs, and security settings stay locked until you confirm your password.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              requestPasswordStepUp({
+                reason: "Confirm your password to unlock exports, hidden data, and settings for 10 minutes.",
+              })
+            }
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 self-start rounded-lg border border-coconut/45 bg-surface px-3 text-xs font-semibold text-coconut-ink transition-colors hover:border-coconut hover:bg-coconut-soft/55 sm:self-center"
+          >
+            <KeyRound size={13} aria-hidden />
+            <span>Unlock full ({QUICK_PIN_STEP_UP_MINUTES}m)</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
  * Mounted in the app shell when `baseAuthLevel === "quick"`.
  * - Intercepts protected export/download clicks and 403 `STEP_UP_REQUIRED` API responses.
  * - Shows a "Confirm your password" modal that elevates the session to `full` for 10 minutes,
@@ -60,6 +169,11 @@ export function StepUpModal({
   const [elevatedUntilIso, setElevatedUntilIso] = useState<string | null>(initialElevatedUntil ?? null);
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const pendingCallbackRef = useRef<(() => void) | undefined>(undefined);
+  const openRef = useRef(false);
+
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
   // Sync server prop updates after navigation or refresh
   useEffect(() => {
@@ -104,6 +218,7 @@ export function StepUpModal({
     pendingCallbackRef.current = cb;
     setReason(nextReason || null);
     setError(null);
+    openRef.current = true;
     setOpen(true);
   }, []);
 
@@ -143,11 +258,11 @@ export function StepUpModal({
     const originalFetch = window.fetch;
     const wrappedFetch: typeof window.fetch = async (input, init) => {
       const res = await originalFetch(input, init);
-      if (res.status === 403) {
+      if (res.status === 403 && !openRef.current) {
         try {
           const cloned = res.clone();
           const data = (await cloned.json()) as { code?: string; error?: string };
-          if (data?.code === STEP_UP_ERROR_CODE) {
+          if (data?.code === STEP_UP_ERROR_CODE && !openRef.current) {
             openModal(data.error || "Confirm your password to perform this action.");
           }
         } catch {
@@ -173,142 +288,111 @@ export function StepUpModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [busy, open]);
 
-  if (baseAuthLevel !== "quick") return null;
-
-  const mins = Math.floor(secondsLeft / 60);
-  const secs = secondsLeft % 60;
+  if (baseAuthLevel !== "quick" || !open) return null;
 
   return (
-    <>
-      {/* Subtle floating status pill in bottom-left (non-blocking, pointer-accessible) */}
-      <div data-public className="no-print fixed bottom-20 left-3 z-30 lg:bottom-4 lg:left-[16.5rem]">
-        {secondsLeft > 0 ? (
-          <span
-            role="status"
-            className="inline-flex items-center gap-1.5 rounded-full border border-brand/35 bg-surface/95 px-3 py-1.5 text-xs font-semibold text-brand-strong shadow-sm backdrop-blur"
-            title="Full access is unlocked temporarily and will drop back to Quick PIN mode automatically"
-          >
-            <ShieldCheck size={13.5} aria-hidden />
-            <span>Full access</span>
-            <span className="tnum rounded bg-brand-soft px-1.5 py-0.25 text-[0.68rem]">
-              {mins}:{String(secs).padStart(2, "0")}
-            </span>
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={() => openModal("Confirm your password to unlock exports, hidden data, and settings for 10 minutes.")}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-coconut/45 bg-surface/95 px-3 py-1.5 text-xs font-semibold text-coconut-ink shadow-sm backdrop-blur transition-colors hover:border-coconut hover:bg-coconut-soft/45"
-            title="Signed in with Quick PIN (limited session). Click to confirm password for 10 minutes of full access."
-          >
-            <Clock size={13.5} aria-hidden />
-            <span>Quick PIN mode · Unlock full ({QUICK_PIN_STEP_UP_MINUTES}m)</span>
-          </button>
-        )}
-      </div>
+    <div
+      data-public
+      className="no-print fixed inset-0 z-50 grid place-items-center bg-slate/55 p-4 backdrop-blur-sm"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) setOpen(false);
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="step-up-modal-title"
+        className="w-full max-w-sm rounded-2xl border border-rule bg-surface p-6 shadow-[0_24px_60px_-20px_rgba(23,32,27,0.5)]"
+      >
+        <span className="grid size-11 place-items-center rounded-xl bg-slate text-coconut">
+          <LockKeyhole size={20} aria-hidden />
+        </span>
+        <h2 id="step-up-modal-title" className="mt-4 font-display text-xl font-bold tracking-tight text-ink">
+          Confirm your password
+        </h2>
+        <p className="mt-1 text-sm text-ink-3">
+          {reason || "You signed in with Quick PIN. Confirm your password to perform this protected action."}
+        </p>
+        <p className="mt-1.5 text-xs text-ink-3">
+          Account: <strong className="font-semibold text-ink-2">{displayName}</strong> (@{username}) · Unlocks full access for{" "}
+          <strong className="font-semibold text-ink-2">{QUICK_PIN_STEP_UP_MINUTES} minutes</strong>.
+        </p>
 
-      {/* Confirm Password Modal */}
-      {open && (
-        <div
-          data-public
-          className="no-print fixed inset-0 z-50 grid place-items-center bg-slate/55 p-4 backdrop-blur-sm"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !busy) setOpen(false);
+        <form
+          className="mt-5 flex flex-col gap-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (busy) return;
+            const password = String(new FormData(e.currentTarget).get("password") ?? "");
+            if (!password) {
+              setError("Enter your password.");
+              return;
+            }
+            setBusy(true);
+            setError(null);
+            try {
+              const res = await confirmPasswordStepUpAction(password);
+              if ("ok" in res) {
+                if (res.elevatedUntil) {
+                  setElevatedUntilIso(res.elevatedUntil);
+                  const rem = Math.max(1, Math.ceil((Date.parse(res.elevatedUntil) - Date.now()) / 1000));
+                  setSecondsLeft(rem);
+                }
+                setOpen(false);
+                window.dispatchEvent(
+                  new CustomEvent(STEP_UP_CONFIRMED_EVENT, {
+                    detail: { elevatedUntil: res.elevatedUntil },
+                  }),
+                );
+                router.refresh();
+                const cb = pendingCallbackRef.current;
+                pendingCallbackRef.current = undefined;
+                if (cb) window.setTimeout(cb, 120);
+              } else if (res.signedOut) {
+                router.replace("/login");
+              } else {
+                setError(res.error);
+              }
+            } catch {
+              setError("Could not verify your password. Check your connection and try again.");
+            } finally {
+              setBusy(false);
+            }
           }}
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="step-up-modal-title"
-            className="w-full max-w-sm rounded-2xl border border-rule bg-surface p-6 shadow-[0_24px_60px_-20px_rgba(23,32,27,0.5)]"
-          >
-            <span className="grid size-11 place-items-center rounded-xl bg-slate text-coconut">
-              <LockKeyhole size={20} aria-hidden />
-            </span>
-            <h2 id="step-up-modal-title" className="mt-4 font-display text-xl font-bold tracking-tight text-ink">
-              Confirm your password
-            </h2>
-            <p className="mt-1 text-sm text-ink-3">
-              {reason || "You signed in with Quick PIN. Confirm your password to perform this protected action."}
+          <PasswordInput
+            name="password"
+            label="Your password"
+            required
+            autoFocus
+            autoComplete="current-password"
+            inputClassName="md:w-full"
+          />
+          {error && (
+            <p role="alert" className="-mt-1 text-sm text-danger">
+              {error}
             </p>
-            <p className="mt-1.5 text-xs text-ink-3">
-              Account: <strong className="font-semibold text-ink-2">{displayName}</strong> (@{username}) · Unlocks full access for{" "}
-              <strong className="font-semibold text-ink-2">{QUICK_PIN_STEP_UP_MINUTES} minutes</strong>.
-            </p>
-
-            <form
-              className="mt-5 flex flex-col gap-4"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (busy) return;
-                const password = String(new FormData(e.currentTarget).get("password") ?? "");
-                if (!password) {
-                  setError("Enter your password.");
-                  return;
-                }
-                setBusy(true);
-                setError(null);
-                try {
-                  const res = await confirmPasswordStepUpAction(password);
-                  if ("ok" in res) {
-                    if (res.elevatedUntil) {
-                      setElevatedUntilIso(res.elevatedUntil);
-                      const rem = Math.max(1, Math.ceil((Date.parse(res.elevatedUntil) - Date.now()) / 1000));
-                      setSecondsLeft(rem);
-                    }
-                    setOpen(false);
-                    window.dispatchEvent(new Event(STEP_UP_CONFIRMED_EVENT));
-                    router.refresh();
-                    const cb = pendingCallbackRef.current;
-                    pendingCallbackRef.current = undefined;
-                    if (cb) window.setTimeout(cb, 120);
-                  } else if (res.signedOut) {
-                    router.replace("/login");
-                  } else {
-                    setError(res.error);
-                  }
-                } catch {
-                  setError("Could not verify your password. Check your connection and try again.");
-                } finally {
-                  setBusy(false);
-                }
-              }}
+          )}
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-strong disabled:opacity-60 md:h-10"
             >
-              <PasswordInput
-                name="password"
-                label="Your password"
-                required
-                autoFocus
-                autoComplete="current-password"
-                inputClassName="md:w-full"
-              />
-              {error && (
-                <p role="alert" className="-mt-1 text-sm text-danger">
-                  {error}
-                </p>
-              )}
-              <div className="flex items-center gap-2">
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-strong disabled:opacity-60 md:h-10"
-                >
-                  {busy ? <Loader2 size={15} className="animate-spin" /> : <KeyRound size={15} aria-hidden />}
-                  <span>Confirm password</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setOpen(false)}
-                  className="h-11 cursor-pointer rounded-lg px-3 text-sm text-ink-3 hover:text-ink md:h-10"
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
+              {busy ? <Loader2 size={15} className="animate-spin" /> : <KeyRound size={15} aria-hidden />}
+              <span>Confirm password</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setOpen(false)}
+              className="h-11 cursor-pointer rounded-lg px-3 text-sm text-ink-3 hover:text-ink md:h-10"
+            >
+              Cancel
+            </button>
           </div>
-        </div>
-      )}
-    </>
+        </form>
+      </div>
+    </div>
   );
 }

@@ -107,7 +107,7 @@ export function DiscountsPrintStudio({
           {/* Bottom Row: Customer Picker + Orientation + Density + Section Toggles */}
           <div className="flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-3">
             {/* Particular Customer Quick Switch */}
-            <label className="flex min-w-[14rem] flex-1 items-center gap-2 rounded-lg border border-white/14 bg-black/25 px-2.5 py-1 sm:max-w-xs">
+            <label className="flex min-w-[min(100%,14rem)] flex-1 items-center gap-2 rounded-lg border border-white/14 bg-black/25 px-2.5 py-1 sm:max-w-xs">
               <Users size={14} className="shrink-0 text-[#a9d986]" aria-hidden />
               <span className="sr-only">Select particular customer</span>
               <select

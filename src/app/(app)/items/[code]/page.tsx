@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth/session";
 import { getUnifiedProductPriceTimeline } from "@/lib/price-monitor";
 import { PriceEvolutionChart } from "@/components/price-history-chart";
 import { WatchToggleButton } from "@/components/price-monitor-controls";
+import { HoldToRevealCost } from "@/components/hold-to-reveal-cost";
 import { dateRange, page, str, type SearchParams } from "@/lib/queries/common";
 import { MOVEMENT_LIMIT, getItem, itemMonthlySales } from "@/lib/queries/items";
 import { vchName } from "@/lib/busy";
@@ -58,24 +59,53 @@ function Chip({ href, on, label, count }: { href: string; on: boolean; label: st
 
 type ItemRecord = NonNullable<Awaited<ReturnType<typeof getItem>>>["item"];
 
-/** Every price level BUSY holds for the item, per main unit and per alternate unit, with the margin over cost. */
-function PricePanel({ i, alt, levels }: { i: ItemRecord; alt: boolean; levels: PriceLevels }) {
+/** Every price level BUSY holds for the item, per main unit and per alternate unit, with the margin over cost (admins in full session). */
+function PricePanel({
+  i,
+  alt,
+  levels,
+  canSeeCost,
+  costLockedByQuickPin,
+}: {
+  i: ItemRecord;
+  alt: boolean;
+  levels: PriceLevels;
+  canSeeCost: boolean;
+  costLockedByQuickPin: boolean;
+}) {
   const cost = Number(i.purchasePrice);
   const conv = Number(i.conv);
   const hasLoose = alt && Number(i.loosePrice) > 0;
-  const rows: { key: string; label: string; help: string; main: number | null; altPrice: number | null; margin: number | null; strong?: "main" | "alt" }[] = [
-    { key: "list", ...levels.list, main: i.salePrice, altPrice: alt ? perAltUnit(i.salePrice, conv) : null, margin: marginPct(i.salePrice, cost), strong: "main" },
-    { key: "counter", ...levels.counter, main: i.wholesalePrice, altPrice: alt ? perAltUnit(i.wholesalePrice, conv) : null, margin: marginPct(i.wholesalePrice, cost), strong: "main" },
+  const showMarginCol = canSeeCost || costLockedByQuickPin;
+  const rows: { key: string; label: string; help: string; main: number | null; altPrice: number | null; margin: number | null; strong?: "main" | "alt"; lockedCost?: boolean }[] = [
+    { key: "list", ...levels.list, main: i.salePrice, altPrice: alt ? perAltUnit(i.salePrice, conv) : null, margin: canSeeCost ? marginPct(i.salePrice, cost) : null, strong: "main" },
+    { key: "counter", ...levels.counter, main: i.wholesalePrice, altPrice: alt ? perAltUnit(i.wholesalePrice, conv) : null, margin: canSeeCost ? marginPct(i.wholesalePrice, cost) : null, strong: "main" },
     ...(hasLoose
-      ? [{ key: "loose", label: levels.loose.label, help: `Per ${i.altUnit}, when a ${i.unit} is opened`, main: i.loosePrice * conv, altPrice: i.loosePrice, margin: marginPct(i.loosePrice, perAltUnit(cost, conv)), strong: "alt" as const }]
+      ? [{ key: "loose", label: levels.loose.label, help: `Per ${i.altUnit}, when a ${i.unit} is opened`, main: i.loosePrice * conv, altPrice: i.loosePrice, margin: canSeeCost ? marginPct(i.loosePrice, perAltUnit(cost, conv)) : null, strong: "alt" as const }]
       : []),
     ...(i.mrp && Math.abs(i.mrp - i.salePrice) >= 0.005 ? [{ key: "mrp", label: "MRP (item extras)", help: "Differs from the list price on this item", main: i.mrp, altPrice: alt ? perAltUnit(i.mrp, conv) : null, margin: null }] : []),
-    { key: "purchase", ...levels.purchase, main: cost, altPrice: alt ? perAltUnit(cost, conv) : null, margin: null },
+    ...(canSeeCost
+      ? [{ key: "purchase", ...levels.purchase, main: cost, altPrice: alt ? perAltUnit(cost, conv) : null, margin: null }]
+      : costLockedByQuickPin
+        ? [{ key: "purchase", ...levels.purchase, main: null, altPrice: null, margin: null, lockedCost: true }]
+        : []),
   ];
-  const cell = (v: number | null, strong: boolean) =>
-    v && Math.abs(v) >= 0.005 ? <span className={strong ? "font-semibold text-ink" : "text-ink-2"}>{money(v)}</span> : <span className="text-ink-3">Not set</span>;
-  const marginTag = (m: number | null) =>
-    m === null ? <span className="text-ink-3">–</span> : <Tag tone={m < 0 ? "red" : m < 5 ? "amber" : "green"}>{m.toFixed(1)}%</Tag>;
+  const cell = (v: number | null, strong: boolean, lockedCost?: boolean) =>
+    lockedCost ? (
+      <HoldToRevealCost requiresStepUp priceLabel={levels.purchase.label} compact />
+    ) : v && Math.abs(v) >= 0.005 ? (
+      <span className={strong ? "font-semibold text-ink" : "text-ink-2"}>{money(v)}</span>
+    ) : (
+      <span className="text-ink-3">Not set</span>
+    );
+  const marginTag = (m: number | null, rowKey: string) =>
+    costLockedByQuickPin && rowKey !== "purchase" && rowKey !== "mrp" ? (
+      <span className="text-ink-3">••••</span>
+    ) : m === null ? (
+      <span className="text-ink-3">–</span>
+    ) : (
+      <Tag tone={m < 0 ? "red" : m < 5 ? "amber" : "green"}>{m.toFixed(1)}%</Tag>
+    );
   const looseGain = hasLoose && i.wholesalePrice > 0 ? i.loosePrice * conv - i.wholesalePrice : null;
 
   return (
@@ -89,15 +119,17 @@ function PricePanel({ i, alt, levels }: { i: ItemRecord; alt: boolean; levels: P
             </div>
             <div className="shrink-0 text-right text-sm">
               <div className="tnum">
-                {cell(r.strong === "alt" ? r.altPrice : r.main, true)}
-                <span className="text-xs text-ink-3"> / {r.strong === "alt" ? i.altUnit : i.unit}</span>
+                {cell(r.strong === "alt" ? r.altPrice : r.main, true, r.lockedCost)}
+                {!r.lockedCost && <span className="text-xs text-ink-3"> / {r.strong === "alt" ? i.altUnit : i.unit}</span>}
               </div>
-              {alt && (
+              {alt && !r.lockedCost && (
                 <div className="tnum text-xs text-ink-3">
                   {money(r.strong === "alt" ? r.main : r.altPrice)} / {r.strong === "alt" ? i.unit : i.altUnit}
                 </div>
               )}
-              {r.margin !== null && <div className="mt-1">{marginTag(r.margin)}</div>}
+              {(r.margin !== null || (costLockedByQuickPin && r.key !== "purchase" && r.key !== "mrp")) && (
+                <div className="mt-1">{marginTag(r.margin, r.key)}</div>
+              )}
             </div>
           </li>
         ))}
@@ -109,7 +141,7 @@ function PricePanel({ i, alt, levels }: { i: ItemRecord; alt: boolean; levels: P
               <th>Price level</th>
               <th className="num">Per {i.unit ?? "unit"}</th>
               {alt && <th className="num">Per {i.altUnit}</th>}
-              <th className="num">Margin over cost</th>
+              {showMarginCol && <th className="num">Margin over cost</th>}
             </tr>
           </thead>
           <tbody>
@@ -119,9 +151,9 @@ function PricePanel({ i, alt, levels }: { i: ItemRecord; alt: boolean; levels: P
                   <span className="font-medium text-ink">{r.label}</span>
                   <div className="text-xs text-ink-3">{r.help}</div>
                 </td>
-                <td className="num">{cell(r.main, r.strong === "main")}</td>
-                {alt && <td className="num">{cell(r.altPrice, r.strong === "alt")}</td>}
-                <td className="num">{marginTag(r.margin)}</td>
+                <td className="num">{cell(r.main, r.strong === "main", r.lockedCost)}</td>
+                {alt && <td className="num">{r.lockedCost ? <span className="text-ink-3">••••</span> : cell(r.altPrice, r.strong === "alt")}</td>}
+                {showMarginCol && <td className="num">{marginTag(r.margin, r.key)}</td>}
               </tr>
             ))}
           </tbody>
@@ -147,7 +179,9 @@ function PricePanel({ i, alt, levels }: { i: ItemRecord; alt: boolean; levels: P
 
 export default async function ItemPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<SearchParams> }) {
   const user = await requireUser("items");
-  const isAdmin = user.role === "admin";
+  const isAdminRole = user.role === "admin";
+  const isAdmin = isAdminRole && user.authLevel === "full";
+  const costLockedByQuickPin = isAdminRole && user.authLevel !== "full";
   const levels = await getPriceLevels();
   const code = Number((await params).code);
   if (!Number.isInteger(code)) notFound();
@@ -212,7 +246,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           { label: "Discount given", value: money(sum.discount), note: sum.discLines ? `on ${int(sum.discLines)} ${sum.discLines === 1 ? "line" : "lines"}` : "none" },
         ]
       : []),
-    ...(sum.purchaseQty > 0.0005
+    ...(isAdmin && sum.purchaseQty > 0.0005
       ? [
           { label: "Bought value", value: money(sum.purchaseAmount) },
           { label: `Avg cost / ${unitName}`, value: money(sum.purchaseAmount / sum.purchaseQty) },
@@ -340,16 +374,24 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           note={alt ? `${qty(inAltUnits(i.stockNow, i.conv))} ${i.altUnit}, ${conversionText(i)}` : undefined}
         />
         <Figure label={`Sold in period (${i.unit ?? "units"})`} value={qty(-(sold?.qty ?? 0))} note={sold ? `${money(sold.amount)} in ${int(sold.lines)} bills` : "No sales"} />
-        <Figure label={`Bought in period (${i.unit ?? "units"})`} value={qty(bought?.qty ?? 0)} note={bought ? money(bought.amount) : "No purchases"} />
+        <Figure label={`Bought in period (${i.unit ?? "units"})`} value={qty(bought?.qty ?? 0)} note={bought ? (isAdmin ? money(bought.amount) : costLockedByQuickPin ? "•••• (Quick PIN)" : undefined) : "No purchases"} />
         <Figure
           label="Margin at counter price"
-          value={counterMargin === null ? "–" : `${counterMargin.toFixed(1)}%`}
-          tone={counterMargin !== null && counterMargin < 0 ? "danger" : undefined}
-          note={counterMargin === null ? "Needs a counter and a purchase price" : `${money(i.wholesalePrice - i.purchasePrice)} a ${i.unit} over cost`}
+          value={!isAdmin ? (costLockedByQuickPin ? "••••" : "–") : counterMargin === null ? "–" : `${counterMargin.toFixed(1)}%`}
+          tone={isAdmin && counterMargin !== null && counterMargin < 0 ? "danger" : undefined}
+          note={
+            !isAdmin
+              ? costLockedByQuickPin
+                ? "Confirm password to view cost & margin"
+                : "Administrator view only"
+              : counterMargin === null
+                ? "Needs a counter and a purchase price"
+                : `${money(i.wholesalePrice - i.purchasePrice)} a ${i.unit} over cost`
+          }
         />
       </Figures>
 
-      <PricePanel i={i} alt={alt} levels={levels} />
+      <PricePanel i={i} alt={alt} levels={levels} canSeeCost={isAdmin} costLockedByQuickPin={costLockedByQuickPin} />
 
       {priceTimeline && (priceTimeline.chartPoints.length >= 2 || priceTimeline.masterEvents.length > 0 || (isAdmin && priceTimeline.latestGrnCost !== null && Math.abs(priceTimeline.latestGrnCost - i.purchasePrice) >= 0.5)) && (
         <Panel
@@ -695,23 +737,24 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
             )}
           </Panel>
           <Panel title="Item record">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 p-4 text-sm">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 p-4 text-sm">
               <dt className="text-ink-3">Print name</dt>
-              <dd>{i.printName}</dd>
+              <dd className="min-w-0 break-words">{i.printName}</dd>
               {i.nameSl && (
                 <>
                   <dt className="text-ink-3">Sinhala name</dt>
-                  <dd>{i.nameSl}</dd>
+                  <dd className="min-w-0 break-words">{i.nameSl}</dd>
                 </>
               )}
               <dt className="text-ink-3">Units</dt>
-              <dd>
+              <dd className="min-w-0 break-words">
                 {i.unit}
                 {alt ? `, alternate ${i.altUnit} (${conversionText(i)})` : ""}
               </dd>
               <dt className="text-ink-3">Opening stock</dt>
-              <dd>
-                {qty(i.openingQty)} worth {money(i.openingValue)}
+              <dd className="min-w-0 break-words">
+                {qty(i.openingQty)}
+                {isAdmin ? ` worth ${money(i.openingValue)}` : ""}
               </dd>
               {i.hsn && (
                 <>

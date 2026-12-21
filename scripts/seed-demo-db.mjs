@@ -56,8 +56,44 @@ function readEnvFile(filePath) {
 const envLocal = readEnvFile(path.join(ROOT, ".env.local"));
 const envGet = (k, fallback = "") => process.env[k] ?? envLocal[k] ?? fallback;
 
+function decryptConnPassword(stored) {
+  if (!stored || typeof stored !== "string") return "";
+  const [tag, iv, auth, data] = stored.split(":");
+  if (tag !== "enc1") return "";
+  const secret = envGet("SESSION_SECRET", "");
+  if (secret.length < 32) return "";
+  try {
+    const derived = crypto.scryptSync(secret, "mkc-db-connection", 32);
+    const d = crypto.createDecipheriv("aes-256-gcm", derived, Buffer.from(iv, "base64"));
+    d.setAuthTag(Buffer.from(auth, "base64"));
+    return Buffer.concat([d.update(Buffer.from(data, "base64")), d.final()]).toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+function readSavedAppConnection() {
+  const connPath = path.join(DATA_DIR, "connection.json");
+  if (!fs.existsSync(connPath)) return null;
+  try {
+    const raw = JSON.parse(fs.readFileSync(connPath, "utf8"));
+    return {
+      ...raw,
+      password: raw.password ? decryptConnPassword(raw.password) : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+const savedConn = readSavedAppConnection();
+
 const TARGET_DB = argVal("--db", "BusyComp_Demo_2026").trim();
-const LIVE_DB = (envGet("DB_NAME", "BusyComp0021_db12026") || "").trim();
+const LIVE_DB = (
+  (savedConn?.database && !/demo/i.test(savedConn.database) ? savedConn.database : "") ||
+  envGet("DB_NAME", "BusyComp0021_db12026") ||
+  ""
+).trim();
 const DO_SWITCH = hasFlag("--switch");
 const DO_JSON = hasFlag("--seed-json");
 const ADD_LIVE_SALE = hasFlag("--add-live-sale");
@@ -84,44 +120,99 @@ if (TARGET_DB.toLowerCase() === "busycomp0021_db12026") {
 
 // ---------- SQL Server connection helper ----------
 
-function buildConnection(database) {
-  const auth = (envGet("DB_AUTH", "windows") || "windows").toLowerCase();
-  const server = envGet("DB_SERVER", "localhost");
-  const instance = envGet("DB_INSTANCE", "");
-  const port = envGet("DB_PORT", "");
-  const driver = envGet("DB_ODBC_DRIVER", "ODBC Driver 18 for SQL Server");
-  const encrypt = envGet("DB_ENCRYPT", "false") === "true";
-  const trustCert = envGet("DB_TRUST_SERVER_CERTIFICATE", "true") !== "false";
+function resolveConnectionParams(forceAuth) {
+  const adminUser = (process.env.DEMO_ADMIN_USER || "").trim();
+  const adminPass = process.env.DEMO_ADMIN_PASSWORD || "";
+  const explicitAuth = (process.env.DEMO_ADMIN_AUTH || process.env.DB_AUTH || "").toLowerCase();
 
-  if (auth === "windows") {
+  const server = process.env.DB_SERVER || savedConn?.server || envGet("DB_SERVER", "localhost");
+  const instance = process.env.DB_INSTANCE ?? savedConn?.instance ?? envGet("DB_INSTANCE", "");
+  const rawPort = process.env.DB_PORT ?? (savedConn?.port != null ? String(savedConn.port) : envGet("DB_PORT", ""));
+  const driver = process.env.DB_ODBC_DRIVER || savedConn?.odbcDriver || envGet("DB_ODBC_DRIVER", "ODBC Driver 18 for SQL Server");
+  const encrypt = (process.env.DB_ENCRYPT ?? (savedConn?.encrypt != null ? String(savedConn.encrypt) : envGet("DB_ENCRYPT", "false"))) === "true";
+  const trustCert = (process.env.DB_TRUST_SERVER_CERTIFICATE ?? (savedConn?.trustServerCertificate != null ? String(savedConn.trustServerCertificate) : envGet("DB_TRUST_SERVER_CERTIFICATE", "true"))) !== "false";
+
+  let auth = forceAuth || (adminUser ? "sql" : explicitAuth || savedConn?.auth || (envGet("DB_AUTH", "windows") || "windows").toLowerCase());
+  if (auth !== "sql" && auth !== "windows") auth = "windows";
+  const user = adminUser || process.env.DB_USER || savedConn?.user || envGet("DB_USER", "");
+  const password = adminUser ? adminPass : process.env.DB_PASSWORD || savedConn?.password || envGet("DB_PASSWORD", "");
+
+  return { auth, server, instance, port: rawPort, driver, encrypt, trustCert, user, password };
+}
+
+function buildConnection(database, forceAuth) {
+  const p = resolveConnectionParams(forceAuth);
+
+  if (p.auth === "windows") {
     const sql = require("mssql/msnodesqlv8");
-    const addr = instance ? `${server}\\${instance}` : port ? `${server},${port}` : server;
-    const cs = `Driver={${driver}};Server=${addr};Database=${database};Trusted_Connection=Yes;TrustServerCertificate=${trustCert ? "Yes" : "No"};Encrypt=${encrypt ? "Yes" : "No"};`;
-    return { sql, config: { connectionString: cs, requestTimeout: 120_000 } };
+    const addr = p.instance ? `${p.server}\\${p.instance}` : p.port ? `${p.server},${p.port}` : p.server;
+    const cs = `Driver={${p.driver}};Server=${addr};Database=${database};Trusted_Connection=Yes;TrustServerCertificate=${p.trustCert ? "Yes" : "No"};Encrypt=${p.encrypt ? "Yes" : "No"};`;
+    return { sql, config: { connectionString: cs, requestTimeout: 120_000 }, authUsed: "windows" };
   }
 
   const sql = require("mssql");
   return {
     sql,
+    authUsed: "sql",
     config: {
-      server,
+      server: p.server,
       database,
-      user: envGet("DB_USER", ""),
-      password: envGet("DB_PASSWORD", ""),
-      port: !instance && port ? Number(port) : undefined,
+      user: p.user,
+      password: p.password,
+      port: !p.instance && p.port ? Number(p.port) : undefined,
       options: {
-        instanceName: instance || undefined,
-        encrypt,
-        trustServerCertificate: trustCert,
+        instanceName: p.instance || undefined,
+        encrypt: p.encrypt,
+        trustServerCertificate: p.trustCert,
       },
       requestTimeout: 120_000,
     },
   };
 }
 
-async function openPool(database) {
-  const { sql, config } = buildConnection(database);
+async function openPool(database, forceAuth) {
+  const { sql, config } = buildConnection(database, forceAuth);
   return new sql.ConnectionPool(config).connect();
+}
+
+/**
+ * Automatically grants read-only access (`db_datareader` + explicit write DENY) on the demo database
+ * to `mkc_webapp` and any configured read-only web app SQL login so `HAS_DBACCESS` and queries succeed immediately.
+ */
+async function grantReadOnlyWebAppAccess(demoPool, targetDb) {
+  const candidates = new Set(["mkc_webapp"]);
+  for (const u of [envGet("DB_USER", ""), savedConn?.user || ""]) {
+    const clean = String(u || "").trim();
+    if (/^[A-Za-z0-9_.-]{1,64}$/.test(clean) && clean.toLowerCase() !== "sa" && clean.toLowerCase() !== "dbo") {
+      candidates.add(clean);
+    }
+  }
+
+  const meRes = await demoPool.request().query("SELECT SUSER_SNAME() AS loginName;");
+  const currentLogin = String(meRes.recordset?.[0]?.loginName || "").trim().toLowerCase();
+  const dbEsc = targetDb.replace(/]/g, "]]");
+
+  for (const login of candidates) {
+    if (login.toLowerCase() === currentLogin) continue;
+    const loginLit = login.replace(/'/g, "''");
+    const loginEsc = login.replace(/]/g, "]]");
+    try {
+      const exists = await demoPool.request().query(
+        `SELECT name FROM sys.server_principals WHERE name = N'${loginLit}' AND type IN ('S', 'U') AND is_disabled = 0;`,
+      );
+      if (!exists.recordset?.length) continue;
+
+      await demoPool.request().query(`
+        IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'${loginLit}')
+            CREATE USER [${loginEsc}] FOR LOGIN [${loginEsc}];
+        EXEC sp_addrolemember N'db_datareader', N'${loginLit}';
+        DENY INSERT, UPDATE, DELETE, ALTER, EXECUTE ON DATABASE::[${dbEsc}] TO [${loginEsc}];
+      `);
+      console.log(`Granted read-only db_datareader access on [${targetDb}] to SQL login [${login}].`);
+    } catch (err) {
+      console.warn(`Note: Could not auto-grant [${login}] on [${targetDb}]: ${err.message || err}`);
+    }
+  }
 }
 
 // ---------- Deterministic PRNG & date/SQL helpers ----------
@@ -2691,27 +2782,51 @@ async function main() {
   console.log(`Protected Live : ${LIVE_DB} (100% untouched)`);
   console.log(`Date Span      : ${FY_START_ISO} -> ${TODAY_ISO}\n`);
 
-  // Step 1: Create fresh isolated demo database via master
-  const masterPool = await openPool("master");
-  try {
+  // Step 1: Create fresh isolated demo database via master (auto-falls back to Windows Auth if read-only SQL login lacks CREATE DATABASE)
+  let effectiveForceAuth;
+  const recreateDemoDb = async (pool) => {
     const dbEsc = TARGET_DB.replace(/]/g, "]]");
     const dbLit = TARGET_DB.replace(/'/g, "''");
-    const existsRes = await masterPool.request().query(`SELECT database_id FROM sys.databases WHERE name = N'${dbLit}'`);
+    const existsRes = await pool.request().query(`SELECT database_id FROM sys.databases WHERE name = N'${dbLit}'`);
     if (existsRes.recordset.length > 0) {
       console.log(`Recreating existing demo database [${TARGET_DB}]...`);
-      await masterPool.request().query(`
+      await pool.request().query(`
         ALTER DATABASE [${dbEsc}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
         DROP DATABASE [${dbEsc}];
       `);
     }
     console.log(`Creating isolated SQL Server database [${TARGET_DB}]...`);
-    await masterPool.request().query(`CREATE DATABASE [${dbEsc}];`);
+    await pool.request().query(`CREATE DATABASE [${dbEsc}];`);
+  };
+
+  let masterPool;
+  try {
+    masterPool = await openPool("master");
+    await recreateDemoDb(masterPool);
+  } catch (err) {
+    await masterPool?.close().catch(() => {});
+    masterPool = null;
+    const msg = String(err?.message || err);
+    const configured = resolveConnectionParams();
+    if (configured.auth === "sql" && process.platform === "win32" && /permission denied|Login failed|cannot open database/i.test(msg)) {
+      console.log(`Configured SQL login (${configured.user || "read-only"}) lacks CREATE DATABASE rights — retrying with local Windows Authentication...`);
+      effectiveForceAuth = "windows";
+      masterPool = await openPool("master", "windows");
+      await recreateDemoDb(masterPool);
+    } else if (/permission denied/i.test(msg)) {
+      console.error(
+        `\nSQL login "${configured.user}" is read-only and cannot create databases.\nRun with an admin SQL login:\n  $env:DEMO_ADMIN_USER="sa"; $env:DEMO_ADMIN_PASSWORD="<sa-password>"; npm run demo:sandbox\nOr run "npm run demo:sandbox" directly on the Windows SQL Server PC.\n`,
+      );
+      throw err;
+    } else {
+      throw err;
+    }
   } finally {
-    await masterPool.close();
+    await masterPool?.close().catch(() => {});
   }
 
   // Step 2: Create BUSY v21 schema + insert all demo data
-  const demoPool = await openPool(TARGET_DB);
+  const demoPool = await openPool(TARGET_DB, effectiveForceAuth);
   try {
     console.log("Creating BUSY v21 tables & indexes...");
     await demoPool.request().query(SCHEMA_DDL);
@@ -2761,6 +2876,9 @@ async function main() {
       ) x;
     `);
     console.log(`Double-entry check: ${checkRes.recordset[0].unbalanced} unbalanced vouchers (expected 0).`);
+
+    // Auto-grant read-only access to mkc_webapp / configured web app SQL login so the web server can read BusyComp_Demo_2026
+    await grantReadOnlyWebAppAccess(demoPool, TARGET_DB);
 
     // Always keep data/demo/ and data/demo/.baseline/ populated for per-session Super Admin Demo Mode approvals
     const sandboxDir = seedIsolatedSandboxFolders(ds);

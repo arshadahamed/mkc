@@ -584,13 +584,13 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
                   <h2 className="font-display text-sm font-bold text-ink">Account contact</h2>
                 </div>
               </div>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 p-4 text-sm">
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 p-4 text-sm">
                 {a.contact && (
                   <>
                     <dt className="inline-flex items-center gap-1.5 text-ink-3">
                       <User size={13} aria-hidden /> Person
                     </dt>
-                    <dd className="font-medium text-ink">{a.contact}</dd>
+                    <dd className="min-w-0 break-words font-medium text-ink">{a.contact}</dd>
                   </>
                 )}
                 {a.email && (
@@ -598,7 +598,7 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
                     <dt className="inline-flex items-center gap-1.5 text-ink-3">
                       <Mail size={13} aria-hidden /> Email
                     </dt>
-                    <dd className="break-all text-ink">{a.email}</dd>
+                    <dd className="min-w-0 break-all text-ink">{a.email}</dd>
                   </>
                 )}
                 {a.tinNo && (
@@ -606,7 +606,7 @@ export default async function LedgerPage({ params, searchParams }: { params: Pro
                     <dt className="inline-flex items-center gap-1.5 text-ink-3">
                       <FileText size={13} aria-hidden /> TIN
                     </dt>
-                    <dd className="font-mono text-xs font-semibold text-ink">{a.tinNo}</dd>
+                    <dd className="min-w-0 break-all font-mono text-xs font-semibold text-ink">{a.tinNo}</dd>
                   </>
                 )}
               </dl>

@@ -53,7 +53,7 @@ export function DashboardClock() {
       <div
         data-public
         aria-hidden="true"
-        className="dash-clock inline-flex h-[2.25rem] min-w-[16rem] items-center justify-center gap-2.5 self-start lg:self-end"
+        className="dash-clock inline-flex h-[2.25rem] max-w-full items-center justify-center gap-2.5 self-start sm:min-w-[16rem] lg:self-end"
       >
         <span className="h-3 w-28 animate-pulse rounded bg-white/12" />
         <span className="h-3.5 w-px bg-white/15" />

@@ -168,7 +168,9 @@ export async function POST(request: NextRequest) {
     const match = dbs.find((d) => d.name.toLowerCase() === database.toLowerCase() && d.online && d.busy);
     if (!match) {
       return Response.json(
-        { error: `Demo database "${database}" is not online or not seeded yet. Run "npm run demo:seed" first.` },
+        {
+          error: `Demo database "${database}" is not online or not seeded yet. Run "npm run demo:sandbox" on the SQL Server host first (keeps live data & users untouched).`,
+        },
         { status: 400 },
       );
     }

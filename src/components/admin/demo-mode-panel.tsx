@@ -825,6 +825,12 @@ export function DemoModeAdminPanel() {
                 </dd>
               </div>
             </dl>
+            {!loading && !selectedDbInfo?.busy && (
+              <p className="mt-3 rounded-xl border border-coconut/40 bg-coconut-soft/65 px-3 py-2 text-[0.72rem] leading-relaxed text-coconut-ink">
+                To create &amp; seed <code>{database}</code> without switching your live server, run{" "}
+                <code className="font-semibold">npm run demo:sandbox</code> in the project folder.
+              </p>
+            )}
           </div>
 
           <div className="mt-auto border-t border-rule pt-4">

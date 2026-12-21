@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.9.0";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.10.0";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-20";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-21";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,16 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.10.0",
+    date: "2026-12-21",
+    title: "Customer Table Pagination, Live-Safe Demo Sandbox Seeder, Quick PIN Security Hardening & SQL Speedups",
+    highlights: [
+      "Added independent server-side pagination and 10 / 25 / 50 / 100 / All rows-per-page select combo boxes to both 'Last discount on each product' and 'Latest bills' tables on individual Customer pages (/customers/[code]), plus live-safe npm run demo:sandbox seeding with automatic mkc_webapp read-only SQL grants.",
+      "Hardened Quick PIN 15-minute server idle locks against background polling heartbeats, masked raw purchase costs, stock values, GRN cost drift, margins, and SMS history logs during un-elevated quick sessions, and moved Quick PIN session status into a non-overlapping responsive layout banner.",
+      "Accelerated Dashboard & Analysis SQL (grouped FIFO debtor ageing 61% faster, scoped single-pass purchase cost & stock scans), eliminated PeriodSection server waterfalls across 5 core screens, polished 320px mobile responsiveness, and excluded local Windows launcher/tunnel scripts (.bat/.ps1) from Git pulls.",
+    ],
+  },
   {
     version: "1.9.0",
     date: "2026-12-20",

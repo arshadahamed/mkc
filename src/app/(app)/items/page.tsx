@@ -11,6 +11,7 @@ import { numFilter, oneOf, readSort } from "@/lib/sort";
 import { RangeFields, SortHeader, SortSelect } from "@/components/sort";
 import { SearchSelect } from "@/components/search-select";
 import { ProductSalesSummary } from "@/components/product-sales";
+import { HoldToRevealCost } from "@/components/hold-to-reveal-cost";
 import { ButtonLink, DesktopTable, Empty, Field, FilterBar, Meta, MobileList, MobileRow, NoCell, NoHead, PageHeader, Pagination, Panel, Tag } from "@/components/ui";
 import { date, int, money, qty } from "@/lib/format";
 import { hrefWith } from "@/lib/url";
@@ -18,14 +19,21 @@ import { hrefWith } from "@/lib/url";
 export const metadata: Metadata = { title: "Items & stock" };
 
 export default async function ItemsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  await requireUser("items");
+  const user = await requireUser("items");
+  const isAdminRole = user.role === "admin";
+  const canSeeCost = isAdminRole && user.authLevel === "full";
+  const costLockedByQuickPin = isAdminRole && user.authLevel !== "full";
   const levels = await getPriceLevels();
   const sp = await searchParams;
   const q = str(sp, "q");
   const stock = oneOf(sp, "stock", Object.keys(STOCK_FILTERS) as StockFilter[]);
   const sold = oneOf(sp, "sold", Object.keys(SOLD_FILTERS) as SoldFilter[]);
   const units = oneOf(sp, "units", Object.keys(UNIT_FILTERS) as UnitFilter[]);
-  const sort = readSort(sp, ITEM_SORTS, "name");
+  const rawSort = readSort(sp, ITEM_SORTS, "name");
+  const sort =
+    !canSeeCost && (rawSort.key === "purchasePrice" || rawSort.key === "value")
+      ? readSort({}, ITEM_SORTS, "name")
+      : rawSort;
   const supplier = num(sp, "supplier");
   const minPrice = numFilter(sp, "min");
   const maxPrice = numFilter(sp, "max");
@@ -103,7 +111,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
             ["code", "asc", "Item code"],
             ["stock", "desc", "Highest stock"],
             ["stock", "asc", "Lowest stock"],
-            ["value", "desc", "Highest stock value"],
+            ...(canSeeCost ? ([["value", "desc", "Highest stock value"]] as [string, "asc" | "desc", string][]) : []),
             ["salePrice", "desc", "Highest list price"],
             ["salePrice", "asc", "Lowest list price"],
             ["wholesalePrice", "desc", "Highest counter price"],
@@ -140,7 +148,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
                     <Tag tone="red">Deactivated</Tag>
                   ) : r.blocked ? (
                     <Tag tone="red">Blocked</Tag>
-                  ) : r.purchasePrice > 0 && ((r.wholesalePrice > 0 && r.wholesalePrice < r.purchasePrice - 0.005) || (r.salePrice > 0 && r.salePrice < r.purchasePrice - 0.005)) ? (
+                  ) : canSeeCost && r.purchasePrice > 0 && ((r.wholesalePrice > 0 && r.wholesalePrice < r.purchasePrice - 0.005) || (r.salePrice > 0 && r.salePrice < r.purchasePrice - 0.005)) ? (
                     <Tag tone="amber">Below cost</Tag>
                   ) : undefined
                 }
@@ -175,9 +183,17 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
                   <SortHeader label="Unit" k="unit" {...H} />
                   <SortHeader label={levels.list.short} k="salePrice" dir="desc" className="num" {...H} />
                   <SortHeader label={levels.counter.short} k="wholesalePrice" dir="desc" className="num" {...H} />
-                  <SortHeader label={levels.purchase.short} k="purchasePrice" dir="desc" className="num" {...H} />
+                  {canSeeCost ? (
+                    <SortHeader label={levels.purchase.short} k="purchasePrice" dir="desc" className="num" {...H} />
+                  ) : costLockedByQuickPin ? (
+                    <th className="num">{levels.purchase.short}</th>
+                  ) : null}
                   <SortHeader label="Stock" k="stock" dir="desc" className="num" {...H} />
-                  <SortHeader label="Stock value" k="value" dir="desc" className="num" {...H} />
+                  {canSeeCost ? (
+                    <SortHeader label="Stock value" k="value" dir="desc" className="num" {...H} />
+                  ) : costLockedByQuickPin ? (
+                    <th className="num">Stock value</th>
+                  ) : null}
                   <SortHeader label="Last sold" k="lastSale" dir="desc" {...H} />
                 </tr>
               </thead>
@@ -193,7 +209,7 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
                         </Link>
                         {r.deactivated && <Tag tone="red">Deactivated in BUSY</Tag>}
                         {!r.deactivated && r.blocked && <Tag tone="red">Blocked in BUSY</Tag>}
-                        {!r.deactivated && !r.blocked && r.purchasePrice > 0 && ((r.wholesalePrice > 0 && r.wholesalePrice < r.purchasePrice - 0.005) || (r.salePrice > 0 && r.salePrice < r.purchasePrice - 0.005)) && (
+                        {canSeeCost && !r.deactivated && !r.blocked && r.purchasePrice > 0 && ((r.wholesalePrice > 0 && r.wholesalePrice < r.purchasePrice - 0.005) || (r.salePrice > 0 && r.salePrice < r.purchasePrice - 0.005)) && (
                           <Tag tone="amber">Below cost</Tag>
                         )}
                       </div>
@@ -213,7 +229,13 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
                         </div>
                       )}
                     </td>
-                    <td className="num">{money(r.purchasePrice)}</td>
+                    {canSeeCost ? (
+                      <td className="num">{money(r.purchasePrice)}</td>
+                    ) : costLockedByQuickPin ? (
+                      <td className="num">
+                        <HoldToRevealCost requiresStepUp priceLabel={levels.purchase.label} compact />
+                      </td>
+                    ) : null}
                     <td className={`num font-medium ${r.stock < -0.0005 ? "text-danger" : ""}`}>
                       {qty(r.stock)}
                       {hasAltUnit(r) && Math.abs(r.stock) >= 0.0005 && (
@@ -222,7 +244,11 @@ export default async function ItemsPage({ searchParams }: { searchParams: Promis
                         </div>
                       )}
                     </td>
-                    <td className="num">{r.stockValue ? money(r.stockValue) : ""}</td>
+                    {canSeeCost ? (
+                      <td className="num">{r.stockValue ? money(r.stockValue) : ""}</td>
+                    ) : costLockedByQuickPin ? (
+                      <td className="num text-ink-3">••••</td>
+                    ) : null}
                     <td className="whitespace-nowrap text-ink-3">{date(r.lastSale)}</td>
                   </tr>
                 ))}

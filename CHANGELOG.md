@@ -14,6 +14,30 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.10.0] - 2026-12-21
+
+### Added
+- **Customer Card Table Pagination & Per-Page Combo Boxes** (`/customers/[code]`, `src/components/per-page-select.tsx`, `src/components/pagination.tsx`, `src/lib/queries/customers.ts`):
+  - Added independent server-side pagination (`page` / `bpage`) and `Show: 10 / 25 / 50 / 100 / All` select combo boxes to both **"Last discount on each product"** and **"Latest bills"** tables on individual customer pages (defaulting to 10 rows per page without resetting the other table's page or scrolling the viewport).
+  - Replaced the fixed `TOP 40` bills query with an optimized two-stage `customerBillsPage()` SQL query that paginates all historical customer invoices cleanly (~330 ms even on walk-in accounts with >30,000 bills).
+- **Live-Safe Demo Sandbox Seeder & Auto-Grant for `mkc_webapp`** (`scripts/seed-demo-db.mjs`, `package.json`, `/api/admin/demo-requests`, `src/components/admin/demo-mode-panel.tsx`):
+  - Updated `npm run demo:sandbox` to create and seed `BusyComp_Demo_2026` + `data/demo/` without switching the live `.env.local` connection, reading encrypted `data/connection.json` when needed, falling back to Windows Authentication if a read-only SQL login lacks `CREATE DATABASE`, and automatically granting `db_datareader` (with explicit write `DENY`) on `BusyComp_Demo_2026` to `mkc_webapp` and configured SQL logins.
+
+### Security
+- **Quick PIN Background Polling Idle Enforcement & Cost/SMS Redaction** (`src/lib/auth/quick-pin-store.ts`, `src/lib/auth/session.ts`, `/api/presence`, `/api/sales/live`, `/api/alerts/negative-stock`, `/api/notifications`, `/items`, `/items/[code]`, `/price-monitor`, `/api/price-monitor`, `/admin/settings`):
+  - Prevented periodic background pollers (Presence heartbeat, Live Sales, Negative Stock, Notification Center) from resetting the 15-minute Quick PIN server inactivity clock, and taught `PresencePing` to redirect idle Quick PIN tabs cleanly to `/login?reason=quick-idle`.
+  - Gated raw purchase cost, stock value, below-cost warnings, GRN cost drift, margin percentages, and SMS delivery history logs behind `user.role === "admin" && user.authLevel === "full"` (showing password step-up triggers in `quick` PIN sessions and enforcing `403 STEP_UP_REQUIRED` on admin Price Monitor notes/thresholds).
+  - Added a modal re-entrancy guard in `StepUpModal` so concurrent 403 background responses never reset an already-open password prompt.
+
+### Changed
+- **SQL Query Speedups & Parallel Server Period Prefetching** (`src/lib/queries/dashboard.ts`, `src/lib/queries/analysis.ts`, `src/components/period-picker.tsx`, `/dashboard`, `/sales`, `/vouchers`, `/analysis`, `/reports/customer-discounts`):
+  - Pre-aggregated FIFO debtor ageing debits per customer/age in SQL (**61% faster** on live `BusyComp0021_db12026`, cutting row transfer by >95% with identical FIFO totals), merged and scoped `@pc` purchase-cost scans to items sold in the active/comparison window, and deduplicated `STOCK_NOW` into a single `@st` table pass.
+  - Eliminated sequential `<PeriodSection>` DB round-trip waterfalls across Dashboard, Sales, Purchases/Vouchers, Analysis, and Customer Discounts by prefetching monthly totals and adjacent trading days inside each page's top-level `Promise.all`.
+- **Mobile & Desktop Responsive Polish + Git Exclusion of Local Launcher Scripts** (`src/components/step-up-modal.tsx`, `src/app/(app)/layout.tsx`, `src/components/pagination.tsx`, `src/components/dashboard-clock.tsx`, `src/components/collections-workspace.tsx`, `.gitignore`):
+  - Replaced the fixed bottom-left Quick PIN floating pill with a responsive inline `<QuickSessionBanner>` at the top of `<main>`, eliminating overlaps with the mobile bottom tab bar, floating privacy pill, and collapsed desktop sidebar, and refined 320px phone pagination/grid wrapping.
+  - Untracked and added `setup-windows.bat`, `start-app.ps1`, `start-busy-tunnel.bat`, and `stop-busy-tunnel.bat` to `.gitignore` so `git pull` never pulls or overwrites per-machine Windows launcher and tunnel scripts.
+
+---
 ## [1.9.0] - 2026-12-20
 
 ### Added

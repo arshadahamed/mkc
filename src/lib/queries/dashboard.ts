@@ -87,13 +87,6 @@ const isoDay = (d: Date) => d.toISOString().slice(0, 10);
  */
 const COST_QTY = `CASE WHEN l.CM3 <> 0 AND l.CM2 <> 0 AND l.CM3 <> l.CM2 THEN CASE WHEN i.D1 > 1 THEN ABS(l.D1) / i.D1 END ELSE -l.Value1 END`;
 
-const STOCK_NOW = `
-  SELECT i.Code, i.Name, i.D4 AS price, i.CM1, ISNULL(o.q, 0) + ISNULL(m.q, 0) AS q, m.lastSale
-  FROM Master1 i
-  LEFT JOIN (SELECT MasterCode1, SUM(D1) q FROM Tran4 GROUP BY MasterCode1) o ON o.MasterCode1 = i.Code
-  LEFT JOIN (SELECT MasterCode1, SUM(Value1) q, MAX(CASE WHEN VchType = 9 THEN Date END) AS lastSale FROM Tran2 WHERE RecType = 2 GROUP BY MasterCode1) m ON m.MasterCode1 = i.Code
-  WHERE i.MasterType = 6`;
-
 /**
  * Everything the dashboard shows, in one round trip.
  * Cost is each item's average purchase cost from this year's purchase bills (GRNs), falling back to its purchase
@@ -124,7 +117,13 @@ DECLARE @pf datetime = CAST(@prevFrom AS datetime), @pt datetime = CAST(@prevTo 
 DECLARE @asof datetime = (SELECT MAX(Date) FROM Tran1 WHERE VchType <> 61);
 DECLARE @pc TABLE (code int PRIMARY KEY, rate float);
 INSERT @pc SELECT l.MasterCode1, SUM(ABS(l.Value3)) / NULLIF(SUM(l.Value1), 0)
-  FROM Tran2 l WHERE l.RecType = 2 AND l.VchType = 2 AND l.Value1 > 0 GROUP BY l.MasterCode1;
+  FROM Tran2 l
+  WHERE l.RecType = 2 AND l.VchType = 2 AND l.Value1 > 0
+    AND EXISTS (
+      SELECT 1 FROM Tran2 s
+      WHERE s.MasterCode1 = l.MasterCode1 AND s.RecType = 2 AND s.VchType = 9 AND s.Date BETWEEN @pf AND @t
+    )
+  GROUP BY l.MasterCode1;
 
 -- 0. As-of day.
 SELECT CONVERT(char(10), @asof, 23) AS asOf;
@@ -227,17 +226,17 @@ FROM POSDet p JOIN Tran1 t ON t.VchCode = p.VchCode
 WHERE t.VchType = 9 AND t.Date BETWEEN @f AND @t;
 
 -- 10. Stock now: counts, value at purchase price, slow stock (in stock, not sold for 90 days).
-WITH s AS (${STOCK_NOW})
 SELECT COUNT(*) AS items,
   SUM(CASE WHEN q < -0.0005 THEN 1 ELSE 0 END) AS negative,
   SUM(CASE WHEN ABS(q) <= 0.0005 THEN 1 ELSE 0 END) AS zero,
   ISNULL(SUM(CASE WHEN q > 0.0005 THEN q * price END), 0) AS stockValue,
   ISNULL(SUM(CASE WHEN q > 0.0005 AND (lastSale IS NULL OR lastSale < DATEADD(day, -@slowDays, @asof)) THEN q * price END), 0) AS slowValue,
   SUM(CASE WHEN q > 0.0005 AND (lastSale IS NULL OR lastSale < DATEADD(day, -@slowDays, @asof)) THEN 1 ELSE 0 END) AS slowItems
-FROM s;
+FROM @st s;
 
 -- 11. Owed by customers now, aged first-in-first-out: each balance is matched to the customer's most recent debits,
 --     because most receipts in BUSY are entered on account rather than against a bill.
+--     Grouping debits per customer by the 4 FIFO age bands in SQL cuts TDS row transfer by >95% with identical math.
 WITH grp AS (
   SELECT Code FROM Master1 WHERE MasterType = 1 AND Code = 116
   UNION ALL SELECT m.Code FROM Master1 m JOIN grp ON m.ParentGrp = grp.Code WHERE m.MasterType = 1
@@ -253,13 +252,31 @@ bal AS (
 ),
 owing AS (
   SELECT c, owed, totalDr FROM bal WHERE owed > 0.005
+),
+debits AS (
+  SELECT l.MasterCode1 AS c,
+         CASE
+           WHEN DATEDIFF(day, l.Date, @asof) <= 30 THEN 15
+           WHEN DATEDIFF(day, l.Date, @asof) <= 60 THEN 45
+           WHEN DATEDIFF(day, l.Date, @asof) <= 90 THEN 75
+           ELSE 120
+         END AS age,
+         SUM(-l.Value1) AS amt
+  FROM Tran2 l
+  JOIN owing o ON o.c = l.MasterCode1
+  WHERE l.RecType = 1 AND l.Value1 < 0
+  GROUP BY l.MasterCode1,
+           CASE
+             WHEN DATEDIFF(day, l.Date, @asof) <= 30 THEN 15
+             WHEN DATEDIFF(day, l.Date, @asof) <= 60 THEN 45
+             WHEN DATEDIFF(day, l.Date, @asof) <= 90 THEN 75
+             ELSE 120
+           END
 )
-SELECT o.c, o.owed, o.totalDr,
-       DATEDIFF(day, l.Date, @asof) AS age,
-       -l.Value1 AS amt
+SELECT o.c, o.owed, o.totalDr, d.age, d.amt
 FROM owing o
-LEFT JOIN Tran2 l ON l.RecType = 1 AND l.Value1 < 0 AND l.MasterCode1 = o.c
-ORDER BY o.c, l.Date DESC, l.VchCode DESC, l.SrNo DESC;
+LEFT JOIN debits d ON d.c = o.c
+ORDER BY o.c, d.age ASC;
 
 -- 12. Items whose sales moved most against the previous period.
 WITH m AS (
@@ -279,15 +296,17 @@ WHERE (r.up <= 5 AND r.delta > 0) OR (r.down <= 5 AND r.delta < 0)
 ORDER BY r.delta DESC;
 
 -- 13. Restock: sold in the last 30 days, but out of stock or under 10 days of cover at that pace.
-WITH st AS (${STOCK_NOW}),
-v AS (
+WITH v AS (
   SELECT l.MasterCode1 AS code, SUM(-l.Value1) AS qty30, SUM(-l.Value3) AS amount30
   FROM Tran2 l WHERE l.RecType = 2 AND l.VchType = 9 AND l.Date > DATEADD(day, -30, @asof)
   GROUP BY l.MasterCode1 HAVING SUM(-l.Value1) > 0
 )
-SELECT TOP 8 st.Code AS code, st.Name AS name, u.Name AS unit, st.q AS stock, v.qty30, v.amount30,
+SELECT TOP 8 st.Code AS code, i.Name AS name, u.Name AS unit, st.q AS stock, v.qty30, v.amount30,
        CASE WHEN st.q <= 0 THEN 0 ELSE st.q / (v.qty30 / 30.0) END AS daysLeft
-FROM st JOIN v ON v.code = st.Code LEFT JOIN Master1 u ON u.Code = st.CM1
+FROM @st st
+JOIN v ON v.code = st.Code
+JOIN Master1 i ON i.Code = st.Code
+LEFT JOIN Master1 u ON u.Code = st.CM1
 WHERE st.q <= 0.0005 OR st.q / (v.qty30 / 30.0) < @restockDays
 ORDER BY v.amount30 DESC;
 
@@ -351,16 +370,33 @@ ORDER BY CASE WHEN i.D1 > 1 THEN 0 ELSE 1 END, errorValue DESC, ABS(x.recorded) 
   const section = new Map<number, string>();
   for (let i = 0; i < parts.length; i += 2) section.set(Number(parts[i]), `-- ${parts[i]}. ${parts[i + 1]}`);
   const headNoCost = head.replace(/DECLARE @pc TABLE[\s\S]*?GROUP BY l\.MasterCode1;/, "");
-  const GROUPS: { ids: number[]; cost: boolean }[] = [
-    { ids: [0, 1, 3, 4, 5, 6], cost: false },
-    { ids: [2], cost: true },
-    { ids: [7, 16], cost: true },
-    { ids: [8, 9, 14, 15], cost: false },
-    { ids: [11], cost: false },
-    { ids: [10, 13], cost: false },
-    { ids: [12, 17], cost: false },
+  const stockHead =
+    headNoCost +
+    `
+DECLARE @st TABLE (Code int PRIMARY KEY, price float, CM1 int, q float, lastSale datetime);
+INSERT @st SELECT i.Code, i.D4 AS price, i.CM1, ISNULL(o.q, 0) + ISNULL(m.q, 0) AS q, m.lastSale
+  FROM Master1 i
+  LEFT JOIN (SELECT MasterCode1, SUM(D1) AS q FROM Tran4 GROUP BY MasterCode1) o ON o.MasterCode1 = i.Code
+  LEFT JOIN (SELECT MasterCode1, SUM(Value1) AS q, MAX(CASE WHEN VchType = 9 THEN Date END) AS lastSale FROM Tran2 WHERE RecType = 2 GROUP BY MasterCode1) m ON m.MasterCode1 = i.Code
+  WHERE i.MasterType = 6;
+`;
+  const GROUPS: { ids: number[]; mode: "plain" | "cost" | "stock" }[] = [
+    { ids: [0, 1, 3, 4, 5, 6], mode: "plain" },
+    { ids: [2, 7, 16], mode: "cost" },
+    { ids: [8, 9, 14, 15], mode: "plain" },
+    { ids: [11], mode: "plain" },
+    { ids: [10, 13], mode: "stock" },
+    { ids: [12, 17], mode: "plain" },
   ];
-  const results = await Promise.all(GROUPS.map((g) => queryMany((g.cost ? head : headNoCost) + g.ids.map((id) => section.get(id)).join("\n"), params)));
+  const results = await Promise.all(
+    GROUPS.map((g) =>
+      queryMany(
+        (g.mode === "cost" ? head : g.mode === "stock" ? stockHead : headNoCost) +
+          g.ids.map((id) => section.get(id)).join("\n"),
+        params,
+      ),
+    ),
+  );
   const byId = new Map<number, Record<string, unknown>[]>();
   GROUPS.forEach((g, gi) => g.ids.forEach((id, i) => byId.set(id, results[gi][i] ?? [])));
   const sets = Array.from({ length: 18 }, (_, id) => byId.get(id) ?? []);

@@ -16,8 +16,9 @@ import {
   X,
 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { dateRange, num, page, str, type SearchParams } from "@/lib/queries/common";
+import { dateRange, num, page, str, tradingDayNear, type SearchParams } from "@/lib/queries/common";
 import { PAY_FILTERS, VOUCHER_SORTS, getSalesSummary, listSeries, listVouchers, type PayFilter } from "@/lib/queries/vouchers";
+import { monthlyTotals } from "@/lib/queries/reports";
 import { VCH } from "@/lib/busy";
 import { numFilter, oneOf, readSort } from "@/lib/sort";
 import { getSettings } from "@/lib/store";
@@ -83,12 +84,16 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const pg = page(sp, 50);
 
   const baseFilter = { types: [VCH.SALES], from, to, q, series, minAmount, maxAmount };
-  const [list, summary, periodMix, seriesList, settings] = await Promise.all([
+  const singleDay = from === to;
+  const [list, summary, periodMix, seriesList, settings, monthly, tradingBefore, tradingAfter] = await Promise.all([
     listVouchers({ ...baseFilter, pay, orderBy: sort.orderBy, offset: pg.offset, pageSize: pg.pageSize }),
     getSalesSummary({ ...baseFilter, pay }),
     pay !== "any" ? getSalesSummary({ ...baseFilter, pay: "any" }) : Promise.resolve(null),
     listSeries([VCH.SALES]),
     getSettings(),
+    monthlyTotals(VCH.SALES).catch(() => ({}) as Record<string, number>),
+    singleDay ? tradingDayNear(from, -1, VCH.SALES).catch(() => null) : Promise.resolve(null),
+    singleDay ? tradingDayNear(from, 1, VCH.SALES).catch(() => null) : Promise.resolve(null),
   ]);
 
   const mix = periodMix ?? summary;
@@ -380,7 +385,15 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       </section>
 
       {/* Period Picker */}
-      <PeriodSection basePath="/sales" sp={sp} range={{ from, to }} span={data} />
+      <PeriodSection
+        basePath="/sales"
+        sp={sp}
+        range={{ from, to }}
+        span={data}
+        monthly={monthly}
+        tradingBefore={tradingBefore}
+        tradingAfter={tradingAfter}
+      />
 
       {/* Quick-Filter Command Strip: Payment Mode Tabs + Counter Switcher + Active Filter Chips */}
       <section aria-label="Quick filters" className="no-print sls-command-bar p-3 sm:px-4">

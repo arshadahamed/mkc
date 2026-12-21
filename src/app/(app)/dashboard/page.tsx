@@ -26,9 +26,10 @@ import {
   Wallet,
 } from "lucide-react";
 import { canAccess, requireUser, startPath } from "@/lib/auth/session";
-import { dateRange, type SearchParams } from "@/lib/queries/common";
+import { dateRange, tradingDayNear, type SearchParams } from "@/lib/queries/common";
 import { CUSTOMER_RANKS, ITEM_RANKS, getDashboard, type CustomerRank, type ItemRank } from "@/lib/queries/dashboard";
 import { getDashboardNegativeStockHazard } from "@/lib/queries/negative-stock";
+import { monthlyTotals } from "@/lib/queries/reports";
 import { oneOf } from "@/lib/sort";
 import { getSettings } from "@/lib/store";
 import { viewingYear } from "@/lib/fy";
@@ -295,7 +296,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     (user.role === "admin" || canItems || canSales) &&
     (settings.negativeStockAlerts.audience === "everyone" || user.role === "admin");
 
-  const [d, hazardData] = await Promise.all([
+  const singleDay = from === to;
+  const [d, hazardData, monthly, tradingBefore, tradingAfter] = await Promise.all([
     getDashboard(
       from,
       to,
@@ -309,6 +311,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           data.last,
         ).catch(() => null)
       : Promise.resolve(null),
+    monthlyTotals(9).catch(() => ({}) as Record<string, number>),
+    singleDay ? tradingDayNear(from, -1, 9).catch(() => null) : Promise.resolve(null),
+    singleDay ? tradingDayNear(from, 1, 9).catch(() => null) : Promise.resolve(null),
   ]);
   const { cur, prev } = d;
   const range = { from, to };
@@ -517,7 +522,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       {/* Above the date filter on purpose: the briefing always covers the last 30 days, whatever dates are picked below. */}
       <AiInsights isAdmin={user.role === "admin"} />
 
-      <PeriodSection basePath="/dashboard" sp={sp} range={range} span={data} compare={{ from: d.prevFrom, to: d.prevTo }} />
+      <PeriodSection
+        basePath="/dashboard"
+        sp={sp}
+        range={range}
+        span={data}
+        compare={{ from: d.prevFrom, to: d.prevTo }}
+        monthly={monthly}
+        tradingBefore={tradingBefore}
+        tradingAfter={tradingAfter}
+      />
 
       {/* Flagship Headline Net Sales + 6 Sculpted KPI Bento Cards */}
       <div className="mb-6 grid gap-5 xl:grid-cols-12">

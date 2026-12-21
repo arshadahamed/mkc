@@ -195,12 +195,19 @@ const hoursBlock = cache(() => ({ blocked: false }));
 const ipBlock = cache(() => ({ blocked: false }));
 const quickIdleBlock = cache(() => ({ blocked: false }));
 
-/**
- * The signed-in user for this request, re-checked against the user store every time, and against the device list:
- * the session must belong to an approved, unexpired device that hasn't been signed out, and to this browser's
- * device cookie (a copied session cookie alone is not enough).
- */
-export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+export function wasQuickIdleBlocked(): boolean {
+  return quickIdleBlock().blocked;
+}
+
+export function wasHoursBlocked(): boolean {
+  return hoursBlock().blocked;
+}
+
+export function wasIpBlocked(): boolean {
+  return ipBlock().blocked;
+}
+
+async function resolveCurrentUser(touchQuickActivity: boolean): Promise<SessionUser | null> {
   const jar = await cookies();
   const payload = await verifySession(jar.get(sessionCookieName())?.value);
   if (!payload) {
@@ -244,6 +251,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       pinRecordId: payload.pid,
       rawToken: rawPinToken,
       userId: user.id,
+      touchActivity: touchQuickActivity,
     });
     if (quickState === "idle_expired") {
       quickIdleBlock().blocked = true;
@@ -266,7 +274,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     const cookieToken = jar.get(deviceCookieName())?.value;
     if (!device || device.status !== "approved" || deviceExpired(device) || (device.sessionEpoch ?? 0) !== (payload.de ?? 0)) return null;
     if (!cookieToken || hashToken(cookieToken) !== device.tokenHash) return null;
-    touchDevice(device);
+    if (touchQuickActivity) touchDevice(device);
   } else {
     // Signed in before device approval existed: viewers must sign in again once approval is on.
     const { devices } = await getSettings();
@@ -292,7 +300,9 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { passwordHash, totp, totpPending, recoveryCodes, ...safe } = user;
   const deviceLabel = device ? device.label || deviceSummary(device.info) : undefined;
-  touchPresence({ userId: user.id, username: user.username, deviceId: device?.id, deviceLabel });
+  if (touchQuickActivity) {
+    touchPresence({ userId: user.id, username: user.username, deviceId: device?.id, deviceLabel });
+  }
   return {
     ...safe,
     twoFactor: Boolean(totp),
@@ -303,7 +313,20 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     hasQuickPin,
     device: device ? { id: device.id, label: deviceLabel, permissions: device.permissions, allowAdmin: device.allowAdmin !== false, hidden: Boolean(device.hiddenSince) } : null,
   };
-});
+}
+
+/**
+ * The signed-in user for this request, re-checked against the user store every time, and against the device list:
+ * the session must belong to an approved, unexpired device that hasn't been signed out, and to this browser's
+ * device cookie (a copied session cookie alone is not enough).
+ */
+export const getCurrentUser = cache((): Promise<SessionUser | null> => resolveCurrentUser(true));
+
+/**
+ * Non-touching session check for automated background polling endpoints so periodic heartbeats
+ * never reset the 15-minute Quick PIN inactivity timer.
+ */
+export const getCurrentUserWithoutTouch = cache((): Promise<SessionUser | null> => resolveCurrentUser(false));
 
 /** Figures are hidden for this session (Ctrl+Shift+H): on its device, or on the account when there is no device record. */
 export function figuresHidden(user: Pick<SessionUser, "device" | "prefs"> | null): boolean {
@@ -415,9 +438,22 @@ export async function requireUser(module?: ModuleKey, opts: { securitySetup?: bo
  * The same checks as requireUser, for route handlers (CSV exports, AI insights, downloads): answers with a
  * 401/403 response instead of redirecting. Use: const auth = await requireApiUser("items"); if ("error" in auth) return auth.error;
  */
-export async function requireApiUser(module?: ModuleKey | "admin"): Promise<{ user: SessionUser } | { error: Response }> {
-  const user = await getCurrentUser();
-  if (!user) return { error: new Response("Sign in first", { status: 401 }) };
+export async function requireApiUser(
+  module?: ModuleKey | "admin",
+  opts: { touchQuickActivity?: boolean } = {},
+): Promise<{ user: SessionUser } | { error: Response }> {
+  const user = opts.touchQuickActivity === false ? await getCurrentUserWithoutTouch() : await getCurrentUser();
+  if (!user) {
+    if (wasQuickIdleBlocked()) {
+      return {
+        error: Response.json(
+          { error: "Quick PIN session locked after 15 minutes of inactivity.", reason: "quick-idle" },
+          { status: 401, headers: { "Cache-Control": "no-store" } },
+        ),
+      };
+    }
+    return { error: new Response("Sign in first", { status: 401 }) };
+  }
   const settings = await getSettings();
   if (!user.isDemo && settings.maintenance.mode.enabled && user.role !== "admin") {
     return {

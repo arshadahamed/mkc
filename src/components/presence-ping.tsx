@@ -72,7 +72,15 @@ export function PresencePing() {
           let reason = "";
           try {
             const data = (await res.json()) as { reason?: string };
-            if (data.reason === "blocked" || data.reason === "signedout") reason = data.reason;
+            if (
+              data.reason === "blocked" ||
+              data.reason === "signedout" ||
+              data.reason === "quick-idle" ||
+              data.reason === "hours" ||
+              data.reason === "network"
+            ) {
+              reason = data.reason;
+            }
           } catch {
             // ignore parse errors
           }
@@ -137,7 +145,15 @@ export function PresencePing() {
           let reason = "";
           try {
             const data = (await res.json()) as { reason?: string };
-            if (data.reason === "blocked" || data.reason === "signedout") reason = data.reason;
+            if (
+              data.reason === "blocked" ||
+              data.reason === "signedout" ||
+              data.reason === "quick-idle" ||
+              data.reason === "hours" ||
+              data.reason === "network"
+            ) {
+              reason = data.reason;
+            }
           } catch {
             // ignore
           }

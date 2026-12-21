@@ -423,7 +423,7 @@ export function CollectionsWorkspace({
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-20 right-4 z-50 rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-lg lg:bottom-6 ${
+          className={`fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-50 max-w-[calc(100vw-2rem)] rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-lg lg:bottom-6 ${
             toast.tone === "ok"
               ? "border-brand/40 bg-brand text-white"
               : "border-danger/40 bg-danger text-white"

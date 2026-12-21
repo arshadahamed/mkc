@@ -46,6 +46,7 @@ import {
 import { SearchSelect } from "@/components/search-select";
 import { PriceTimelineModalTrigger } from "@/components/price-history-chart";
 import { AddWatchlistForm, EventNoteEditor, RemoveWatchButton, ScanNowButton, WatchToggleButton } from "@/components/price-monitor-controls";
+import { HoldToRevealCost } from "@/components/hold-to-reveal-cost";
 
 export const metadata: Metadata = { title: "Price monitor" };
 export const dynamic = "force-dynamic";
@@ -99,7 +100,9 @@ export default async function PriceMonitorPage({ searchParams }: { searchParams:
   const user = await requireUser();
   if (!canAccess(user, "pricelist") && !canAccess(user, "items")) redirect("/no-access");
 
-  const isAdmin = user.role === "admin";
+  const isAdminRole = user.role === "admin";
+  const isAdmin = isAdminRole && user.authLevel === "full";
+  const costLockedByQuickPin = isAdminRole && user.authLevel !== "full";
   const canItems = canAccess(user, "items");
   const sp = await searchParams;
   const viewing = await viewingYear();
@@ -335,6 +338,19 @@ export default async function PriceMonitorPage({ searchParams }: { searchParams:
           <Notice>
             Live BUSY Item Master monitoring always tracks the <strong>current financial year</strong> so archived years never overwrite active price snapshots. Historical invoice &amp; GRN tabs below show{" "}
             <strong>{viewing.label}</strong> records.
+          </Notice>
+        </div>
+      )}
+
+      {costLockedByQuickPin && (
+        <div className="mb-4">
+          <Notice tone="amber">
+            <span className="inline-flex flex-wrap items-center gap-2">
+              <span>
+                <strong>Quick PIN session:</strong> Purchase costs, GRN cost drift, and exact margin figures are hidden until you confirm your password.
+              </span>
+              <HoldToRevealCost requiresStepUp priceLabel="purchase costs & margin alerts" compact />
+            </span>
           </Notice>
         </div>
       )}

@@ -15,7 +15,7 @@ import { PrintStamp } from "@/components/print-stamp";
 import { SiteFooter } from "@/components/site-footer";
 import { PrintRestrictionGuard, ScreenWatermark } from "@/components/security-watermark";
 import { DemoModeBanner } from "@/components/demo-mode-banner";
-import { StepUpModal } from "@/components/step-up-modal";
+import { QuickSessionBanner, StepUpModal } from "@/components/step-up-modal";
 import { adminAllowedHere, canAccess, figuresHidden, requireUser } from "@/lib/auth/session";
 import { QUICK_PIN_IDLE_MINUTES } from "@/lib/auth/quick-pin-policy";
 import { isSuperAdmin } from "@/lib/auth/super-admin";
@@ -249,6 +249,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               role={user.role}
             />
           )}
+          <QuickSessionBanner
+            baseAuthLevel={user.baseAuthLevel}
+            initialElevatedUntil={user.elevatedUntil}
+          />
           {passwordExpired && (
             <div
               role="status"

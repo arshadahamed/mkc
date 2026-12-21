@@ -4,11 +4,12 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { ArrowDownRight, ArrowUpRight, Download, Phone } from "lucide-react";
 import { canAccess, requireUser } from "@/lib/auth/session";
-import { str, type SearchParams } from "@/lib/queries/common";
-import { PRODUCT_SORTS, customerLatestBills, customerProducts, getCustomerCard, listCustomerNames } from "@/lib/queries/customers";
+import { num, str, type SearchParams } from "@/lib/queries/common";
+import { PRODUCT_SORTS, customerBillsPage, customerProducts, getCustomerCard, listCustomerNames } from "@/lib/queries/customers";
 import { numFilter, readSort } from "@/lib/sort";
 import { SortHeader, SortSelect } from "@/components/sort";
-import { ButtonLink, DesktopTable, Empty, Field, Meta, MobileList, MobileRow, NoCell, NoHead, Notice, Panel, Tag } from "@/components/ui";
+import { ButtonLink, DesktopTable, Empty, Field, Meta, MobileList, MobileRow, NoCell, NoHead, Notice, Pagination, Panel, Tag } from "@/components/ui";
+import { PerPageSelect, parseCustomerPageSize } from "@/components/per-page-select";
 import { PrintButton } from "@/components/print-button";
 import { CustomerSwitcher } from "@/components/customer-switcher";
 import { QuickLookupTrigger } from "@/components/quick-lookup-modal";
@@ -47,16 +48,37 @@ export default async function CustomerCardPage({ params, searchParams }: { param
   const priceChanged = str(sp, "changed") === "1";
   const minDiscPct = numFilter(sp, "minpct");
 
-  const [card, products, bills, names, settings, locData, crmData] = await Promise.all([
+  // Pagination & per-page combo box state (default 10 rows per page for both tables)
+  const prodPer = parseCustomerPageSize(str(sp, "per", "10"));
+  const rawProdPage = Math.min(100_000, Math.max(1, Math.floor(num(sp, "page", 1))));
+  const billPer = parseCustomerPageSize(str(sp, "bper", "10"));
+  const rawBillPage = Math.min(100_000, Math.max(1, Math.floor(num(sp, "bpage", 1))));
+
+  const [card, products, initialBillsPage, names, settings, locData, crmData] = await Promise.all([
     getCustomerCard(code),
     customerProducts(code, { q, orderBy: sort.orderBy, onlyDiscounted, minDiscPct, priceChanged }),
-    customerLatestBills(code, 12),
+    customerBillsPage(code, { offset: (rawBillPage - 1) * billPer.size, pageSize: billPer.size }),
     listCustomerNames(),
     getSettings(),
     getLocationsData(),
     getCollectionsCrm().catch(() => null),
   ]);
   if (!card) notFound();
+
+  const totalProducts = products.length;
+  const prodPages = Math.max(1, Math.ceil(totalProducts / prodPer.size));
+  const prodPage = Math.min(rawProdPage, prodPages);
+  const prodOffset = (prodPage - 1) * prodPer.size;
+  const pagedProducts = products.slice(prodOffset, prodOffset + prodPer.size);
+
+  const totalBills = initialBillsPage.total || Number(card.sales.bills || 0);
+  const billPages = Math.max(1, Math.ceil(totalBills / billPer.size));
+  const billPage = Math.min(rawBillPage, billPages);
+  const billOffset = (billPage - 1) * billPer.size;
+  const bills =
+    billPage !== rawBillPage && totalBills > 0
+      ? (await customerBillsPage(code, { offset: billOffset, pageSize: billPer.size })).rows
+      : initialBillsPage.rows;
   const savedLocation = locData.customers.find((l) => l.partyCode === code) ?? null;
   const shopOrigin =
     !locData.shop.updatedAt && settings.companyName
@@ -300,20 +322,36 @@ export default async function CustomerCardPage({ params, searchParams }: { param
       <Panel
         title="Last discount on each product"
         aside={
-          <>
-            {int(products.length)} product{products.length === 1 ? "" : "s"}
-            {filtered ? " matching the filters" : ""}
-            {limit !== null && (
-              <span className={overCount ? "font-medium text-danger" : undefined}>
-                , limit {pct(limit)}
-                {overCount ? `, ${int(overCount)} over` : ""}
-              </span>
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+            <span>
+              {int(totalProducts)} product{totalProducts === 1 ? "" : "s"}
+              {filtered ? " matching the filters" : ""}
+              {limit !== null && (
+                <span className={overCount ? "font-medium text-danger" : undefined}>
+                  , limit {pct(limit)}
+                  {overCount ? `, ${int(overCount)} over` : ""}
+                </span>
+              )}
+            </span>
+            {totalProducts > 0 && (
+              <PerPageSelect
+                base={base}
+                sp={sp}
+                perParam="per"
+                pageParam="page"
+                value={prodPer.key}
+                unit="products"
+                ariaLabel="Products per page"
+              />
             )}
-          </>
+          </div>
         }
         className="mb-5"
       >
         <form method="get" className="no-print flex flex-col gap-3 border-b border-rule px-4 py-3 md:flex-row md:flex-wrap md:items-end">
+          {prodPer.key !== "10" && <input type="hidden" name="per" value={prodPer.key} />}
+          {billPer.key !== "10" && <input type="hidden" name="bper" value={billPer.key} />}
+          {billPage > 1 && <input type="hidden" name="bpage" value={String(billPage)} />}
           <Field label="Find a product" className="md:min-w-56 md:flex-1">
             <input name="q" type="search" defaultValue={q} placeholder="Name or item code" className="field-input md:w-full" />
           </Field>
@@ -345,7 +383,18 @@ export default async function CustomerCardPage({ params, searchParams }: { param
           </button>
           <div className="flex items-end gap-2 md:ml-auto">
             {filtered && (
-              <Link href={base} className="inline-flex h-11 items-center px-2 text-sm text-ink-3 hover:text-ink md:h-9 md:text-[0.8125rem]">
+              <Link
+                href={hrefWith(
+                  base,
+                  {},
+                  {
+                    per: prodPer.key === "10" ? null : prodPer.key,
+                    bper: billPer.key === "10" ? null : billPer.key,
+                    bpage: billPage > 1 ? billPage : null,
+                  },
+                )}
+                className="inline-flex h-11 items-center px-2 text-sm text-ink-3 hover:text-ink md:h-9 md:text-[0.8125rem]"
+              >
                 Clear
               </Link>
             )}
@@ -357,7 +406,7 @@ export default async function CustomerCardPage({ params, searchParams }: { param
           </div>
         </form>
 
-        {products.length ? (
+        {pagedProducts.length ? (
           <>
             <DesktopTable at="lg">
               <table className="ledger">
@@ -370,9 +419,9 @@ export default async function CustomerCardPage({ params, searchParams }: { param
                   </tr>
                 </thead>
                 <tbody>
-                  {products.map((p, idx) => (
+                  {pagedProducts.map((p, idx) => (
                     <tr key={p.itemCode}>
-                      <NoCell n={idx + 1} />
+                      <NoCell n={prodOffset + idx + 1} />
                       {cols.map((k) => (
                         <Fragment key={k}>{cell(k, p)}</Fragment>
                       ))}
@@ -382,7 +431,7 @@ export default async function CustomerCardPage({ params, searchParams }: { param
               </table>
             </DesktopTable>
             <MobileList at="lg">
-              {products.map((p) => {
+              {pagedProducts.map((p) => {
                 const hasDisc = Math.abs(p.discPerUnit) >= 0.005;
                 const changed = p.prevDiscPct !== null && Math.abs(p.discPct - p.prevDiscPct) >= 0.01;
                 const priceMoved = Math.abs(p.priceNow - p.listPrice) >= 0.005;
@@ -433,13 +482,54 @@ export default async function CustomerCardPage({ params, searchParams }: { param
         ) : (
           <Empty>{filtered ? "No products match these filters. Clear them to see everything this customer bought." : "This customer has no sales bills yet."}</Empty>
         )}
+        <Pagination
+          base={base}
+          sp={sp}
+          page={prodPage}
+          pageSize={prodPer.size}
+          total={totalProducts}
+          pageParam="page"
+          unit={totalProducts === 1 ? "product" : "products"}
+          scroll={false}
+          perSelect={
+            <PerPageSelect
+              base={base}
+              sp={sp}
+              perParam="per"
+              pageParam="page"
+              value={prodPer.key}
+              unit="products"
+              ariaLabel="Products per page"
+            />
+          }
+        />
         <p className="border-t border-rule px-4 py-2.5 text-xs text-ink-3">
           Discount % is the discount per unit divided by the list price on that bill. Price today is the current list price (MRP) in BUSY, or the loose price per kg or
           litre when the last bill sold it loose, so it is always in the same unit as the bill. It is marked when it differs from the list price on the last bill.
         </p>
       </Panel>
 
-      <Panel title="Latest bills" aside={card.sales.bills > bills.length ? `latest ${bills.length} of ${int(card.sales.bills)}` : undefined}>
+      <Panel
+        title="Latest bills"
+        aside={
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5">
+            <span>
+              {int(totalBills)} bill{totalBills === 1 ? "" : "s"}
+            </span>
+            {totalBills > 0 && (
+              <PerPageSelect
+                base={base}
+                sp={sp}
+                perParam="bper"
+                pageParam="bpage"
+                value={billPer.key}
+                unit="bills"
+                ariaLabel="Bills per page"
+              />
+            )}
+          </div>
+        }
+      >
         {bills.length ? (
           <>
             <DesktopTable at="lg">
@@ -463,7 +553,7 @@ export default async function CustomerCardPage({ params, searchParams }: { param
                     const paid = [b.cash ? `cash ${money(b.cash)}` : "", b.card ? `card ${money(b.card)}` : "", b.cheque ? `cheque ${money(b.cheque)}` : ""].filter(Boolean).join(", ");
                     return (
                       <tr key={b.vchCode}>
-                        <NoCell n={idx + 1} />
+                        <NoCell n={billOffset + idx + 1} />
                         <td className="whitespace-nowrap">{date(b.date)}</td>
                         <td className="whitespace-nowrap font-medium">{canSales ? <Link href={`/sales/${b.vchCode}`}>{b.vchNo}</Link> : b.vchNo}</td>
                         <td className="num">{int(b.lines)}</td>
@@ -507,6 +597,27 @@ export default async function CustomerCardPage({ params, searchParams }: { param
         ) : (
           <Empty>No sales bills for this customer.</Empty>
         )}
+        <Pagination
+          base={base}
+          sp={sp}
+          page={billPage}
+          pageSize={billPer.size}
+          total={totalBills}
+          pageParam="bpage"
+          unit={totalBills === 1 ? "bill" : "bills"}
+          scroll={false}
+          perSelect={
+            <PerPageSelect
+              base={base}
+              sp={sp}
+              perParam="bper"
+              pageParam="bpage"
+              value={billPer.key}
+              unit="bills"
+              ariaLabel="Bills per page"
+            />
+          }
+        />
       </Panel>
 
       {!canLedger && owes && (
