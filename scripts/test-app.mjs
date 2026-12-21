@@ -247,6 +247,54 @@ try {
     lockouts.clearAllLockouts();
   });
 
+  await runTest("Server files never import plain helpers from \"use client\" files", () => {
+    // A server component that calls a function exported from a "use client" file gets a client
+    // reference instead, and the call throws: the whole screen fails to load. Components
+    // (capitalised names) and types are fine to import; lower-case functions and ALL_CAPS
+    // constants are not.
+    const files = [];
+    (function walk(dir) {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.(tsx?|jsx?)$/.test(e.name)) files.push(path.normalize(p));
+      }
+    })(srcRoot);
+    const text = new Map(files.map((f) => [f, fs.readFileSync(f, "utf8")]));
+    const isClient = (t) => /^\s*(?:\/\/[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*["']use client["']/.test(t);
+    const clientValues = new Map();
+    for (const [f, t] of text) {
+      if (!isClient(t)) continue;
+      const names = new Set();
+      for (const m of t.matchAll(/export\s+(?:async\s+)?(?:function\*?|const|let|var)\s+([A-Za-z_$][\w$]*)/g)) {
+        if (/^[a-z_$]/.test(m[1]) || /^[A-Z0-9_]+$/.test(m[1])) names.add(m[1]);
+      }
+      if (names.size) clientValues.set(f, names);
+    }
+    const offenders = [];
+    for (const [f, t] of text) {
+      if (isClient(t)) continue;
+      for (const m of t.matchAll(/import\s+(?!type\b)\{([^}]*)\}\s+from\s+["']([^"']+)["']/g)) {
+        const target = resolveTsFile(path.dirname(f), m[2]);
+        const values = target && clientValues.get(target);
+        if (!values) continue;
+        for (const spec of m[1].split(",")) {
+          const name = spec.trim().replace(/^type\s+.*/, "").split(/\s+as\s+/)[0].trim();
+          if (name && values.has(name)) offenders.push(`${path.relative(root, f)} -> ${name}`);
+        }
+      }
+    }
+    assert.deepEqual(offenders, [], `move these helpers out of their "use client" file: ${offenders.join("; ")}`);
+  });
+
+  await runTest("Customer page-size reader accepts the menu choices and falls back to 10", () => {
+    const { parseCustomerPageSize } = loadTs("lib/customer-page-size.ts");
+    assert.deepEqual(parseCustomerPageSize("25"), { key: "25", size: 25 });
+    assert.deepEqual(parseCustomerPageSize("all"), { key: "all", size: 5000 });
+    assert.deepEqual(parseCustomerPageSize("7"), { key: "10", size: 10 });
+    assert.deepEqual(parseCustomerPageSize("toString"), { key: "10", size: 10 }, "inherited names are not page sizes");
+  });
+
   await runTest("Super Admin governance protects founder and superAdmin accounts", () => {
     assert.equal(superAdmin.isSuperAdmin({ username: "mkctc", role: "admin" }), true);
     assert.equal(superAdmin.isSuperAdmin({ username: "other", role: "admin", superAdmin: true }), true);

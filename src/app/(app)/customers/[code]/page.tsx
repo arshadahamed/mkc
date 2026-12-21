@@ -9,7 +9,8 @@ import { PRODUCT_SORTS, customerBillsPage, customerProducts, getCustomerCard, li
 import { numFilter, readSort } from "@/lib/sort";
 import { SortHeader, SortSelect } from "@/components/sort";
 import { ButtonLink, DesktopTable, Empty, Field, Meta, MobileList, MobileRow, NoCell, NoHead, Notice, Pagination, Panel, Tag } from "@/components/ui";
-import { PerPageSelect, parseCustomerPageSize } from "@/components/per-page-select";
+import { PerPageSelect } from "@/components/per-page-select";
+import { parseCustomerPageSize } from "@/lib/customer-page-size";
 import { PrintButton } from "@/components/print-button";
 import { CustomerSwitcher } from "@/components/customer-switcher";
 import { QuickLookupTrigger } from "@/components/quick-lookup-modal";

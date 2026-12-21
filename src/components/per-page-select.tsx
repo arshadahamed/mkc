@@ -4,21 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { hrefWith } from "@/lib/url";
 import type { SearchParams } from "@/lib/queries/common";
-
-export const CUSTOMER_PAGE_SIZES = {
-  "10": 10,
-  "25": 25,
-  "50": 50,
-  "100": 100,
-  all: 5000,
-} as const;
-
-export type CustomerPageSizeKey = keyof typeof CUSTOMER_PAGE_SIZES;
-
-export function parseCustomerPageSize(raw: string): { key: CustomerPageSizeKey; size: number } {
-  const k = (raw in CUSTOMER_PAGE_SIZES ? raw : "10") as CustomerPageSizeKey;
-  return { key: k, size: CUSTOMER_PAGE_SIZES[k] };
-}
+import type { CustomerPageSizeKey } from "@/lib/customer-page-size";
 
 /**
  * Compact rows-per-page combo box that updates the table's URL page-size param immediately
