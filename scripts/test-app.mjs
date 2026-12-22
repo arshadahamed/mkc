@@ -2418,6 +2418,47 @@ ORDER BY o.c, d.age ASC;
     await store.deleteUser(u.id);
   });
 
+  await runTest("A slow read can't bring back old accounts, and saves from two copies of the app's code don't overwrite each other", async () => {
+    const store = loadTs("lib/store.ts");
+    const mk = (n) => store.createUser({ username: n, displayName: "start", passwordHash: "old", role: "viewer", permissions: ["items"], active: true });
+    const u = await mk("slow_read");
+    // A page read that has the old file content in hand while a password change is saved, and finishes just after it.
+    const realRead = fs.promises.readFile;
+    let release;
+    let holding;
+    const held = new Promise((r) => (holding = r));
+    fs.promises.readFile = async (...args) => {
+      const text = await realRead(...args);
+      fs.promises.readFile = realRead;
+      holding();
+      await new Promise((r) => (release = r));
+      return text;
+    };
+    const slow = store.listUsers();
+    await held;
+    await store.updateUser(u.id, { passwordHash: "new" });
+    release();
+    await slow;
+    assert.equal((await store.getUserById(u.id)).passwordHash, "new", "Pages see the saved change");
+    await store.updateUser(u.id, { displayName: "next" });
+    const after = await store.getUserById(u.id);
+    assert.deepEqual([after.passwordHash, after.displayName], ["new", "next"], "The next save keeps it");
+
+    // Next.js can load the module more than once; every copy must use the same queue.
+    const file = path.normalize(path.join(srcRoot, "lib/store.ts"));
+    const kept = moduleCache.get(file);
+    moduleCache.delete(file);
+    const second = loadTs("lib/store.ts");
+    moduleCache.set(file, kept);
+    assert.notEqual(second.updateUser, store.updateUser, "Two separate copies");
+    const many = [];
+    for (let i = 0; i < 12; i++) many.push(await mk(`copy_${i}`));
+    await Promise.all(many.map((m, i) => (i % 2 ? store : second).updateUser(m.id, { displayName: `saved ${i}` })));
+    const saved = await store.listUsers();
+    assert.deepEqual(many.map((m) => saved.find((x) => x.id === m.id).displayName), many.map((_, i) => `saved ${i}`), "No change is lost");
+    for (const m of [u, ...many]) await store.deleteUser(m.id);
+  });
+
   await runTest("Activity chain spots edited, removed, inserted and cut-off entries, and allows deleting old activity", () => {
     const chain = loadTs("lib/activity-chain.ts");
     const key = chain.chainKey("activity-chain-test-secret-0123456789abcdef");

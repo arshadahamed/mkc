@@ -2,6 +2,7 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
+import { writeQueue } from "@/lib/write-queue";
 
 /**
  * Isolated Demo Mode Request & Session Governance (`data/demo-requests.json`).
@@ -171,12 +172,8 @@ function generateRequestCode(): string {
 
 // ---------- Atomic serial persistence ----------
 
-let writeChain: Promise<unknown> = Promise.resolve();
-function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const next = writeChain.then(fn, fn);
-  writeChain = next.catch(() => undefined);
-  return next;
-}
+/** Saves wait for each other, so requests at the same time can't lose each other's changes. */
+const serial = writeQueue("demo-mode");
 
 async function renameSafe(src: string, dest: string) {
   for (let attempt = 0; attempt < 4; attempt++) {

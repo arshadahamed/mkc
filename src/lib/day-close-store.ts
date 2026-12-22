@@ -2,6 +2,7 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { activeSandboxDataDir } from "@/lib/demo-context";
+import { writeQueue } from "@/lib/write-queue";
 
 /**
  * Atomic JSON persistence for End-of-Day Counter Z-Report & Physical Cash Drawer Counts (`data/day-closes.json`).
@@ -35,12 +36,8 @@ async function filePath() {
   return path.join(await dataDir(), "day-closes.json");
 }
 
-let writeChain: Promise<unknown> = Promise.resolve();
-function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const next = writeChain.then(fn, fn);
-  writeChain = next.catch(() => undefined);
-  return next;
-}
+/** Saves wait for each other, so requests at the same time can't lose each other's changes. */
+const serial = writeQueue("day-close");
 
 async function renameSafe(src: string, dest: string) {
   for (let attempt = 0; attempt < 4; attempt++) {

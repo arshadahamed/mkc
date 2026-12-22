@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { localDay } from "@/lib/format";
 import { activeSandboxDataDir } from "@/lib/demo-context";
+import { writeQueue } from "@/lib/write-queue";
 
 /**
  * Atomic JSON store for Multi-Item Counter Quotations & Pro-Forma Orders (`data/quotes.json`).
@@ -55,12 +56,8 @@ async function filePath() {
   return path.join(await dataDir(), "quotes.json");
 }
 
-let writeChain: Promise<unknown> = Promise.resolve();
-function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const next = writeChain.then(fn, fn);
-  writeChain = next.catch(() => undefined);
-  return next;
-}
+/** Saves wait for each other, so requests at the same time can't lose each other's changes. */
+const serial = writeQueue("quotes");
 
 async function renameSafe(src: string, dest: string) {
   for (let attempt = 0; attempt < 4; attempt++) {

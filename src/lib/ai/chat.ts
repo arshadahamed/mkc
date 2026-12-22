@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { getSettings, logActivity, type AiSettings } from "@/lib/store";
 import { AiError, chatWithTools, type ToolChatMessage } from "./deepseek";
 import { AI_COPILOT_TOOLS, TOOL_LABELS, createNameMasker, executeCopilotTool } from "./tools";
+import { writeQueue } from "@/lib/write-queue";
 
 /**
  * Multi-turn "Ask BusyPos AI" Copilot orchestrator & atomic per-user thread store (`data/ai-chats.json`).
@@ -49,12 +50,8 @@ function filePath() {
   return path.join(dataDir(), "ai-chats.json");
 }
 
-let writeChain: Promise<unknown> = Promise.resolve();
-function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const next = writeChain.then(fn, fn);
-  writeChain = next.catch(() => undefined);
-  return next;
-}
+/** Saves wait for each other, so requests at the same time can't lose each other's changes. */
+const serial = writeQueue("ai-chat");
 
 async function renameSafe(src: string, dest: string) {
   for (let attempt = 0; attempt < 4; attempt++) {

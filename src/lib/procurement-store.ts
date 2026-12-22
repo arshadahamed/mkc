@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { activeSandboxDataDir } from "@/lib/demo-context";
+import { writeQueue } from "@/lib/write-queue";
 
 /**
  * Atomic JSON stores for Smart Procurement & Supplier Hub:
@@ -68,12 +69,8 @@ async function posPath() {
   return path.join(await dataDir(), "purchase-orders.json");
 }
 
-let writeChain: Promise<unknown> = Promise.resolve();
-function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const next = writeChain.then(fn, fn);
-  writeChain = next.catch(() => undefined);
-  return next;
-}
+/** Saves wait for each other, so requests at the same time can't lose each other's changes. */
+const serial = writeQueue("procurement");
 
 async function renameSafe(src: string, dest: string) {
   for (let attempt = 0; attempt < 4; attempt++) {

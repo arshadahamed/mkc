@@ -7,6 +7,7 @@ import { getDashboard } from "@/lib/queries/dashboard";
 import { getDataRange } from "@/lib/queries/common";
 import { getSettings, logActivity, type AiSettings } from "@/lib/store";
 import { AiError, chat } from "./deepseek";
+import { writeQueue } from "@/lib/write-queue";
 
 /* ---------- what the AI must send back ---------- */
 
@@ -68,17 +69,15 @@ async function readEntries(): Promise<AiEntry[]> {
   }
 }
 
-let chain: Promise<unknown> = Promise.resolve();
+const serial = writeQueue("ai-insights");
 async function saveEntry(entry: AiEntry) {
-  const next = chain.then(async () => {
+  await serial(async () => {
     const entries = [entry, ...(await readEntries())].slice(0, 60);
     await fs.mkdir(path.dirname(FILE), { recursive: true });
     const tmp = `${FILE}.${process.pid}.tmp`;
     await fs.writeFile(tmp, JSON.stringify({ entries }, null, 2), "utf8");
     await fs.rename(tmp, FILE);
   });
-  chain = next.catch(() => undefined);
-  await next;
 }
 
 export const localDay = (d = new Date()) => d.toLocaleDateString("en-CA"); // YYYY-MM-DD in this computer's time zone

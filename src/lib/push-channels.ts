@@ -6,6 +6,7 @@ import { getSettings, logActivity, type PushChannelSettings } from "@/lib/store"
 import { localDay } from "@/lib/format";
 import { isPrivateOrLoopbackHost } from "@/lib/net/private-address";
 import { resolvesToPrivateAddress } from "@/lib/net/public-host";
+import { writeQueue } from "@/lib/write-queue";
 
 /**
  * Proactive Owner Push Alerts & Daily Closing Digest Engine (Feature #10).
@@ -108,12 +109,8 @@ function logFile() {
   return path.join(dataDir(), "push-sent.json");
 }
 
-let writeChain: Promise<unknown> = Promise.resolve();
-function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const next = writeChain.then(fn, fn);
-  writeChain = next.catch(() => undefined);
-  return next;
-}
+/** Saves wait for each other, so requests at the same time can't lose each other's changes. */
+const serial = writeQueue("push-channels");
 
 async function renameSafe(src: string, dest: string) {
   for (let attempt = 0; attempt < 4; attempt++) {

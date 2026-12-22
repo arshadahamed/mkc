@@ -1,4 +1,5 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/sms-templates";
 import { DEFAULT_DEMO_MODE_SETTINGS, normalizeDemoModeSettings, type DemoModeSettings } from "@/lib/demo-mode";
 import { activeSandboxDataDir } from "@/lib/demo-context";
+import { writeQueue } from "@/lib/write-queue";
 
 /**
  * Small file-based store for the web app's own data (users, settings, activity log).
@@ -424,22 +426,29 @@ const ACTIVITY_FILE = path.join(DATA_DIR, "activity.jsonl");
 const ACTIVITY_HEAD_FILE = path.join(DATA_DIR, "activity-head.json");
 const ACTIVITY_LOCK_FILE = path.join(DATA_DIR, "activity.lock");
 
-let writeChain: Promise<unknown> = Promise.resolve();
-/** Serialises writes inside this process so concurrent requests can't clobber the file. */
+// Saves wait for each other. Inside one, readJson always reads the file itself, never the cache, so a change is made
+// to what is really saved and not to a copy from a moment ago.
+const saving = new AsyncLocalStorage<true>();
+const queue = writeQueue("store");
 function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const next = writeChain.then(fn, fn);
-  writeChain = next.catch(() => undefined);
-  return next;
+  return queue(() => saving.run(true, fn));
 }
 
 // Parsed files are kept until the file changes on disk (every page reads users and settings).
 // A brief 250ms stat throttle avoids 15+ redundant NTFS fs.stat calls within a single SSR pass while writeJson clears cache immediately.
-const jsonHolder = globalThis as unknown as { __mkcJsonCache?: Map<string, { mtimeMs: number; size: number; checkedAt: number; data: unknown }> };
+// Each save raises the file's number, so a slow read that began before the save can't put the old content back.
+const jsonHolder = globalThis as unknown as {
+  __mkcJsonCache?: Map<string, { mtimeMs: number; size: number; checkedAt: number; data: unknown }>;
+  __mkcJsonSaves?: Map<string, number>;
+};
 const jsonCache = (jsonHolder.__mkcJsonCache ??= new Map());
+const jsonSaves = (jsonHolder.__mkcJsonSaves ??= new Map<string, number>());
+const savesOf = (file: string) => jsonSaves.get(file) ?? 0;
 
 async function readJson<T>(file: string, fallback: T): Promise<T> {
-  const hit = jsonCache.get(file);
+  const hit = saving.getStore() ? undefined : jsonCache.get(file);
   const now = Date.now();
+  const saves = savesOf(file);
   if (hit && now - hit.checkedAt < 250) return structuredClone(hit.data) as T;
   try {
     const st = await fs.stat(file);
@@ -448,7 +457,7 @@ async function readJson<T>(file: string, fallback: T): Promise<T> {
       return structuredClone(hit.data) as T;
     }
     const data = JSON.parse(await fs.readFile(file, "utf8"));
-    jsonCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, checkedAt: now, data });
+    if (savesOf(file) === saves) jsonCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, checkedAt: now, data });
     return structuredClone(data) as T; // callers get their own copy, so nothing can change the cached one
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return fallback;
@@ -479,6 +488,7 @@ async function writeJson(file: string, data: unknown) {
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
   await renameSafe(tmp, file);
+  jsonSaves.set(file, savesOf(file) + 1);
   jsonCache.delete(file);
 }
 

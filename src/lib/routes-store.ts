@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isValidCoord, roundCoord } from "@/lib/route-geo";
 import { activeSandboxDataDir } from "@/lib/demo-context";
+import { writeQueue } from "@/lib/write-queue";
 
 /**
  * JSON file storage for Customer GPS Locations & Delivery Routes.
@@ -88,12 +89,8 @@ export const DEFAULT_SHOP_LOCATION: ShopLocationConfig = {
   updatedBy: "system",
 };
 
-let writeChain: Promise<unknown> = Promise.resolve();
-function serial<T>(fn: () => Promise<T>): Promise<T> {
-  const next = writeChain.then(fn, fn);
-  writeChain = next.catch(() => undefined);
-  return next;
-}
+/** Saves wait for each other, so requests at the same time can't lose each other's changes. */
+const serial = writeQueue("routes");
 
 async function renameSafe(src: string, dest: string) {
   for (let attempt = 0; attempt < 4; attempt++) {
