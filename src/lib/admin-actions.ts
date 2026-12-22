@@ -193,8 +193,9 @@ export async function updateUserAction(_prev: FormState, form: FormData): Promis
     return { error: "You can't disable or demote your own account. Ask another administrator." };
   }
 
-  if (role === "admin" && target.role !== "admin") {
-    const block = await secondFactorBlock(admin, form, `making ${target.username} an administrator`);
+  // Making someone an administrator, or switching a disabled administrator back on.
+  if (role === "admin" && active && (target.role !== "admin" || !target.active)) {
+    const block = await secondFactorBlock(admin, form, `giving ${target.username} administrator access`);
     if (block) return block;
   }
 
@@ -291,6 +292,11 @@ export async function toggleBlockUserAction(_prev: FormState, form: FormData): P
     await logActivity({ username: admin.username, action: "Blocked user", detail: target.username, ...devMeta(admin), ip: await clientIp() });
     revalidatePath("/admin/users");
     return { ok: `Blocked ${target.username} and signed them out everywhere.` };
+  }
+  if (target.role === "admin" && !target.active) {
+    // The one-click button has no field for a code; the Edit form does.
+    const refused = await secondFactorBlock(admin, form, `unblocking administrator ${target.username}`);
+    if (refused) return { error: refused.error ?? 'Unblocking an administrator needs your two-step code. Open Edit, tick "Account is active", then save.' };
   }
   await updateUser(id, { active: true });
   await logActivity({ username: admin.username, action: "Unblocked user", detail: target.username, ...devMeta(admin), ip: await clientIp() });

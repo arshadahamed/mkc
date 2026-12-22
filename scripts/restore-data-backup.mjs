@@ -8,7 +8,7 @@
  * folder in your user profile that only you and this PC's administrators can open, never into the backup folder, which
  * may be synced to a cloud. Delete the unpacked folder when you are done.
  *
- *   npm run backup:restore -- <backup.mkcbak> [output folder]
+ *   npm run backup:restore -- <backup.mkcbak> [new output folder]
  *   npm run backup:restore -- --list            (shows the backups in BACKUP_DIR)
  *
  * The key comes from BACKUP_PASSPHRASE, or SESSION_SECRET when that isn't set, read from the environment or
@@ -104,8 +104,10 @@ function outputFolder(asked, backupDir, dataDir, file) {
     throw new Error("Don't unpack into the backup folder: the unpacked files are not encrypted, and that folder may be synced. Choose another folder.");
   }
   if (isInside(out, dataDir)) throw new Error("Don't unpack into the live data folder. Choose another folder, then copy back only what you need.");
-  if (existsSync(out) && readdirSync(out).length) throw new Error(`${out} already has files in it. Choose an empty or new folder.`);
-  mkdirSync(out, { recursive: true, mode: 0o700 });
+  // Always a new folder: an existing one, even an empty one, may already let other people in.
+  if (existsSync(out)) throw new Error(`${out} already exists. Choose a new folder name.`);
+  mkdirSync(path.dirname(out), { recursive: true });
+  mkdirSync(out, { mode: 0o700 }); // fails if someone created it in the meantime
   return out;
 }
 

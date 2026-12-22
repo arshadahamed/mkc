@@ -2618,6 +2618,12 @@ ORDER BY o.c, d.age ASC;
         assert.equal(fs.statSync(path.join(target, "users.json")).mode & 0o077, 0);
       }
       assert.equal(run(target).status, 1, "A folder that already has files is refused");
+      const empty = path.join(outside, "empty");
+      fs.mkdirSync(empty);
+      const intoEmpty = run(empty);
+      assert.equal(intoEmpty.status, 1, "An existing empty folder is refused: it may already let other people in");
+      assert.match(intoEmpty.stderr, /already exists/);
+      assert.deepEqual(fs.readdirSync(empty), []);
     } finally {
       fs.rmSync(outside, { recursive: true, force: true });
     }
