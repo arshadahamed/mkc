@@ -8,7 +8,7 @@ import { getDevice, getSettings, getUserById, getUserByUsername, logActivity, MO
 import { openSecret, sealSecret } from "@/lib/secrets";
 import { passwordProblem } from "./password-policy";
 import { matchRecoveryCode, newRecoveryCodes, newTotpSecret, otpauthUri, verifyTotp } from "./totp";
-import { checkSecondFactor } from "./second-factor";
+import { confirmSecondFactor } from "./second-factor";
 import { authAppName, isAuthApp, type AuthApp } from "./auth-apps";
 import { clientIp, endPending, endSession, getCurrentUser, readPending, revokeBrowserQuickPin, startPath, startPending, startSession, twoStepRequired, type SessionUser } from "./session";
 import { QUICK_PIN_IDLE_MINUTES } from "./quick-pin-policy";
@@ -548,6 +548,16 @@ export async function beginTwoStepSetupAction(app: AuthApp): Promise<TwoStepSetu
   return { secret: secret.replace(/(.{4})/g, "$1 ").trim(), qr, app, issuer, account: full.username };
 }
 
+/** Checks the account's own code before its two-step sign-in is changed. Returns the message to show when refused. */
+async function ownCodeProblem(full: AppUser, value: unknown, what: string): Promise<string | null> {
+  const r = await confirmSecondFactor(full.id, value);
+  if (r.ok) return null;
+  if (r.reason !== "required") {
+    await logActivity({ username: full.username, action: "Two-step code refused", detail: `${what}: ${r.reason === "limited" ? "too many wrong codes" : "wrong code"}`, ip: await clientIp() });
+  }
+  return r.error;
+}
+
 export async function confirmTwoStepAction(_prev: FormState, form: FormData): Promise<FormState> {
   const { session, full } = await me();
   if (session.authLevel !== "full") {
@@ -566,7 +576,8 @@ export async function confirmTwoStepAction(_prev: FormState, form: FormData): Pr
   if (full.totp) {
     // Moving to another app or phone: the old app (or a recovery code) must agree first, so someone using
     // an unattended signed-in browser can't swap in their own phone. Recovery codes stay as they are.
-    if (!(await checkSecondFactor(full, String(form.get("current") || "")))) return { error: "Enter a current code from the app you use now, or an unused recovery code." };
+    const refused = await ownCodeProblem(full, form.get("current"), "moving to another app");
+    if (refused) return { error: `Code from the app you use now: ${refused}` };
     await updateUser(full.id, { totp: { secret: pending.secret, enabledAt: new Date().toISOString(), lastStep: step, app }, totpPending: undefined });
     await logActivity({ username: full.username, action: "Moved two-step sign-in to another app", detail: authAppName(app), ip: await clientIp() });
     return { ok: `Two-step sign-in now uses ${authAppName(app)}. The old app no longer works for this account.` };
@@ -593,7 +604,8 @@ export async function disableTwoStepAction(_prev: FormState, form: FormData): Pr
   const { security } = await getSettings();
   if (twoStepRequired(security.requireTwoStep, full.role)) return { error: "Two-step sign-in is required for your account by an administrator, so it can't be turned off." };
   if (!(await bcrypt.compare(String(form.get("password") || ""), full.passwordHash))) return { error: "Your password is not correct." };
-  if (!(await checkSecondFactor(full, String(form.get("code") || "")))) return { error: "Enter a current code from the app, or an unused recovery code." };
+  const refused = await ownCodeProblem(full, form.get("code"), "turning off two-step");
+  if (refused) return { error: refused };
   await updateUser(full.id, { totp: undefined, recoveryCodes: undefined, totpPending: undefined });
   await logActivity({ username: full.username, action: "Turned off two-step sign-in", ip: await clientIp() });
   return { ok: "Two-step sign-in is off." };
@@ -605,7 +617,9 @@ export async function newRecoveryCodesAction(_prev: FormState, form: FormData): 
     return { error: "Confirm your password first before generating recovery codes.", stepUp: true };
   }
   if (!full.totp) return { error: "Turn on two-step sign-in first." };
-  if (!(await checkSecondFactor(full, String(form.get("code") || "")))) return { error: "Enter a current code from the app, or an unused recovery code." };
+  if (!(await bcrypt.compare(String(form.get("password") || ""), full.passwordHash))) return { error: "Your password is not correct." };
+  const refused = await ownCodeProblem(full, form.get("code"), "making new recovery codes");
+  if (refused) return { error: refused };
   const fresh = await getUserById(full.id);
   const { codes, stored } = newRecoveryCodes();
   await updateUser(fresh!.id, { recoveryCodes: stored });

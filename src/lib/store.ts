@@ -2,7 +2,7 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { chainEntry, chainKey, lastLine, prunedHead, verifyChain, withFileLock, type ChainReport } from "@/lib/activity-chain";
+import { chainEntry, chainKey, lastLine, logLines, pruneHeads, readyHead, settleHead, verifyChain, withFileLock, type ChainHead, type ChainReport } from "@/lib/activity-chain";
 import type { AuthApp } from "@/lib/auth/auth-apps";
 import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { DEFAULT_COST_CODE, normalizeCostCodeDigits, type CostCodeSettings } from "@/lib/cost-code";
@@ -420,7 +420,7 @@ export const dataPath = (...parts: string[]) => path.join(/*turbopackIgnore: tru
 const USERS_FILE = path.join(DATA_DIR, "users.json");
 const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
 const ACTIVITY_FILE = path.join(DATA_DIR, "activity.jsonl");
-/** Newest line of the activity chain, so entries cut off the end of the log show up. */
+/** Signed record of how the activity log begins and ends, so entries cut off either end show up. */
 const ACTIVITY_HEAD_FILE = path.join(DATA_DIR, "activity-head.json");
 const ACTIVITY_LOCK_FILE = path.join(DATA_DIR, "activity.lock");
 
@@ -982,15 +982,41 @@ export async function logActivity(entry: Omit<ActivityEntry, "at" | "s" | "h">):
     const key = chainKey();
     if (!key) return fs.appendFile(ACTIVITY_FILE, JSON.stringify(record) + "\n", "utf8");
     await withFileLock(ACTIVITY_LOCK_FILE, async () => {
-      const { line, head } = chainEntry(record, await lastLine(ACTIVITY_FILE), key, await readActivityHead());
+      const { line, head } = chainEntry(key, await currentHead(key, record.at), record, await lastLine(ACTIVITY_FILE));
       await fs.appendFile(ACTIVITY_FILE, line, "utf8");
       // Written after the line: if the app stops in between, the head is only behind, which the check allows.
-      if (head) await writeJson(ACTIVITY_HEAD_FILE, head).catch(() => undefined);
+      await writeJson(ACTIVITY_HEAD_FILE, head).catch(() => undefined);
     });
   });
   void autoPruneActivity().catch(() => {
     /* cleanup is best-effort; the next entry tries again later */
   });
+}
+
+/**
+ * The head record to continue the chain from. Normally that is the stored one. When checking begins, or something is
+ * wrong with the stored record, the whole log is read once, the new record is saved before any entry relies on it,
+ * and the server's own log gets a line about it: that file is outside the data folder.
+ */
+async function currentHead(key: Buffer, at: string): Promise<ChainHead> {
+  const stored = await readActivityHead();
+  const ready = readyHead(key, stored);
+  if (ready) return ready;
+  const lines = await readActivityLines();
+  const head = settleHead(key, stored, lines, at);
+  await writeJson(ACTIVITY_HEAD_FILE, head).catch(() => undefined);
+  if (head.alarm) console.warn(`[activity] Tamper check alarm: ${head.alarm.reason}`);
+  else if (stored === null) console.warn(`[activity] Tamper check begins. The log has ${lines.length} older entries without a check mark.`);
+  return head;
+}
+
+async function readActivityLines(): Promise<string[]> {
+  try {
+    return logLines(await fs.readFile(ACTIVITY_FILE, "utf8"));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
 }
 
 // Settings > Maintenance > "Delete old activity automatically": checked at most every 6 hours, on a new entry.
@@ -1025,14 +1051,7 @@ export async function activityStats(): Promise<{ entries: number; bytes: number;
 export async function pruneActivity(olderThanDays: number): Promise<number> {
   const cutoff = Date.now() - olderThanDays * 86_400_000;
   return serial(() => withFileLock(ACTIVITY_LOCK_FILE, async () => {
-    let text = "";
-    try {
-      text = await fs.readFile(ACTIVITY_FILE, "utf8");
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
-      throw err;
-    }
-    const lines = text.split("\n").filter(Boolean);
+    const lines = await readActivityLines();
     // Only a leading run of old lines goes, so the tamper check still links every kept line to the one before it.
     let first = lines.findIndex((l) => {
       try {
@@ -1045,11 +1064,12 @@ export async function pruneActivity(olderThanDays: number): Promise<number> {
     if (first === 0) return 0;
     const keep = lines.slice(first);
     const key = chainKey();
-    const head = key ? prunedHead(key, lines, keep, await readActivityHead()) : null;
-    if (head) await writeJson(ACTIVITY_HEAD_FILE, head);
+    const heads = key ? pruneHeads(key, await readActivityHead(), lines, first, new Date().toISOString()) : null;
+    if (heads) await writeJson(ACTIVITY_HEAD_FILE, heads.during);
     const tmp = `${ACTIVITY_FILE}.${process.pid}.${Date.now()}.tmp`;
     await fs.writeFile(tmp, keep.length ? keep.join("\n") + "\n" : "", "utf8");
     await renameSafe(tmp, ACTIVITY_FILE);
+    if (heads) await writeJson(ACTIVITY_HEAD_FILE, heads.after);
     return lines.length - keep.length;
   }));
 }
@@ -1072,13 +1092,9 @@ async function readActivityHead(): Promise<unknown> {
 
 /** Checks the activity log for changed, inserted or removed entries (Activity screen). */
 export async function verifyActivityLog(): Promise<ChainReport> {
-  let text = "";
-  try {
-    text = await fs.readFile(ACTIVITY_FILE, "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-  }
-  return verifyChain(text, chainKey(), await readActivityHead());
+  // Both files are read under the lock, so an entry written in between can't look like tampering.
+  const [lines, head] = await serial(() => withFileLock(ACTIVITY_LOCK_FILE, async () => [await readActivityLines(), await readActivityHead()] as const));
+  return verifyChain(lines.join("\n"), chainKey(), head);
 }
 
 export async function readActivity(limit = 500): Promise<ActivityEntry[]> {

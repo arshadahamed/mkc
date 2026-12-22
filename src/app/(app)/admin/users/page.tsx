@@ -387,6 +387,14 @@ function UserCard({
                 <p className="text-xs leading-relaxed text-ink-2">
                   Protected with <strong className="font-semibold text-ink">{authAppName(u.totp.app)}</strong>. Only the Super Administrator can modify two-step on this account.
                 </p>
+              ) : isMe ? (
+                <p className="text-xs leading-relaxed text-ink-2">
+                  Protected with <strong className="font-semibold text-ink">{authAppName(u.totp.app)}</strong>. Change or turn off your own two-step sign-in under{" "}
+                  <Link href="/account" className="font-medium text-brand-strong underline underline-offset-2">
+                    My account
+                  </Link>
+                  .
+                </p>
               ) : (
                 <ActionForm
                   action={resetTwoStepAction}

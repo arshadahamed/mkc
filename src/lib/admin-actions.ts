@@ -100,6 +100,26 @@ function fullAuthBlock(admin: SessionUser): FormState | null {
   return null;
 }
 
+/**
+ * For account changes that could be used to get around two-step sign-in: with a stolen session, someone could remove
+ * a second step, set another administrator's password, or make a new administrator without one, and then restore a
+ * database as that account. An administrator who uses two-step sign-in confirms these with a current code.
+ */
+async function secondFactorBlock(admin: SessionUser, form: FormData, what: string): Promise<FormState | null> {
+  const r = await confirmSecondFactor(admin.id, form.get("twoStepCode"));
+  if (r.ok) return null;
+  if (r.reason !== "required") {
+    await logActivity({
+      username: admin.username,
+      action: "Two-step code refused",
+      detail: `${what}: ${r.reason === "limited" ? "too many wrong codes" : "wrong code"}`,
+      ...devMeta(admin),
+      ip: await clientIp(),
+    });
+  }
+  return { error: r.reason === "required" ? undefined : r.error, needsCode: true };
+}
+
 export async function createUserAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
   const stepUp = fullAuthBlock(admin);
@@ -115,6 +135,10 @@ export async function createUserAction(_prev: FormState, form: FormData): Promis
   }
   // The founder's username carries Super Administrator rights on older installs, so it can't be handed out.
   if (isSuperAdminUsername(parsed.data.username)) return { error: `The username "${parsed.data.username}" is reserved. Pick another.` };
+  if (parsed.data.role === "admin") {
+    const block = await secondFactorBlock(admin, form, `adding administrator ${parsed.data.username}`);
+    if (block) return block;
+  }
   try {
     const user = await createUser({
       username: parsed.data.username,
@@ -169,6 +193,11 @@ export async function updateUserAction(_prev: FormState, form: FormData): Promis
     return { error: "You can't disable or demote your own account. Ask another administrator." };
   }
 
+  if (role === "admin" && target.role !== "admin") {
+    const block = await secondFactorBlock(admin, form, `making ${target.username} an administrator`);
+    if (block) return block;
+  }
+
   // Disabling or changing role signs the user out everywhere.
   const bump = target.active !== active || target.role !== role ? 1 : 0;
   await updateUser(target.id, {
@@ -207,6 +236,8 @@ export async function resetPasswordAction(_prev: FormState, form: FormData): Pro
   const minLen = (await getSettings()).security.minPasswordLength;
   const weak = passwordProblem(password, target.username, target.displayName, minLen);
   if (weak) return { error: weak };
+  const block = await secondFactorBlock(admin, form, `resetting the password of ${target.username}`);
+  if (block) return block;
   await updateUser(id, { passwordHash: await bcrypt.hash(password, 12), passwordChangedAt: new Date().toISOString(), sessionVersion: target.sessionVersion + 1 });
   await revokeAllQuickPinsForUser(id);
   clearUserPresence(id);
@@ -279,6 +310,9 @@ export async function resetTwoStepAction(_prev: FormState, form: FormData): Prom
     return { error: "Only the Super Administrator can reset two-step on this account." };
   }
   if (!target.totp) return { error: `${target.username} doesn't use two-step sign-in.` };
+  if (target.id === admin.id) return { error: "This is your own account. Change or turn off two-step sign-in under My account." };
+  const block = await secondFactorBlock(admin, form, `resetting two-step sign-in of ${target.username}`);
+  if (block) return block;
   await updateUser(id, { totp: undefined, totpPending: undefined, recoveryCodes: undefined, sessionVersion: target.sessionVersion + 1 });
   await revokeAllQuickPinsForUser(id);
   clearUserPresence(id);

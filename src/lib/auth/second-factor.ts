@@ -5,9 +5,9 @@ import { matchRecoveryCode, verifyTotp } from "./totp";
 
 /**
  * Checks a current authenticator code (6 digits) or an unused recovery code for this account, and marks it used,
- * so the same code can't be replayed.
+ * so the same code can't be replayed. Not exported: every caller goes through confirmSecondFactor, which limits tries.
  */
-export async function checkSecondFactor(full: AppUser, value: string): Promise<boolean> {
+async function checkSecondFactor(full: AppUser, value: string): Promise<boolean> {
   const v = value.trim();
   if (/^\d{6}$/.test(v.replace(/\s/g, ""))) {
     const secret = full.totp ? openSecret(full.totp.secret, "totp") : null;
@@ -40,10 +40,11 @@ function recentWrong(userId: string, now: number): number[] {
 }
 
 /**
- * For actions that replace data (database restore, settings import). When the account uses two-step sign-in, it
- * must also give a current code from the authenticator app (or an unused recovery code), even inside a signed-in
- * session, so a stolen session or password alone can't overwrite the books. Accounts without two-step pass:
- * there is no code to ask for. Five wrong codes in 15 minutes pause these actions for that account.
+ * For actions that replace data (database restore, settings import), change two-step sign-in itself, or could be
+ * used to get around it (resetting another account, making an administrator). When the account uses two-step sign-in,
+ * it must also give a current code from the authenticator app (or an unused recovery code), even inside a signed-in
+ * session, so a stolen session or password alone isn't enough. Accounts without two-step pass: there is no code to
+ * ask for. Five wrong codes in 15 minutes, counted across all of these actions, pause them for that account.
  */
 export async function confirmSecondFactor(userId: string, value: unknown, now = Date.now()): Promise<SecondFactorCheck> {
   const full = await getUserById(userId);
@@ -53,10 +54,11 @@ export async function confirmSecondFactor(userId: string, value: unknown, now = 
   }
   const code = typeof value === "string" ? value.trim().slice(0, 20) : "";
   if (!code) return { ok: false, status: 403, reason: "required", error: "Enter the current code from your authenticator app to confirm." };
+  // Counted before it is checked, so many requests sent at once can't all get in under the limit.
+  recentWrong(userId, now).push(now);
   if (await checkSecondFactor(full, code)) {
     wrongTries().delete(userId);
     return { ok: true };
   }
-  recentWrong(userId, now).push(now);
   return { ok: false, status: 403, reason: "wrong", error: "That code isn't right or has expired. Enter the newest code from the app, or an unused recovery code." };
 }

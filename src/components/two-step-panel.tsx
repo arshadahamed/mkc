@@ -26,7 +26,7 @@ function RecoveryCodes({ codes, username, product, onDone }: { codes: string[]; 
     <div className="rounded-lg border border-coconut/40 bg-coconut-soft/60 p-4">
       <p className="text-sm font-semibold text-coconut-ink">Save these recovery codes now. They are shown only once.</p>
       <p className="mt-1 text-xs text-ink-2">If you lose your phone, each code lets you sign in once. Print them or keep them in a password manager, not on the phone itself.</p>
-      <ol className="tnum mt-3 grid grid-cols-2 gap-2 font-display text-base font-semibold tracking-wider text-ink">
+      <ol data-public className="tnum mt-3 grid grid-cols-2 gap-2 font-display text-base font-semibold tracking-wider text-ink">
         {codes.map((c) => (
           <li key={c} className="rounded-md bg-surface px-3 py-1.5 text-center">
             {c}
@@ -204,7 +204,7 @@ function SetupFlow({ current, onCancel, onCodes, onMoved }: { current?: AuthApp 
               <li key={s}>{s}</li>
             ))}
             <li>
-              Can&rsquo;t scan? {info.manual} <span className="tnum select-all break-all rounded bg-sunken px-1.5 py-0.5 font-semibold text-ink">{setup.secret}</span>
+              Can&rsquo;t scan? {info.manual} <span data-public className="tnum select-all break-all rounded bg-sunken px-1.5 py-0.5 font-semibold text-ink">{setup.secret}</span>
             </li>
             <li>Type your password and the 6-digit code {info.name} shows for this account.</li>
           </ol>
@@ -224,12 +224,12 @@ function SetupFlow({ current, onCancel, onCodes, onMoved }: { current?: AuthApp 
             <PasswordInput name="password" label="Your password" required autoComplete="current-password" inputClassName="md:w-full" />
             <label className={label}>
               6-digit code from {info.name}
-              <input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required placeholder="000000" className={codeInput} />
+              <input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required placeholder="000000" data-public className={codeInput} />
             </label>
             {moving && (
               <label className={`${label} sm:col-span-2`}>
                 Code from the app you use now (or a recovery code)
-                <input name="current" autoComplete="off" required className={codeInput} />
+                <input name="current" autoComplete="off" required data-public className={codeInput} />
               </label>
             )}
             <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
@@ -384,9 +384,10 @@ export function TwoStepPanel({ enabled, enabledAt, codesLeft, username, app, pro
         <div className="rounded-lg border border-rule p-4">
           <p className="mb-3 text-sm font-semibold">Make new recovery codes</p>
           <CodesOnSuccess action={newRecoveryCodesAction} username={username} product={product} submit="Make new codes">
+            <PasswordInput name="password" label="Your password" required autoComplete="current-password" inputClassName="md:w-full" />
             <label className={label}>
               Current code from the app (or a recovery code)
-              <input name="code" autoComplete="one-time-code" required className={codeInput} />
+              <input name="code" autoComplete="one-time-code" required data-public className={codeInput} />
             </label>
           </CodesOnSuccess>
         </div>
@@ -396,7 +397,7 @@ export function TwoStepPanel({ enabled, enabledAt, codesLeft, username, app, pro
             <PasswordInput name="password" label="Your password" required autoComplete="current-password" inputClassName="md:w-full" />
             <label className={label}>
               Current code from the app (or a recovery code)
-              <input name="code" autoComplete="one-time-code" required className={codeInput} />
+              <input name="code" autoComplete="one-time-code" required data-public className={codeInput} />
             </label>
           </CodesOnSuccess>
         </div>

@@ -70,7 +70,10 @@ async function collect(root: string, skip: string): Promise<{ files: { path: str
   const files: { path: string; size: number; mtime: string; data: string }[] = [];
   const skipped: string[] = [];
   async function walk(dir: string) {
-    for (const e of await fs.readdir(dir, { withFileTypes: true })) {
+    // In name order, so activity-head.json is copied before activity.jsonl: an entry written in between then only
+    // leaves the head one behind, which the tamper check allows.
+    const entries = (await fs.readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1));
+    for (const e of entries) {
       const full = path.join(dir, e.name);
       const rel = path.relative(root, full).split(path.sep).join("/");
       if (e.isDirectory()) {

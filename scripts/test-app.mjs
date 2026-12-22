@@ -2390,6 +2390,11 @@ ORDER BY o.c, d.age ASC;
     assert.equal(limited.status, 429);
     const later = await sf.confirmSecondFactor(b.id, totpMod.totpAt(secret, totpMod.currentStep()), Date.now() + 16 * 60_000);
     assert.equal(later.ok, true, "The pause ends after 15 minutes");
+
+    const c = await mk("sf_parallel");
+    const burst = await Promise.all(Array.from({ length: 12 }, () => sf.confirmSecondFactor(c.id, wrong)));
+    assert.equal(burst.filter((r) => r.reason === "wrong").length, 5, "Codes sent all at once don't get past the limit");
+    assert.equal(sf.checkSecondFactor, undefined, "The check without a limit can't be called from elsewhere");
   });
 
   await runTest("Activity chain spots edited, removed, inserted and cut-off entries, and allows deleting old activity", () => {
@@ -2397,61 +2402,125 @@ ORDER BY o.c, d.age ASC;
     const key = chain.chainKey("activity-chain-test-secret-0123456789abcdef");
     const other = chain.chainKey("another-secret-for-the-chain-0123456789abcd");
     assert.equal(chain.chainKey("short"), null, "No key without a proper secret");
-    const old = [JSON.stringify({ at: "2026-01-01T00:00:00.000Z", username: "x", action: "Old line" })];
-    let lines = [...old];
-    let head = null;
-    const add = (i, ls = lines, hd = head) => {
-      const r = chain.chainEntry({ at: new Date(Date.UTC(2026, 1, 1 + i)).toISOString(), username: "u", action: `A${i}`, detail: i % 2 ? undefined : "d" }, ls.at(-1) ?? null, key, hd);
+    const text = (ls) => ls.join("\n") + "\n";
+    const at = (i) => new Date(Date.UTC(2026, 1, 1 + i)).toISOString();
+    const unmarked = (i, action = "Plain") => JSON.stringify({ at: at(i), username: "x", action });
+    // Writes the way the store does: settle the head from the whole log only when it can't be used as it is.
+    const add = (i, ls, stored) => {
+      const hd = chain.readyHead(key, stored) ?? chain.settleHead(key, stored, ls, at(i));
+      const r = chain.chainEntry(key, hd, { at: at(i), username: "u", action: `A${i}`, detail: i % 2 ? undefined : "d" }, ls.at(-1) ?? null);
       return { lines: [...ls, r.line.trimEnd()], head: r.head };
     };
-    for (let i = 0; i < 6; i++) ({ lines, head } = add(i));
-    const text = (ls) => ls.join("\n") + "\n";
-    const ok = chain.verifyChain(text(lines), key, head);
+    const check = (ls, hd, k = key) => chain.verifyChain(ls.length ? text(ls) : "", k, hd);
+    const broken = (ls, hd, reason, why) => {
+      const r = check(ls, hd);
+      assert.equal(r.state, "broken", why ?? `Expected broken: ${reason}`);
+      assert.match(r.problem.reason, reason, why);
+      return r;
+    };
+
+    let lines = [unmarked(-3, "Old 1"), unmarked(-2, "Old 2")];
+    let head = null;
+    for (let i = 0; i < 6; i++) ({ lines, head } = add(i, lines, head));
+    const ok = check(lines, head);
     assert.equal(ok.state, "intact");
     assert.equal(ok.checked, 6);
-    assert.equal(ok.before, 1, "Lines from before the check are counted, not failed");
-    assert.equal(chain.verifyChain(text(lines), other, head).state, "broken", "A different secret fails");
+    assert.equal(ok.before, 2, "Lines from before the check are counted, not failed");
+    assert.equal(ok.since, at(0), "The report says when checking began");
+    assert.equal(check(lines, head, other).state, "broken", "A different secret fails");
 
-    const edited = [...lines];
-    edited[3] = edited[3].replace('"A2"', '"A2 changed"');
-    const e = chain.verifyChain(text(edited), key, head);
-    assert.equal(e.state, "broken");
-    assert.equal(e.problem.line, 4);
-    assert.match(e.problem.reason, /changed/);
+    // Changes to marked entries.
+    const swap = (ls, i, a, b) => ls.map((l, j) => (j === i ? l.replace(a, b) : l));
+    assert.equal(broken(swap(lines, 4, '"A2"', '"A2 changed"'), head, /changed/).problem.line, 5);
+    broken(lines.filter((_, i) => i !== 4), head, /missing/);
+    broken(lines.slice(0, -2), head, /end of the log/);
+    broken([...lines.slice(0, 5), unmarked(2), ...lines.slice(5)], head, /without a check mark/, "A fake unmarked line inside the chain shows");
+    broken([...lines, unmarked(20)], head, /without a check mark/, "A fake unmarked line at the end shows");
+    broken(lines, { ...head, s: head.s - 2 }, /edited/, "An edited head record is caught");
+    assert.equal(check(lines, null).state, "warning", "A missing head record is reported");
 
-    const removed = lines.filter((_, i) => i !== 3);
-    assert.match(chain.verifyChain(text(removed), key, head).problem.reason, /missing/);
-    assert.match(chain.verifyChain(text(lines.slice(0, -2)), key, head).problem.reason, /end of the log/);
-    const inserted = [...lines.slice(0, 4), JSON.stringify({ at: "2026-02-03T00:00:00.000Z", username: "u", action: "Fake" }), ...lines.slice(4)];
-    assert.equal(chain.verifyChain(text(inserted), key, head).state, "broken", "A fake unmarked line inside the chain breaks it");
-    const appended = [...lines, JSON.stringify({ at: "2026-03-01T00:00:00.000Z", username: "u", action: "Older app" })];
-    assert.equal(chain.verifyChain(text(appended), key, head).state, "warning", "Unmarked lines after the chain are reported");
-    const forged = { ...head, s: head.s - 2 };
-    assert.match(chain.verifyChain(text(lines.slice(0, -2)), key, forged).problem.reason, /edited/, "An edited head record is caught");
-    assert.equal(chain.verifyChain(text(lines), key, null).state, "warning", "A missing head record is reported");
+    // Changes to the entries from before checking began.
+    broken(swap(lines, 0, "Old 1", "Old X"), head, /oldest entries/, "Editing an old entry shows");
+    broken(lines.slice(1), head, /oldest entries/, "Removing an old entry shows");
+    broken([unmarked(-9), ...lines], head, /oldest entries/, "Adding an old entry shows");
+    broken(lines.slice(0, 2), head, /end of the log/, "Removing every marked entry shows");
+    broken([], head, /emptied/);
 
-    // Deleting old activity: the head moves first, then the log starts later and still checks out.
-    const kept = lines.slice(3);
-    const ph = chain.prunedHead(key, lines, kept, head);
-    assert.equal(chain.verifyChain(text(kept), key, ph).state, "intact");
-    assert.equal(chain.verifyChain(text(lines), key, ph).state, "intact", "An interrupted deletion still checks out");
-    assert.match(chain.verifyChain(text(kept.slice(1)), key, ph).problem.reason, /start of the log/, "Removing more than was deleted shows");
-    assert.match(chain.verifyChain(text(kept), key, head).problem.reason, /start of the log/, "Cutting the start without the head moving shows");
-    let next = add(9, kept, ph);
-    assert.equal(chain.verifyChain(text(next.lines), key, next.head).state, "intact", "Writing continues after a deletion");
-    const all = chain.prunedHead(key, lines, [], head);
-    assert.equal(chain.verifyChain("", key, all).state, "empty", "Deleting everything is allowed");
-    assert.equal(chain.verifyChain("", key, head).state, "broken", "An emptied log without a deletion shows");
+    // Stripping check marks is not a way to start over.
+    const strip = (l) => {
+      const rest = JSON.parse(l);
+      delete rest.s;
+      delete rest.h;
+      return JSON.stringify(rest);
+    };
+    broken(lines.map(strip), head, /oldest entries/, "Removing every check mark shows");
+    broken(lines.map((l, i) => (i < 4 ? strip(l) : l)), head, /oldest entries/, "Removing the first check marks shows");
+    assert.equal(check(lines.map(strip), null).state, "warning", "A log without any check mark or head is never called intact");
+    // Entries cut off and a plain line put last: the next real entry must not start a new, clean chain.
+    let next = add(30, [...lines.slice(0, 4), unmarked(20)], head);
+    next = add(31, next.lines, next.head);
+    broken(next.lines, next.head, /without a check mark/, "The alarm stays after new entries");
+    assert.equal(JSON.parse(next.lines.at(-1)).s, 8, "Numbering continues, so the removed entries leave a gap");
 
     // Removing the head and cutting the end can't be hidden by writing new entries: the alarm stays.
-    const cut = lines.slice(0, -2);
-    next = add(20, cut, null);
+    next = add(20, lines.slice(0, -2), null);
     next = add(21, next.lines, next.head);
-    const r = chain.verifyChain(text(next.lines), key, next.head);
-    assert.equal(r.state, "broken");
-    assert.match(r.problem.reason, /missing/);
+    broken(next.lines, next.head, /missing/);
     next = add(22, lines.slice(0, -1), head);
-    assert.match(chain.verifyChain(text(next.lines), key, next.head).problem.reason, /end of the log/);
+    broken(next.lines, next.head, /end of the log/);
+    next = add(23, lines, { ...head, h: "x" });
+    broken(next.lines, next.head, /edited/);
+
+    // The app stopping between writing an entry and its head is fine.
+    const ahead = add(6, lines, head);
+    assert.equal(check(ahead.lines, head).state, "intact", "A head one entry behind is allowed");
+    next = add(7, ahead.lines, head);
+    assert.equal(check(next.lines, next.head).state, "intact");
+
+    // Deleting old activity: some old lines, all old lines, into the marked ones, and everything.
+    for (const drop of [1, 2, 5, 8]) {
+      const kept = lines.slice(drop);
+      const { during, after } = chain.pruneHeads(key, head, lines, drop, at(40));
+      const good = kept.length ? "intact" : "empty";
+      assert.equal(check(lines, during).state, "intact", `Stopped before the log was rewritten (${drop})`);
+      assert.equal(check(kept, during).state, good, `Stopped before the head was finished (${drop})`);
+      assert.equal(check(kept, after).state, good, `Finished (${drop})`);
+      assert.equal(check(kept, head).state, "broken", `Cutting the start without the head moving shows (${drop})`);
+      assert.equal(check(lines, after).state, "broken", `Putting deleted entries back shows (${drop})`);
+      for (const [ls, hd] of [[kept, after], [kept, during], [lines, during]]) {
+        const w = add(9, ls, hd);
+        assert.equal(check(w.lines, w.head).state, "intact", `Writing continues after a deletion (${drop})`);
+        assert.equal(w.head.next, undefined);
+      }
+    }
+    const { after } = chain.pruneHeads(key, head, lines, 5, at(40));
+    const kept = lines.slice(5);
+    broken(swap(kept, 0, '"A3"', '"A3 changed"'), after, /changed/, "The first entry left after a deletion is checked too");
+    broken(kept.slice(1), after, /start of the log/, "Removing more than was deleted shows");
+    broken([unmarked(1), ...kept], after, /oldest entries/, "Adding a plain line in front of it shows");
+    // Deleting old activity can't delete the signs of tampering with it.
+    const edited = swap(lines, 3, '"A1"', '"A1 changed"');
+    const pr = chain.pruneHeads(key, head, edited, 5, at(40));
+    broken(edited.slice(5), pr.after, /changed/, "Tampering found while deleting is kept as an alarm");
+
+    // The first version of the head record is taken over, and still catches a cut or an edit.
+    const { createHmac } = nodeRequire("node:crypto");
+    const oldHead = (s, h, alarm) => {
+      const b = { s, h, at: at(5), ...(alarm ? { alarm } : {}) };
+      const parts = ["mkc-activity-head", b.s, b.h, b.at, null, alarm?.at ?? null, alarm?.reason ?? null];
+      return { ...b, mac: createHmac("sha256", key).update(JSON.stringify(parts)).digest("base64url").slice(0, 32) };
+    };
+    const v1 = oldHead(6, JSON.parse(lines.at(-1)).h);
+    assert.equal(check(lines, v1).state, "intact");
+    next = add(6, lines, v1);
+    assert.equal(next.head.v, 2);
+    const up = check(next.lines, next.head);
+    assert.deepEqual([up.state, up.checked, up.before, up.since], ["intact", 7, 2, at(0)]);
+    broken(lines.slice(0, -1), v1, /end of the log/);
+    next = add(6, lines.slice(0, -1), v1);
+    broken(next.lines, next.head, /end of the log/);
+    broken(lines, { ...v1, s: 5 }, /edited/);
+    broken(lines, oldHead(6, v1.h, { at: at(5), reason: "Earlier alarm." }), /Earlier alarm/, "An alarm is carried over");
   });
 
   await runTest("Store signs new activity lines and the check catches an edit on disk", async () => {
@@ -2459,7 +2528,7 @@ ORDER BY o.c, d.age ASC;
     await store.logActivity({ username: "boss", action: "Chain test 1" });
     await store.logActivity({ username: "boss", action: "Chain test 2", detail: "x" });
     const before = await store.verifyActivityLog();
-    assert.equal(before.state === "intact" || before.state === "warning", true, `Unexpected state ${before.state}`);
+    assert.equal(before.state, "intact", before.problem?.reason);
     assert.ok(before.checked >= 2);
     const file = path.join(tempDataDir, "activity.jsonl");
     const textOnDisk = fs.readFileSync(file, "utf8");
@@ -2467,7 +2536,31 @@ ORDER BY o.c, d.age ASC;
     fs.writeFileSync(file, textOnDisk.replace('"Chain test 1"', '"Chain test X"'));
     assert.equal((await store.verifyActivityLog()).state, "broken");
     fs.writeFileSync(file, textOnDisk);
-    assert.equal((await store.verifyActivityLog()).state, before.state);
+    assert.equal((await store.verifyActivityLog()).state, "intact");
+    // Many entries and checks at the same moment.
+    const states = await Promise.all(
+      Array.from({ length: 20 }, async (_, i) => {
+        await store.logActivity({ username: "boss", action: `Busy ${i}` });
+        return (await store.verifyActivityLog()).state;
+      }),
+    );
+    assert.deepEqual([...new Set(states)], ["intact"]);
+
+    // Deleting old activity through the store, with entries old enough to go.
+    const headFile = path.join(tempDataDir, "activity-head.json");
+    const saved = [fs.readFileSync(file, "utf8"), fs.readFileSync(headFile, "utf8")];
+    fs.rmSync(headFile);
+    const plain = saved[0].trim().split("\n").map((l) => { const e = JSON.parse(l); delete e.s; delete e.h; return JSON.stringify(e); });
+    fs.writeFileSync(file, [JSON.stringify({ at: "2020-01-01T00:00:00.000Z", username: "x", action: "Ancient" }), ...plain].join("\n") + "\n");
+    await store.logActivity({ username: "boss", action: "Checking begins" });
+    const began = await store.verifyActivityLog();
+    assert.deepEqual([began.state, began.checked, began.before], ["intact", 1, plain.length + 1]);
+    assert.equal(await store.pruneActivity(365), 1);
+    const pruned = await store.verifyActivityLog();
+    assert.deepEqual([pruned.state, pruned.checked, pruned.before], ["intact", 1, plain.length]);
+    fs.writeFileSync(file, saved[0]);
+    fs.writeFileSync(headFile, saved[1]);
+    assert.equal((await store.verifyActivityLog()).state, "intact");
   });
 
   await runTest("App-data backups are encrypted, open only with the right key, and unpack the data files", async () => {
@@ -2494,6 +2587,40 @@ ORDER BY o.c, d.age ASC;
     assert.equal(st.count, 1);
     assert.equal(st.keyFrom, "SESSION_SECRET");
     assert.equal(st.onSameDisk, true);
+  });
+
+  await runTest("Unpacking a backup refuses the backup and live data folders, and gives a private folder", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const dir = path.join(tempDataDir, "backups", "daily");
+    const name = fs.readdirSync(dir).find((n) => n.endsWith(".mkcbak"));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "mkc-test-unpack-"));
+    const env = { ...process.env, BACKUP_DIR: dir, BACKUP_PASSPHRASE: "" };
+    const run = (...args) => spawnSync(process.execPath, [path.join(root, "scripts", "restore-data-backup.mjs"), path.join(dir, name), ...args], { env, encoding: "utf8" });
+    try {
+      const intoBackups = run(path.join(dir, "out"));
+      assert.equal(intoBackups.status, 1);
+      assert.match(intoBackups.stderr, /backup folder/);
+      assert.equal(fs.existsSync(path.join(dir, "out")), false, "Nothing is left behind after a refusal");
+      const intoData = run(path.join(tempDataDir, "out"));
+      assert.equal(intoData.status, 1);
+      assert.match(intoData.stderr, /live data folder/);
+
+      const target = path.join(outside, "unpacked");
+      const ok = run(target);
+      assert.equal(ok.status, 0, ok.stderr);
+      assert.ok(fs.existsSync(path.join(target, "users.json")));
+      if (process.platform === "win32") {
+        const acl = spawnSync("icacls", [target], { encoding: "utf8" }).stdout;
+        assert.equal(/\(I\)/.test(acl), false, "No access is inherited from the parent folder");
+        assert.equal((acl.match(/:\(/g) || []).length, 3, "Only this user, SYSTEM and administrators have access");
+      } else {
+        assert.equal(fs.statSync(target).mode & 0o077, 0);
+        assert.equal(fs.statSync(path.join(target, "users.json")).mode & 0o077, 0);
+      }
+      assert.equal(run(target).status, 1, "A folder that already has files is refused");
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----

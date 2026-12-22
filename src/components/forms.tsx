@@ -28,6 +28,7 @@ function Pending({ children, pending, tone = "primary" }: { children: ReactNode;
  * A server-action form that shows the action's error or success message inline.
  * Submitted through onSubmit (not the form's `action`) so React doesn't clear what was typed
  * when the server reports a mistake. `resetOnSuccess` clears the inputs after a successful submit.
+ * When the action answers `needsCode`, a field for the person's own two-step code appears (sent as `twoStepCode`).
  */
 export function ActionForm({
   action,
@@ -62,12 +63,19 @@ export function ActionForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (pending) return;
-        if (confirm && !window.confirm(confirm)) return;
+        if (confirm && !state.needsCode && !window.confirm(confirm)) return;
         const data = new FormData(e.currentTarget);
         startTransition(() => formAction(data));
       }}
     >
       {children}
+      {state.needsCode && (
+        <label className="col-span-full mt-3 flex flex-col gap-1 text-xs font-medium text-ink-3">
+          Your two-step code to confirm
+          <input name="twoStepCode" required autoFocus autoComplete="one-time-code" maxLength={20} className="field-input w-44" />
+          <span className="font-normal">From your own authenticator app, or an unused recovery code.</span>
+        </label>
+      )}
       <div className="col-span-full mt-3 flex flex-wrap items-center gap-3">
         <Pending tone={tone} pending={pending}>
           {submit}

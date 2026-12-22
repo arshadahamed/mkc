@@ -4,6 +4,10 @@
  * NEW folder. It never writes into the live data folder: stop the app, check the unpacked files, then copy the ones
  * you need back into web/data yourself.
  *
+ * The unpacked files are NOT encrypted (they include password hashes and customer notes), so they go to a private
+ * folder in your user profile that only you and this PC's administrators can open, never into the backup folder, which
+ * may be synced to a cloud. Delete the unpacked folder when you are done.
+ *
  *   npm run backup:restore -- <backup.mkcbak> [output folder]
  *   npm run backup:restore -- --list            (shows the backups in BACKUP_DIR)
  *
@@ -11,8 +15,10 @@
  * web/.env.local, the same way the server reads it. Secrets inside (two-step keys, the AI key) can only be opened
  * by an app with the same SESSION_SECRET, so keep a copy of .env.local somewhere safe as well.
  */
+import { execFileSync } from "node:child_process";
 import { createDecipheriv, scryptSync } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
@@ -64,10 +70,50 @@ function safeJoin(root, rel) {
   return target;
 }
 
+/** The real location of a path that may not exist yet, so a link can't point the output somewhere else. */
+function realLocation(p) {
+  const full = path.resolve(p);
+  if (existsSync(full)) return realpathSync.native(full);
+  const parent = path.dirname(full);
+  return parent === full ? full : path.join(realLocation(parent), path.basename(full));
+}
+
+function isInside(child, parent) {
+  const rel = path.relative(realLocation(parent), realLocation(child));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+/** Only this user (on Windows also SYSTEM and administrators, as in a user profile) may open the folder. */
+function makePrivate(dir) {
+  chmodSync(dir, 0o700);
+  if (process.platform !== "win32") return;
+  const icacls = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "icacls.exe");
+  const me = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${os.userInfo().username}` : os.userInfo().username;
+  const grants = [me, "*S-1-5-18", "*S-1-5-32-544"].flatMap((who) => ["/grant:r", `${who}:(OI)(CI)F`]);
+  try {
+    execFileSync(icacls, [dir, "/inheritance:r", ...grants], { stdio: "ignore", windowsHide: true });
+  } catch {
+    throw new Error(`Couldn't make ${dir} private, so nothing was unpacked. Leave out the output folder to use one in your user profile.`);
+  }
+}
+
+function outputFolder(asked, backupDir, dataDir, file) {
+  if (!asked) return mkdtempSync(path.join(os.homedir(), "mkc-restored-"));
+  const out = path.resolve(asked);
+  if (isInside(out, backupDir) || isInside(out, path.dirname(file))) {
+    throw new Error("Don't unpack into the backup folder: the unpacked files are not encrypted, and that folder may be synced. Choose another folder.");
+  }
+  if (isInside(out, dataDir)) throw new Error("Don't unpack into the live data folder. Choose another folder, then copy back only what you need.");
+  if (existsSync(out) && readdirSync(out).length) throw new Error(`${out} already has files in it. Choose an empty or new folder.`);
+  mkdirSync(out, { recursive: true, mode: 0o700 });
+  return out;
+}
+
 function main() {
   loadEnvFile();
   const args = process.argv.slice(2);
-  const dir = process.env.BACKUP_DIR?.trim() ? path.resolve(process.env.BACKUP_DIR.trim()) : path.join(process.env.APP_DATA_DIR || path.join(webDir, "data"), "backups", "daily");
+  const dataDir = process.env.APP_DATA_DIR || path.join(webDir, "data");
+  const dir = process.env.BACKUP_DIR?.trim() ? path.resolve(process.env.BACKUP_DIR.trim()) : path.join(dataDir, "backups", "daily");
 
   if (!args.length || args[0] === "--list") {
     if (!existsSync(dir)) {
@@ -90,16 +136,16 @@ function main() {
   const bundle = openBackup(readFileSync(file), pass);
   if (bundle?.format !== "mkc-data-backup" || !Array.isArray(bundle.files)) throw new Error("The backup opened, but its contents aren't in the expected format.");
 
-  const out = path.resolve(args[1] || path.join(path.dirname(file), `${path.basename(file, ".mkcbak")}-restored`));
-  if (existsSync(out) && readdirSync(out).length) throw new Error(`${out} already has files in it. Choose an empty or new folder.`);
-  mkdirSync(out, { recursive: true });
+  const out = outputFolder(args[1], dir, dataDir, file);
+  makePrivate(out); // before anything readable is written into it
   for (const f of bundle.files) {
     const target = safeJoin(out, f.path);
-    mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, Buffer.from(f.data, "base64"));
+    mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+    writeFileSync(target, Buffer.from(f.data, "base64"), { mode: 0o600, flag: "wx" });
   }
   console.log(`Unpacked ${bundle.files.length} files made ${bundle.madeAt} on ${bundle.computer} into:\n  ${out}`);
   console.log("Nothing in the live data folder was changed. Stop the app before copying files back into web/data.");
+  console.log("These files are not encrypted. Delete that folder when you are done with it.");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

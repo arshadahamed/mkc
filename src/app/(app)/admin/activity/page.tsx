@@ -195,7 +195,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                   <span>
                     {logCheck.state === "intact" &&
                       `Tamper check: ${int(logCheck.checked)} entr${logCheck.checked === 1 ? "y" : "ies"} verified, none changed or removed${
-                        logCheck.before ? `. ${int(logCheck.before)} older entr${logCheck.before === 1 ? "y was" : "ies were"} written before checking began.` : "."
+                        logCheck.before ? `. ${int(logCheck.before)} older entr${logCheck.before === 1 ? "y was" : "ies were"} written before checking began${logCheck.since ? ` on ${appTime(logCheck.since)}` : ""}.` : "."
                       }`}
                     {logCheck.state === "off" && "Tamper check is off: SESSION_SECRET isn\u2019t set, so new entries can\u2019t be signed."}
                     {(logCheck.state === "broken" || logCheck.state === "warning") &&
