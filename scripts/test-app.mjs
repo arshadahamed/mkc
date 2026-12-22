@@ -287,6 +287,23 @@ try {
     assert.deepEqual(offenders, [], `move these helpers out of their "use client" file: ${offenders.join("; ")}`);
   });
 
+  await runTest("Price list shows stock by default, once, even for people with an older saved column choice", () => {
+    const columns = loadTs("lib/columns.ts");
+    assert.ok(columns.defaultColumns("price-list", false).includes("stock"), "stock is a default column");
+    // A choice saved before stock became default (no version stored) gets it added at its spot.
+    const legacy = columns.columnsFor({ role: "admin", prefs: { columns: { "price-list": ["code", "name", "unit", "list", "purchase"] } } }, "price-list");
+    assert.deepEqual(legacy, ["code", "name", "unit", "list", "purchase", "stock"]);
+    // After the person saves under the current version, hiding stock sticks.
+    const v = columns.columnsVersion("price-list");
+    const hidden = columns.columnsFor(
+      { role: "admin", prefs: { columns: { "price-list": ["code", "name", "list"] }, columnsVersion: { "price-list": v } } },
+      "price-list",
+    );
+    assert.deepEqual(hidden, ["code", "name", "list"]);
+    // Other screens are unchanged by the price-list version.
+    assert.deepEqual(columns.columnsFor({ role: "admin", prefs: { columns: { customers: ["name", "town"] } } }, "customers"), ["name", "town"]);
+  });
+
   await runTest("Customer page-size reader accepts the menu choices and falls back to 10", () => {
     const { parseCustomerPageSize } = loadTs("lib/customer-page-size.ts");
     assert.deepEqual(parseCustomerPageSize("25"), { key: "25", size: 25 });

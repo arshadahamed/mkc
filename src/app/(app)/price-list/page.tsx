@@ -4,15 +4,15 @@ import type { Metadata } from "next";
 import { Download, FileSpreadsheet, TrendingUp } from "lucide-react";
 import { canAccess, requireUser } from "@/lib/auth/session";
 import { num, str, type SearchParams } from "@/lib/queries/common";
-import { ITEM_SORTS, UNIT_FILTERS, listItemSuppliers, listItems, type UnitFilter } from "@/lib/queries/items";
-import { numFilter, oneOf, readSort } from "@/lib/sort";
-import { conversionText, hasAltUnit, inAltUnits } from "@/lib/units";
+import { ITEM_SORTS, STOCK_FILTERS, UNIT_FILTERS, listItemSuppliers, listItems, type StockFilter, type UnitFilter } from "@/lib/queries/items";
+import { numFilter, oneOf, readSort, type SortDir } from "@/lib/sort";
+import { conversionText, hasAltUnit } from "@/lib/units";
 import { getPriceLevels } from "@/lib/price-levels";
 import { RangeFields, SortHeader, SortSelect } from "@/components/sort";
 import { SearchSelect } from "@/components/search-select";
 import { ButtonLink, Check, DesktopTable, Empty, Field, FilterBar, Meta, MobileList, MobileRow, NoCell, NoHead, PageHeader, Pagination, Panel, Tag } from "@/components/ui";
 import { PrintButton } from "@/components/print-button";
-import { date, int, localDay, money, qty } from "@/lib/format";
+import { date, int, localDay, money } from "@/lib/format";
 import { hrefWith } from "@/lib/url";
 import { getSettings } from "@/lib/store";
 import { columnsFor } from "@/lib/columns";
@@ -21,6 +21,7 @@ import { encodeCostCode, resolveUserCostPolicy } from "@/lib/cost-code";
 import { HoldToRevealCost } from "@/components/hold-to-reveal-cost";
 import { QuickLookupTrigger } from "@/components/quick-lookup-modal";
 import { OfflinePriceBanner } from "@/components/offline-price-banner";
+import { StockBadge, StockLevel, StockMeta } from "@/components/stock-level";
 
 export const metadata: Metadata = { title: "Price list" };
 
@@ -32,7 +33,8 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const q = str(sp, "q");
   const supplier = num(sp, "supplier");
-  const inStock = str(sp, "stock") === "inStock";
+  // Stock level filter (older links used stock=inStock, which is still one of the choices).
+  const stockFilter = oneOf(sp, "stock", Object.keys(STOCK_FILTERS) as StockFilter[]);
   const sort = readSort(sp, ITEM_SORTS, "name");
   const minPrice = numFilter(sp, "min");
   const maxPrice = numFilter(sp, "max");
@@ -51,7 +53,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
   const orderBy = sortAllowed ? sort.orderBy : readSort({}, ITEM_SORTS, "name").orderBy;
 
   const [{ rows, total }, suppliers, settings] = await Promise.all([
-    listItems({ q, stock: inStock ? "inStock" : "all", units, orderBy, supplier, minPrice, maxPrice, pricedOnly: !includeUnpriced, offset: (pageNo - 1) * pageSize, pageSize }),
+    listItems({ q, stock: stockFilter, units, orderBy, supplier, minPrice, maxPrice, pricedOnly: !includeUnpriced, offset: (pageNo - 1) * pageSize, pageSize }),
     listItemSuppliers(),
     getSettings(),
   ]);
@@ -66,7 +68,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
     settings.security.offlinePriceList === "everyone" ||
     (settings.security.offlinePriceList === "admins" && user.role === "admin");
   const canItems = canAccess(user, "items");
-  const activeCount = [supplier, inStock, units !== "any", !sort.isDefault, per !== "100", includeUnpriced, nameMode !== "both", minPrice !== null || maxPrice !== null].filter(Boolean).length;
+  const activeCount = [supplier, stockFilter !== "all", units !== "any", !sort.isDefault, per !== "100", includeUnpriced, nameMode !== "both", minPrice !== null || maxPrice !== null].filter(Boolean).length;
   const H = { sort, base: "/price-list", sp };
   // The loose-price column only appears when something on this page is sold loose.
   const showLoose = rows.some((r) => hasAltUnit(r) && r.loosePrice > 0);
@@ -81,7 +83,16 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
     counter: <SortHeader label={levels.counter.label} k="wholesalePrice" className="num" tip="What walk-in customers pay at the counter." {...H} />,
     loose: <SortHeader label={levels.loose.label} k="loosePrice" dir="desc" className="num" tip="Price per kilo or litre when the item is sold loose from a bag or can." {...H} />,
     purchase: <SortHeader label={levels.purchase.label} k="purchasePrice" className="num" tip="What the shop pays the supplier (from BUSY). Only administrators can see it." {...H} />,
-    stock: <SortHeader label="In stock" k="stock" dir="desc" className="num" tip="Stock in BUSY now, in the main unit (and the loose unit underneath)." {...H} />,
+    stock: (
+      <SortHeader
+        label="In stock"
+        k="stock"
+        dir="desc"
+        className="num print:hidden"
+        tip="Stock in BUSY right now, in the main unit with the loose unit underneath. Left off printouts, since those go to customers."
+        {...H}
+      />
+    ),
   };
   const cell = (k: string, r: (typeof rows)[number]): ReactNode => {
     switch (k) {
@@ -153,13 +164,8 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
         );
       case "stock":
         return (
-          <td className={`num ${r.stock < -0.0005 ? "text-danger" : ""}`}>
-            {qty(r.stock)}
-            {hasAltUnit(r) && Math.abs(r.stock) >= 0.0005 && (
-              <div className="text-xs text-ink-3">
-                {qty(inAltUnits(r.stock, r.conv))} {r.altUnit}
-              </div>
-            )}
+          <td className="num print:hidden">
+            <StockLevel item={r} />
           </td>
         );
       default:
@@ -219,6 +225,12 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
               ["wholesalePrice", "asc", "Counter price, low to high"],
               ["wholesalePrice", "desc", "Counter price, high to low"],
               ["supplier", "asc", "Supplier A–Z"],
+              ...(showStock
+                ? ([
+                    ["stock", "desc", "Most in stock"],
+                    ["stock", "asc", "Least in stock"],
+                  ] satisfies [string, SortDir, string][])
+                : []),
             ]}
           />
           <Field label="Rows per page">
@@ -243,15 +255,18 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
             <option value="loose">Sold loose (has a loose price)</option>
           </select>
         </Field>
+        <Field label="Stock">
+          <select name="stock" defaultValue={stockFilter} className="field-input">
+            <option value="all">Any stock level</option>
+            <option value="inStock">In stock</option>
+            <option value="zero">Out of stock</option>
+            <option value="negative">Below zero</option>
+          </select>
+        </Field>
         <RangeFields label={`${levels.list.label}, LKR`} minName="min" maxName="max" min={minPrice} max={maxPrice} placeholderMin="From" placeholderMax="To" />
-        <div className="flex flex-col md:gap-1">
-          <Check name="stock" value="inStock" defaultChecked={inStock}>
-            Only items in stock
-          </Check>
-          <Check name="unpriced" defaultChecked={includeUnpriced}>
-            Include items with no price set
-          </Check>
-        </div>
+        <Check name="unpriced" defaultChecked={includeUnpriced}>
+          Include items with no price set
+        </Check>
       </FilterBar>
 
       {/* Printed heading: only visible on paper. */}
@@ -308,6 +323,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
                   key={r.code}
                   href={canItems ? `/items/${r.code}` : undefined}
                   title={nameMode === "si" && r.nameSl ? r.nameSl : r.name}
+                  badge={showStock ? <StockBadge item={r} /> : undefined}
                   subtitle={[
                     nameMode === "en" ? null : nameMode === "si" ? (r.nameSl && r.nameSl !== r.name ? r.name : null) : r.nameSl && r.nameSl !== r.name ? r.nameSl : null,
                     r.alias && `Code ${r.alias}`,
@@ -318,6 +334,7 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
                   valueNote={`list / MRP per ${r.unit ?? "unit"}`}
                   meta={
                     <>
+                      {showStock && <StockMeta item={r} />}
                       <Meta label={levels.counter.short}>{money(r.wholesalePrice)}</Meta>
                       {hasAltUnit(r) && r.loosePrice > 0 && (
                         <Meta label={levels.loose.short}>
@@ -336,11 +353,6 @@ export default async function PriceListPage({ searchParams }: { searchParams: Pr
                                   ? money(r.purchasePrice)
                                   : "••••"}
                         </Meta>
-                      )}
-                      {showStock && (
-                        <span className={r.stock < -0.0005 ? "text-danger" : undefined}>
-                          In stock <span className="tnum font-medium">{qty(r.stock)}</span>
-                        </span>
                       )}
                     </>
                   }

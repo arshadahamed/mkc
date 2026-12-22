@@ -207,7 +207,7 @@ const REPORTS: Record<string, { module: ModuleKey | ModuleKey[] | "admin"; build
       const showStock = cols.includes("stock");
       const { rows } = await listItems({
         q: str(sp, "q"),
-        stock: str(sp, "stock") === "inStock" ? "inStock" : "all",
+        stock: oneOf(sp, "stock", Object.keys(STOCK_FILTERS) as StockFilter[]),
         orderBy: (() => {
           const s = readSort(sp, ITEM_SORTS, "name");
           const allowed = (s.key !== "purchasePrice" || showCost) && (s.key !== "stock" || showStock) && s.key !== "value";

@@ -73,6 +73,8 @@ export interface AppUser {
 export interface UserPrefs {
   /** Screen key -> visible column keys in display order. Missing = the screen's default. */
   columns?: Record<string, string[]>;
+  /** Screen key -> the column version that choice was saved under (lib/columns.ts). Missing = 1. */
+  columnsVersion?: Record<string, number>;
   /** Figures hidden (for sessions without a device record); showing them again needs the password. */
   hiddenSince?: string;
   /** Hide the "Notices & System Alerts" section and counts inside the Notifications modal. */

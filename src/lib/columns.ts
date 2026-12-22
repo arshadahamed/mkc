@@ -11,12 +11,19 @@ export interface ColumnDef {
   off?: boolean;
   /** Only administrators can turn it on (e.g. purchase price). */
   adminOnly?: boolean;
+  /**
+   * The screen version in which this column became shown by default. People whose saved choice is
+   * older get it added once (at its default spot); after they save again, their choice is kept.
+   */
+  defaultSince?: number;
 }
 
 export interface ScreenColumns {
   title: string;
   /** One line under the list explaining what the choice affects. */
   note: string;
+  /** Bumped when a column becomes shown by default (see ColumnDef.defaultSince). Missing = 1. */
+  version?: number;
   columns: ColumnDef[];
 }
 
@@ -75,7 +82,8 @@ export const SCREEN_COLUMNS = {
   },
   "price-list": {
     title: "Price list",
-    note: "Applies to the table, the printout and the CSV export.",
+    note: "Applies to the table, the printout and the CSV export. Stock stays off printouts, since those go to customers.",
+    version: 2,
     columns: [
       { key: "code", label: "Code" },
       { key: "name", label: "Product", locked: true },
@@ -85,7 +93,7 @@ export const SCREEN_COLUMNS = {
       { key: "counter", label: "Counter price" },
       { key: "loose", label: "Loose price" },
       { key: "purchase", label: "Purchase price", off: true, adminOnly: true },
-      { key: "stock", label: "In stock", off: true },
+      { key: "stock", label: "In stock", defaultSince: 2 },
     ],
   },
 } satisfies Record<string, ScreenColumns>;
@@ -106,22 +114,33 @@ export function defaultColumns(screen: ColumnScreen, isAdmin: boolean): string[]
     .map((c) => c.key);
 }
 
+/** The screen's current column version (saved with a person's choice). */
+export function columnsVersion(screen: ColumnScreen): number {
+  return (SCREEN_COLUMNS[screen] as ScreenColumns).version ?? 1;
+}
+
 /**
  * Visible column keys in display order: the saved choice with unknown or forbidden keys dropped and
  * locked columns put back (at their default spot if missing). No saved choice = the default.
+ * `savedVersion` is the screen version the choice was saved under (missing = 1): columns that became
+ * default after it are added at their default spot.
  */
-export function resolveColumns(screen: ColumnScreen, saved: readonly string[] | undefined, isAdmin: boolean): string[] {
+export function resolveColumns(screen: ColumnScreen, saved: readonly string[] | undefined, isAdmin: boolean, savedVersion = 1): string[] {
   const choices = columnChoices(screen, isAdmin);
   if (!saved) return defaultColumns(screen, isAdmin);
   const allowed = new Set(choices.map((c) => c.key));
   const out = [...new Set(saved.filter((k) => allowed.has(k)))];
   choices.forEach((c, i) => {
-    if (c.locked && !out.includes(c.key)) out.splice(Math.min(i, out.length), 0, c.key);
+    const added = !c.off && (c.defaultSince ?? 1) > savedVersion;
+    if ((c.locked || added) && !out.includes(c.key)) out.splice(Math.min(i, out.length), 0, c.key);
   });
   return out;
 }
 
 /** Visible columns for a person, from their session (prefs) and role. */
-export function columnsFor(user: { role: string; prefs?: { columns?: Record<string, string[]> } }, screen: ColumnScreen): string[] {
-  return resolveColumns(screen, user.prefs?.columns?.[screen], user.role === "admin");
+export function columnsFor(
+  user: { role: string; prefs?: { columns?: Record<string, string[]>; columnsVersion?: Record<string, number> } },
+  screen: ColumnScreen,
+): string[] {
+  return resolveColumns(screen, user.prefs?.columns?.[screen], user.role === "admin", user.prefs?.columnsVersion?.[screen]);
 }
