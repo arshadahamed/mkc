@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { NextRequest } from "next/server";
 import { clientIp, isSameOrigin, requireApiLiveAdmin, stepUp403Response } from "@/lib/auth/session";
+import { confirmSecondFactor } from "@/lib/auth/second-factor";
 import { isSuperAdmin } from "@/lib/auth/super-admin";
 import { hasSuperAdmin, listYears, logActivity, saveYear } from "@/lib/store";
 import { getConnectionSettings } from "@/lib/connection";
@@ -61,8 +62,19 @@ export async function POST(request: NextRequest) {
   if (a.error) return a.error;
   const user = a.user!;
   const ip = await clientIp();
-  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; target?: string; confirm?: string; force?: boolean };
+  const body = (await request.json().catch(() => ({}))) as { action?: string; id?: string; target?: string; confirm?: string; force?: boolean; code?: string };
   if (jobRunning()) return Response.json({ error: "Another restore is already running." }, { status: 409 });
+
+  /** Restores replace data, so an account with two-step sign-in also confirms with a current code. */
+  const codeBlock = async (what: string): Promise<Response | null> => {
+    const check = await confirmSecondFactor(user.id, body.code);
+    if (check.ok) return null;
+    if (check.reason !== "required") {
+      const why = check.reason === "limited" ? "too many wrong two-step codes" : "wrong two-step code";
+      await logActivity({ username: user.username, action: "Restore refused", detail: `${what}: ${why}`, ip });
+    }
+    return Response.json({ error: check.error, needsCode: true, codeReason: check.reason }, { status: check.status });
+  };
 
   const finished = (job: RestoreJob) =>
     logActivity({
@@ -95,6 +107,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const blocked = await codeBlock(`${p.meta.fileName} into ${target}`);
+    if (blocked) return blocked;
     const job = startUploadRestore({
       filePath: p.filePath,
       fileName: p.meta.fileName,
@@ -124,6 +138,8 @@ export async function POST(request: NextRequest) {
   }
 
   if (body.action === "cloud-sync") {
+    const blocked = await codeBlock("cloud sync");
+    if (blocked) return blocked;
     const job = startCloudSync({ by: user.username, force: Boolean(body.force), onFinish: finished });
     await logActivity({ username: user.username, action: "Cloud sync started", detail: body.force ? "forced" : undefined, ip });
     return Response.json({ job });

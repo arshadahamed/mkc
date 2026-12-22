@@ -41,6 +41,11 @@ export function RestorePanel({
   const [confirm, setConfirm] = useState("");
   const [force, setForce] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  /** The restore waiting for a two-step code (accounts with two-step sign-in confirm restores with one). */
+  const [codeFor, setCodeFor] = useState<Record<string, unknown> | null>(null);
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [codeBusy, setCodeBusy] = useState(false);
   const logRef = useRef<HTMLPreElement>(null);
   const wasRunning = useRef(initial.job?.state === "running");
 
@@ -115,12 +120,23 @@ export function RestorePanel({
 
   async function post(payload: Record<string, unknown>) {
     setActionError(null);
+    setCodeError(null);
     const res = await fetch("/api/admin/restore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-    const body = (await res.json().catch(() => ({}))) as { error?: string; requireSuperAdminSetup?: boolean; setupUrl?: string };
+    const body = (await res.json().catch(() => ({}))) as { error?: string; requireSuperAdminSetup?: boolean; setupUrl?: string; needsCode?: boolean; codeReason?: string };
     if (body.requireSuperAdminSetup) {
       window.location.assign(body.setupUrl || "/setup?next=%2Fadmin%2Fsystem%23restore&reason=restore");
       return;
     }
+    if (body.needsCode) {
+      // Two-step accounts confirm a restore with a current code; keep what they asked for and ask for the code.
+      const rest = { ...payload };
+      delete rest.code;
+      setCodeFor(rest);
+      setCode("");
+      setCodeError(body.codeReason === "required" ? null : body.error || "That code didn't work.");
+      return;
+    }
+    setCodeFor(null);
     if (!res.ok) setActionError(body.error || "That didn't work.");
     await refresh();
   }
@@ -138,6 +154,70 @@ export function RestorePanel({
 
   return (
     <div id="restore" className="flex scroll-mt-20 flex-col gap-5">
+      {codeFor && (
+        <form
+          className="sys-panel flex flex-col gap-3 border-danger/30 p-4"
+          aria-labelledby="restore-code-title"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setCodeBusy(true);
+            try {
+              await post({ ...codeFor, code });
+            } finally {
+              setCodeBusy(false);
+            }
+          }}
+        >
+          <div>
+            <h2 id="restore-code-title" className="font-display text-base font-semibold text-ink">
+              Confirm with your two-step code
+            </h2>
+            <p className="mt-0.5 text-xs text-ink-3">
+              {codeFor.action === "cloud-sync" ? "Fetching from the cloud" : `Restoring into ${String(codeFor.target ?? "")}`} replaces data, so your account confirms it with the current code
+              from your authenticator app, or an unused recovery code.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-ink-3">
+              Code
+              <input
+                id="restore-two-step-code"
+                className="field-input w-44"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                maxLength={20}
+                spellCheck={false}
+                disabled={codeBusy}
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={codeBusy || code.trim().length < 6}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-danger px-4 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-40 md:h-9 md:text-xs"
+            >
+              {codeBusy && <Loader2 size={15} className="animate-spin" />} Confirm and start
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCodeFor(null);
+                setCodeError(null);
+              }}
+              className="inline-flex h-10 items-center rounded-lg border border-rule bg-surface px-4 text-sm font-medium text-ink-2 hover:border-brand/50 md:h-9 md:text-xs"
+            >
+              Cancel
+            </button>
+          </div>
+          {codeError && (
+            <p role="alert" className="text-sm font-medium text-danger">
+              {codeError}
+            </p>
+          )}
+        </form>
+      )}
       {/* 1. What data this PC has */}
       <section data-sys-panel className="sys-panel">
         <div className="sys-panel-header">

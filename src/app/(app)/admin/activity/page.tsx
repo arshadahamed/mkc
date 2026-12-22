@@ -5,7 +5,7 @@ import { requireLiveAdmin } from "@/lib/auth/session";
 import { canInspectUserActivity, isSuperAdmin, superAdminNames } from "@/lib/auth/super-admin";
 import { deviceSummary } from "@/lib/device-info";
 import { getOnlineState } from "@/lib/presence";
-import { listDevices, listUsers, readActivity, type ActivityEntry } from "@/lib/store";
+import { listDevices, listUsers, readActivity, verifyActivityLog, type ActivityEntry } from "@/lib/store";
 import { page, str, type SearchParams } from "@/lib/queries/common";
 import { oneOf, readSort, sortRows, type SortOption } from "@/lib/sort";
 import { DesktopTable, Field, NoCell, NoHead, Pagination, Tag } from "@/components/ui";
@@ -83,7 +83,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const { key: sortKey, dir } = readSort(sp, SORTS, "at");
   const pg = page(sp, 100);
 
-  const [rawLogs, allUsers, allDevices] = await Promise.all([readActivity(5000), listUsers(), listDevices()]);
+  const [rawLogs, allUsers, allDevices, logCheck] = await Promise.all([readActivity(5000), listUsers(), listDevices(), verifyActivityLog()]);
   const superNames = superAdminNames(allUsers);
   const isSuperName = (name: string) => superNames.has(name.trim().toLowerCase());
   const all = viewerIsSuper ? rawLogs : rawLogs.filter((e) => !isSuperName(e.username));
@@ -180,6 +180,31 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
               <p className="mt-1.5 max-w-[68ch] text-sm leading-relaxed text-[#bdd0c9]">
                 Sign-ins, failed attempts, user changes, exports and restores in this web app. BUSY&rsquo;s own audit trail is shown on each voucher.
               </p>
+              {logCheck.state !== "empty" && (
+                <p
+                  role={logCheck.state === "broken" ? "alert" : undefined}
+                  className={`mt-2 flex max-w-[78ch] items-start gap-2 text-[0.8rem] leading-relaxed ${
+                    logCheck.state === "broken" ? "text-[#fecaca]" : logCheck.state === "intact" ? "text-[#bfe9cf]" : "text-[#fde68a]"
+                  }`}
+                >
+                  {logCheck.state === "intact" ? (
+                    <ShieldCheck size={15} className="mt-0.5 shrink-0 text-[#7fe0a5]" aria-hidden />
+                  ) : (
+                    <ShieldAlert size={15} className={`mt-0.5 shrink-0 ${logCheck.state === "broken" ? "text-[#fca5a5]" : "text-[#fcd34d]"}`} aria-hidden />
+                  )}
+                  <span>
+                    {logCheck.state === "intact" &&
+                      `Tamper check: ${int(logCheck.checked)} entr${logCheck.checked === 1 ? "y" : "ies"} verified, none changed or removed${
+                        logCheck.before ? `. ${int(logCheck.before)} older entr${logCheck.before === 1 ? "y was" : "ies were"} written before checking began.` : "."
+                      }`}
+                    {logCheck.state === "off" && "Tamper check is off: SESSION_SECRET isn\u2019t set, so new entries can\u2019t be signed."}
+                    {(logCheck.state === "broken" || logCheck.state === "warning") &&
+                      `${logCheck.state === "broken" ? "Tamper check failed" : "Tamper check"} at entry ${int(logCheck.problem?.line ?? 0)}${
+                        logCheck.problem?.at ? ` (${appTime(logCheck.problem.at)})` : ""
+                      }: ${logCheck.problem?.reason ?? ""}`}
+                  </span>
+                </p>
+              )}
             </div>
 
             <div className="no-print flex flex-wrap items-center gap-2">

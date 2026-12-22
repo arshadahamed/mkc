@@ -11,6 +11,8 @@
     "setup": "node scripts/setup-windows.mjs",
     "verify": "node scripts/verify-setup.mjs",
     "test": "node scripts/test-app.mjs",
+    "audit": "npm audit --omit=dev --audit-level=high",
+    "backup:restore": "node scripts/restore-data-backup.mjs",
     "demo:seed": "node scripts/seed-demo-db.mjs --switch --seed-json",
     "demo:sandbox": "node scripts/seed-demo-db.mjs",
     "demo:sandbox-json": "node scripts/seed-demo-db.mjs --sandbox-only",

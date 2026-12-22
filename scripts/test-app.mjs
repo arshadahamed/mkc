@@ -2357,6 +2357,145 @@ ORDER BY o.c, d.age ASC;
     assert.ok(!tr.sql.includes("ISNULL("), "MySQL translation must convert ISNULL to IFNULL");
   });
 
+  // ---- 6k. Second factor for restores, tamper-evident activity log, encrypted app-data backups ----
+  await runTest("Restore confirmation asks two-step accounts for a code, rejects wrong and replayed codes, and pauses after 5 wrong tries", async () => {
+    const store = loadTs("lib/store.ts");
+    const sf = loadTs("lib/auth/second-factor.ts");
+    const totpMod = loadTs("lib/auth/totp.ts");
+    const sec = loadTs("lib/secrets.ts");
+    const plain = await store.createUser({ username: "sf_plain", displayName: "No two-step", passwordHash: "h", role: "admin", permissions: [], active: true });
+    assert.deepEqual(await sf.confirmSecondFactor(plain.id, undefined), { ok: true }, "Accounts without two-step pass");
+
+    const secret = totpMod.newTotpSecret();
+    const mk = async (name) => {
+      const u = await store.createUser({ username: name, displayName: name, passwordHash: "h", role: "admin", permissions: [], active: true });
+      await store.updateUser(u.id, { totp: { secret: sec.sealSecret(secret, "totp"), enabledAt: new Date().toISOString(), lastStep: -1 } });
+      return u;
+    };
+    const a = await mk("sf_two");
+    const missing = await sf.confirmSecondFactor(a.id, "");
+    assert.equal(missing.ok, false);
+    assert.equal(missing.reason, "required");
+    const code = totpMod.totpAt(secret, totpMod.currentStep());
+    assert.deepEqual(await sf.confirmSecondFactor(a.id, code), { ok: true });
+    const replay = await sf.confirmSecondFactor(a.id, code);
+    assert.equal(replay.ok, false, "The same code can't be used twice");
+    assert.equal(replay.reason, "wrong");
+
+    const b = await mk("sf_limit");
+    const wrong = code === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) assert.equal((await sf.confirmSecondFactor(b.id, wrong)).reason, "wrong");
+    const limited = await sf.confirmSecondFactor(b.id, totpMod.totpAt(secret, totpMod.currentStep()));
+    assert.equal(limited.reason, "limited", "After 5 wrong codes even a right one waits");
+    assert.equal(limited.status, 429);
+    const later = await sf.confirmSecondFactor(b.id, totpMod.totpAt(secret, totpMod.currentStep()), Date.now() + 16 * 60_000);
+    assert.equal(later.ok, true, "The pause ends after 15 minutes");
+  });
+
+  await runTest("Activity chain spots edited, removed, inserted and cut-off entries, and allows deleting old activity", () => {
+    const chain = loadTs("lib/activity-chain.ts");
+    const key = chain.chainKey("activity-chain-test-secret-0123456789abcdef");
+    const other = chain.chainKey("another-secret-for-the-chain-0123456789abcd");
+    assert.equal(chain.chainKey("short"), null, "No key without a proper secret");
+    const old = [JSON.stringify({ at: "2026-01-01T00:00:00.000Z", username: "x", action: "Old line" })];
+    let lines = [...old];
+    let head = null;
+    const add = (i, ls = lines, hd = head) => {
+      const r = chain.chainEntry({ at: new Date(Date.UTC(2026, 1, 1 + i)).toISOString(), username: "u", action: `A${i}`, detail: i % 2 ? undefined : "d" }, ls.at(-1) ?? null, key, hd);
+      return { lines: [...ls, r.line.trimEnd()], head: r.head };
+    };
+    for (let i = 0; i < 6; i++) ({ lines, head } = add(i));
+    const text = (ls) => ls.join("\n") + "\n";
+    const ok = chain.verifyChain(text(lines), key, head);
+    assert.equal(ok.state, "intact");
+    assert.equal(ok.checked, 6);
+    assert.equal(ok.before, 1, "Lines from before the check are counted, not failed");
+    assert.equal(chain.verifyChain(text(lines), other, head).state, "broken", "A different secret fails");
+
+    const edited = [...lines];
+    edited[3] = edited[3].replace('"A2"', '"A2 changed"');
+    const e = chain.verifyChain(text(edited), key, head);
+    assert.equal(e.state, "broken");
+    assert.equal(e.problem.line, 4);
+    assert.match(e.problem.reason, /changed/);
+
+    const removed = lines.filter((_, i) => i !== 3);
+    assert.match(chain.verifyChain(text(removed), key, head).problem.reason, /missing/);
+    assert.match(chain.verifyChain(text(lines.slice(0, -2)), key, head).problem.reason, /end of the log/);
+    const inserted = [...lines.slice(0, 4), JSON.stringify({ at: "2026-02-03T00:00:00.000Z", username: "u", action: "Fake" }), ...lines.slice(4)];
+    assert.equal(chain.verifyChain(text(inserted), key, head).state, "broken", "A fake unmarked line inside the chain breaks it");
+    const appended = [...lines, JSON.stringify({ at: "2026-03-01T00:00:00.000Z", username: "u", action: "Older app" })];
+    assert.equal(chain.verifyChain(text(appended), key, head).state, "warning", "Unmarked lines after the chain are reported");
+    const forged = { ...head, s: head.s - 2 };
+    assert.match(chain.verifyChain(text(lines.slice(0, -2)), key, forged).problem.reason, /edited/, "An edited head record is caught");
+    assert.equal(chain.verifyChain(text(lines), key, null).state, "warning", "A missing head record is reported");
+
+    // Deleting old activity: the head moves first, then the log starts later and still checks out.
+    const kept = lines.slice(3);
+    const ph = chain.prunedHead(key, lines, kept, head);
+    assert.equal(chain.verifyChain(text(kept), key, ph).state, "intact");
+    assert.equal(chain.verifyChain(text(lines), key, ph).state, "intact", "An interrupted deletion still checks out");
+    assert.match(chain.verifyChain(text(kept.slice(1)), key, ph).problem.reason, /start of the log/, "Removing more than was deleted shows");
+    assert.match(chain.verifyChain(text(kept), key, head).problem.reason, /start of the log/, "Cutting the start without the head moving shows");
+    let next = add(9, kept, ph);
+    assert.equal(chain.verifyChain(text(next.lines), key, next.head).state, "intact", "Writing continues after a deletion");
+    const all = chain.prunedHead(key, lines, [], head);
+    assert.equal(chain.verifyChain("", key, all).state, "empty", "Deleting everything is allowed");
+    assert.equal(chain.verifyChain("", key, head).state, "broken", "An emptied log without a deletion shows");
+
+    // Removing the head and cutting the end can't be hidden by writing new entries: the alarm stays.
+    const cut = lines.slice(0, -2);
+    next = add(20, cut, null);
+    next = add(21, next.lines, next.head);
+    const r = chain.verifyChain(text(next.lines), key, next.head);
+    assert.equal(r.state, "broken");
+    assert.match(r.problem.reason, /missing/);
+    next = add(22, lines.slice(0, -1), head);
+    assert.match(chain.verifyChain(text(next.lines), key, next.head).problem.reason, /end of the log/);
+  });
+
+  await runTest("Store signs new activity lines and the check catches an edit on disk", async () => {
+    const store = loadTs("lib/store.ts");
+    await store.logActivity({ username: "boss", action: "Chain test 1" });
+    await store.logActivity({ username: "boss", action: "Chain test 2", detail: "x" });
+    const before = await store.verifyActivityLog();
+    assert.equal(before.state === "intact" || before.state === "warning", true, `Unexpected state ${before.state}`);
+    assert.ok(before.checked >= 2);
+    const file = path.join(tempDataDir, "activity.jsonl");
+    const textOnDisk = fs.readFileSync(file, "utf8");
+    assert.ok(/"h":"/.test(textOnDisk.trim().split("\n").at(-1)), "New lines carry a check mark");
+    fs.writeFileSync(file, textOnDisk.replace('"Chain test 1"', '"Chain test X"'));
+    assert.equal((await store.verifyActivityLog()).state, "broken");
+    fs.writeFileSync(file, textOnDisk);
+    assert.equal((await store.verifyActivityLog()).state, before.state);
+  });
+
+  await runTest("App-data backups are encrypted, open only with the right key, and unpack the data files", async () => {
+    const backup = loadTs("lib/data-backup.ts");
+    const { pathToFileURL } = await import("node:url");
+    const opener = await import(pathToFileURL(path.join(root, "scripts", "restore-data-backup.mjs")).href);
+    const sealedBuf = backup.sealBackup(Buffer.from(JSON.stringify({ hello: "world" })), "correct horse battery staple");
+    assert.equal(sealedBuf.subarray(0, 8).toString("ascii"), "MKCDATA1");
+    assert.equal(sealedBuf.includes(Buffer.from("world")), false, "Contents are not readable in the file");
+    assert.deepEqual(opener.openBackup(sealedBuf, "correct horse battery staple"), { hello: "world" });
+    assert.throws(() => opener.openBackup(sealedBuf, "wrong passphrase 123456"), /key/);
+    const tampered = Buffer.from(sealedBuf);
+    tampered[tampered.length - 1] ^= 1;
+    assert.throws(() => opener.openBackup(tampered, "correct horse battery staple"), /changed/);
+
+    const r = await backup.makeDataBackup("test");
+    assert.ok(fs.existsSync(r.file));
+    assert.ok(r.file.startsWith(path.join(tempDataDir, "backups")));
+    const bundle = opener.openBackup(fs.readFileSync(r.file), process.env.SESSION_SECRET);
+    const names = bundle.files.map((f) => f.path);
+    assert.ok(names.includes("users.json"), "users.json is in the backup");
+    assert.equal(names.some((n) => n.startsWith("backups/")), false, "Backups don't include older backups");
+    const st = await backup.backupStatus();
+    assert.equal(st.count, 1);
+    assert.equal(st.keyFrom, "SESSION_SECRET");
+    assert.equal(st.onSameDisk, true);
+  });
+
   // ---- 7. Optional Live HTTP Checks (--live <baseUrl>) ----
   const liveIdx = process.argv.indexOf("--live");
   if (liveIdx >= 0) {

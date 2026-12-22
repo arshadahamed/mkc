@@ -6,6 +6,7 @@ import { z } from "zod";
 import { clientIp, requireAdmin, requireLiveAdmin, type SessionUser } from "@/lib/auth/session";
 import type { FormState } from "@/lib/auth/actions";
 import { passwordProblem } from "@/lib/auth/password-policy";
+import { confirmSecondFactor } from "@/lib/auth/second-factor";
 import { revokeAllQuickPinsForUser, revokeQuickPinsForDeviceId } from "@/lib/auth/quick-pin-store";
 import {
   createUser,
@@ -731,8 +732,23 @@ export async function refreshDataAction(): Promise<FormState> {
   return { ok: "Done. Every screen reads fresh figures from BUSY on its next load." };
 }
 
+/** Settings > Maintenance > App data backups: make an encrypted copy of the app's data folder now. */
+export async function backupDataNowAction(): Promise<FormState> {
+  const admin = await requireLiveAdmin();
+  const stepUp = fullAuthBlock(admin);
+  if (stepUp) return stepUp;
+  try {
+    const { makeDataBackup } = await import("@/lib/data-backup");
+    const r = await makeDataBackup(admin.username);
+    revalidatePath("/admin/settings");
+    return { ok: `Saved an encrypted copy of ${r.files} files (${Math.max(1, Math.round(r.bytes / 1024))} KB).` };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't make the backup." };
+  }
+}
+
 /** Settings > Maintenance: put back settings from a backup file (the browser reads the file and sends its text). */
-export async function restoreSettingsAction(backup: string): Promise<FormState> {
+export async function restoreSettingsAction(backup: string, code?: string): Promise<FormState> {
   const admin = await requireLiveAdmin();
   const stepUp = fullAuthBlock(admin);
   if (stepUp) return stepUp;
@@ -746,6 +762,19 @@ export async function restoreSettingsAction(backup: string): Promise<FormState> 
   }
   const plan = planRestore(json);
   if ("error" in plan) return { error: plan.error };
+  // Importing replaces the sign-in rules too, so an account with two-step sign-in confirms with a current code.
+  const second = await confirmSecondFactor(admin.id, code);
+  if (!second.ok) {
+    if (second.reason !== "required") {
+      await logActivity({
+        username: admin.username,
+        action: "Settings restore refused",
+        detail: second.reason === "limited" ? "too many wrong two-step codes" : "wrong two-step code",
+        ip: await clientIp(),
+      });
+    }
+    return { error: second.reason === "required" ? undefined : second.error, needsCode: true };
+  }
 
   const aside = await copySettingsAside();
   let keptTwoStep = false;

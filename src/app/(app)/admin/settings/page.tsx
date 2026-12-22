@@ -68,6 +68,7 @@ import {
   deleteTargetAction,
   pruneActivityAction,
   refreshDataAction,
+  backupDataNowAction,
   saveBusinessAction,
   saveBrandingAction,
   saveDefaultsAction,
@@ -109,6 +110,7 @@ import { listActiveLockouts } from "@/lib/auth/lockouts";
 import { getOnlineState } from "@/lib/presence";
 import { hoursText } from "@/lib/auth/hours";
 import { SettingsRestore } from "@/components/settings-restore";
+import { backupStatus } from "@/lib/data-backup";
 import { SettingsDownload } from "@/components/settings-download";
 import { AUTH_APPS } from "@/lib/auth/auth-apps";
 import { BRAND_LIMITS, brandUrl } from "@/lib/branding";
@@ -1240,6 +1242,9 @@ function evaluateSecurityPosture(s: Settings, activeCount: number, withTwoStepCo
   // Behind the tunnel (TRUST_PROXY=true) HTTPS visits get Secure cookies and HSTS even when LAN HTTP is allowed.
   const httpsVisitsSecure = !cookieSecure && process.env.TRUST_PROXY === "true";
   const hasSessionSecret = Boolean(process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 32);
+  // Behind Cloudflare, the visitor address comes from a header; EDGE_SHARED_SECRET proves the tunnel sent it.
+  const proxied = process.env.TRUST_PROXY === "true";
+  const edgeLocked = !proxied || Boolean(process.env.EDGE_SHARED_SECRET && process.env.EDGE_SHARED_SECRET.length >= 16);
   const twoStepRatio = activeCount > 0 ? withTwoStepCount / activeCount : 1;
 
   const checks = [
@@ -1304,10 +1309,12 @@ function evaluateSecurityPosture(s: Settings, activeCount: number, withTwoStepCo
     },
     {
       label: "Transport & cookie signing",
-      ok: (cookieSecure || httpsVisitsSecure) && hasSessionSecret,
-      pts: (cookieSecure ? 5 : httpsVisitsSecure ? 4 : 0) + (hasSessionSecret ? 5 : 0),
+      ok: (cookieSecure || httpsVisitsSecure) && hasSessionSecret && edgeLocked,
+      pts: (cookieSecure ? 4 : httpsVisitsSecure ? 3 : 0) + (hasSessionSecret ? 4 : 0) + (edgeLocked ? 2 : 0),
       max: 10,
-      detail: `${cookieSecure ? "HTTPS cookies on" : httpsVisitsSecure ? "Secure cookies on HTTPS visits, plain on LAN HTTP" : "COOKIE_SECURE off (HTTP/LAN)"} · ${hasSessionSecret ? "SESSION_SECRET set" : "SESSION_SECRET short/missing"}`,
+      detail: `${cookieSecure ? "HTTPS cookies on" : httpsVisitsSecure ? "Secure cookies on HTTPS visits, plain on LAN HTTP" : "COOKIE_SECURE off (HTTP/LAN)"} · ${hasSessionSecret ? "SESSION_SECRET set" : "SESSION_SECRET short/missing"}${
+        proxied ? (edgeLocked ? " · Tunnel header locked" : " · Visitor address header not locked: set EDGE_SHARED_SECRET") : ""
+      }`,
     },
   ];
 
@@ -2130,7 +2137,7 @@ async function AiTab({ s }: { s: Settings }) {
 }
 
 async function MaintenanceTab({ s, hidden }: { s: Settings; hidden: boolean }) {
-  const stats = await activityStats();
+  const [stats, backups] = await Promise.all([activityStats(), backupStatus()]);
   const cache = queryCacheStats();
   const mode = s.maintenance.mode;
   return (
@@ -2336,6 +2343,44 @@ async function MaintenanceTab({ s, hidden }: { s: Settings; hidden: boolean }) {
               )}
             </p>
           </ActionForm>
+        </Panel>
+        <Panel title="App data backups">
+          <div className="flex flex-col gap-3 p-4 text-sm text-ink-2">
+            <p>
+              Every day the app makes an encrypted copy of its own data: users, devices, settings, collections notes, quotes, routes and the
+              activity log. BUSY&rsquo;s books have their own backups; this covers what only this app holds.
+            </p>
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-[auto_1fr]">
+              <dt className="text-xs text-ink-3">Newest copy</dt>
+              <dd className="text-ink">
+                {backups.latest ? `${appTime(backups.latest.at)} (${int(Math.max(1, Math.round(backups.latest.bytes / 1024)))} KB)` : "None yet"}
+                {backups.count > 1 && <span className="text-ink-3">{` \u00b7 ${int(backups.count)} kept, up to ${int(backups.keep)}`}</span>}
+              </dd>
+              <dt className="text-xs text-ink-3">Folder</dt>
+              <dd className="break-all font-mono text-xs text-ink">{backups.dir}</dd>
+              <dt className="text-xs text-ink-3">Key</dt>
+              <dd className="text-ink">
+                {backups.keyFrom === "BACKUP_PASSPHRASE"
+                  ? "Your backup passphrase (BACKUP_PASSPHRASE)"
+                  : backups.keyFrom === "SESSION_SECRET"
+                    ? "The app\u2019s sign-in secret (SESSION_SECRET)"
+                    : "Not set: backups can\u2019t be made"}
+              </dd>
+            </dl>
+            {!backups.enabled && <p className="text-sm text-coconut-ink">Daily backups are turned off (DATA_BACKUP=off in .env.local).</p>}
+            {backups.onSameDisk && (
+              <p className="text-xs text-ink-3">
+                The copies are inside the app&rsquo;s own folder, so a failed disk would take both. Set BACKUP_DIR in .env.local to another drive or a
+                synced cloud folder.
+              </p>
+            )}
+            <ActionForm action={backupDataNowAction} submit="Back up now" className="flex flex-col gap-2 border-t border-rule pt-3">
+              <p className="text-xs text-ink-3">
+                To open a copy: <span className="font-mono">npm run backup:restore -- &lt;file&gt;</span> unpacks it into a new folder and never
+                changes the live data.
+              </p>
+            </ActionForm>
+          </div>
         </Panel>
         <Panel title="Settings backup">
           <div className="flex flex-col gap-3 p-4 text-sm text-ink-2">

@@ -1,0 +1,16 @@
+# Weekly check of the npm packages for security fixes and updates. Dependabot opens a pull request for each group;
+# nothing changes on the server until a pull request is merged and the server pulls and rebuilds.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Colombo
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+    labels: ["dependencies"]

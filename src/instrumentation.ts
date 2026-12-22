@@ -17,6 +17,9 @@ export async function register() {
     // Read-only BUSY Sales & Receipt SMS watcher (Text.lk v3; active only when enabled in Settings).
     const { ensureSmsBusySchedule } = await import("@/lib/sms-service");
     ensureSmsBusySchedule();
+    // Daily encrypted copy of this app's own data folder (users, settings, CRM, logs); see lib/data-backup.ts.
+    const { ensureDataBackupSchedule } = await import("@/lib/data-backup");
+    ensureDataBackupSchedule();
     const { getPool, screenEngine, withEngine } = await import("@/lib/db");
     const engine = await screenEngine();
     if (engine === "mssql") await getPool();

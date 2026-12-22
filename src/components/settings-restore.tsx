@@ -15,6 +15,35 @@ export function SettingsRestore() {
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
+  /** Set when the account has two-step sign-in: the restore waits for a current code. */
+  const [askCode, setAskCode] = useState(false);
+  const [code, setCode] = useState("");
+
+  async function restore(withCode?: string) {
+    if (!file) return;
+    setBusy(true);
+    setMsg({});
+    try {
+      const r = await restoreSettingsAction(await file.text(), withCode);
+      if (r.needsCode) {
+        setAskCode(true);
+        setCode("");
+        setMsg(r.error ? { error: r.error } : {});
+        return;
+      }
+      setMsg(r);
+      if (r.ok) {
+        setAskCode(false);
+        setFile(null);
+        if (input.current) input.current.value = "";
+        router.refresh();
+      }
+    } catch {
+      setMsg({ error: "Couldn't restore the settings. Check the connection and try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="flex flex-col gap-2 border-t border-rule pt-3">
@@ -28,6 +57,7 @@ export function SettingsRestore() {
           className="sr-only"
           onChange={(e) => {
             setMsg({});
+            setAskCode(false);
             const f = e.target.files?.[0] ?? null;
             if (f && f.size > 900_000) {
               setMsg({ error: "That file is too big to be a settings backup." });
@@ -49,21 +79,7 @@ export function SettingsRestore() {
             disabled={busy}
             onClick={async () => {
               if (!window.confirm(`Replace the current settings with the ones in ${file.name}? A copy of the current settings is kept in the data folder.`)) return;
-              setBusy(true);
-              setMsg({});
-              try {
-                const r = await restoreSettingsAction(await file.text());
-                setMsg(r);
-                if (r.ok) {
-                  setFile(null);
-                  if (input.current) input.current.value = "";
-                  router.refresh();
-                }
-              } catch {
-                setMsg({ error: "Couldn't restore the settings. Check the connection and try again." });
-              } finally {
-                setBusy(false);
-              }
+              await restore();
             }}
             className="inline-flex h-10 items-center gap-2 rounded-md bg-danger px-3 text-sm font-semibold text-white hover:bg-danger/90 disabled:opacity-60 md:h-9"
           >
@@ -71,6 +87,38 @@ export function SettingsRestore() {
           </button>
         )}
       </div>
+      {askCode && file && (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await restore(code);
+          }}
+        >
+          <label className="flex flex-col gap-1 text-xs font-medium text-ink-3">
+            Two-step code to confirm
+            <input
+              id="settings-restore-code"
+              className="field-input w-44"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              maxLength={20}
+              spellCheck={false}
+              disabled={busy}
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={busy || code.trim().length < 6}
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-danger px-3 text-sm font-semibold text-white hover:bg-danger/90 disabled:opacity-60 md:h-9"
+          >
+            {busy && <Loader2 size={15} className="animate-spin" />} Confirm and restore
+          </button>
+        </form>
+      )}
       <p className="text-xs text-ink-3">Business details, price names, targets, limits, notices and rules come back. The AI key, uploaded logo and icon, users and devices are not changed.</p>
       {msg.error && (
         <p role="alert" className="text-sm text-danger">

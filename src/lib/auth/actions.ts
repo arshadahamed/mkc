@@ -8,6 +8,7 @@ import { getDevice, getSettings, getUserById, getUserByUsername, logActivity, MO
 import { openSecret, sealSecret } from "@/lib/secrets";
 import { passwordProblem } from "./password-policy";
 import { matchRecoveryCode, newRecoveryCodes, newTotpSecret, otpauthUri, verifyTotp } from "./totp";
+import { checkSecondFactor } from "./second-factor";
 import { authAppName, isAuthApp, type AuthApp } from "./auth-apps";
 import { clientIp, endPending, endSession, getCurrentUser, readPending, revokeBrowserQuickPin, startPath, startPending, startSession, twoStepRequired, type SessionUser } from "./session";
 import { QUICK_PIN_IDLE_MINUTES } from "./quick-pin-policy";
@@ -35,6 +36,8 @@ export interface FormState {
   app?: AuthApp;
   /** True when a limited `quick` PIN session tried a protected action and must confirm the password first. */
   stepUp?: boolean;
+  /** True when the action replaces data and the account must confirm it with a current two-step code. */
+  needsCode?: boolean;
 }
 
 // ---------- throttling ----------
@@ -579,23 +582,6 @@ export async function confirmTwoStepAction(_prev: FormState, form: FormData): Pr
   await restartSession(updated);
   await logActivity({ username: full.username, action: "Turned on two-step sign-in", detail: authAppName(app), ip: await clientIp() });
   return { ok: "Two-step sign-in is on. Save these recovery codes now.", codes };
-}
-
-async function checkSecondFactor(full: AppUser, value: string): Promise<boolean> {
-  const v = value.trim();
-  if (/^\d{6}$/.test(v.replace(/\s/g, ""))) {
-    const secret = full.totp ? openSecret(full.totp.secret, "totp") : null;
-    const step = secret ? verifyTotp(secret, v, full.totp?.lastStep ?? -1) : null;
-    if (step !== null) {
-      await updateUser(full.id, { totp: { ...full.totp!, lastStep: step } });
-      return true;
-    }
-    return false;
-  }
-  const idx = matchRecoveryCode(v, full.recoveryCodes);
-  if (idx < 0) return false;
-  await updateUser(full.id, { recoveryCodes: (full.recoveryCodes ?? []).map((c, i) => (i === idx ? { ...c, usedAt: new Date().toISOString() } : c)) });
-  return true;
 }
 
 export async function disableTwoStepAction(_prev: FormState, form: FormData): Promise<FormState> {

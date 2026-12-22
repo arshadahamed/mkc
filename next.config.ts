@@ -53,11 +53,12 @@ function devOrigins(): string[] {
 }
 
 /**
- * Full Content-Security-Policy, sent as Report-Only for now: the browser console lists anything it would block, without
- * blocking it. Once a few days of normal use show no reports, it can replace the enforced policy below.
- * Next.js injects inline scripts without nonces, so 'unsafe-inline' stays for scripts; dev mode also needs 'unsafe-eval'.
+ * Full Content-Security-Policy: pages may only load scripts, styles, images, fonts and data from this site, and frames
+ * only from Google Maps. Next.js injects inline scripts without nonces, so 'unsafe-inline' stays for scripts; dev mode
+ * also needs 'unsafe-eval'. If something stops working after an update, set CSP_REPORT_ONLY=true in .env.local: the
+ * browser console then lists what the policy would block without blocking it, and only the basic rules are enforced.
  */
-function reportOnlyCsp(): string {
+function fullCsp(): string {
   const dev = process.env.NODE_ENV !== "production";
   return [
     "default-src 'self'",
@@ -101,14 +102,19 @@ const nextConfig: NextConfig = {
   // Browser-side protections for every page (sign-in included).
   async headers() {
     const https = process.env.COOKIE_SECURE === "true";
+    const cspReportOnly = process.env.CSP_REPORT_ONLY === "true";
     return [
       {
         source: "/:path*",
         headers: [
           // Nobody can show these pages inside a frame (stops click-jacking of the sign-in form).
           { key: "X-Frame-Options", value: "DENY" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
-          { key: "Content-Security-Policy-Report-Only", value: reportOnlyCsp() },
+          ...(cspReportOnly
+            ? [
+                { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+                { key: "Content-Security-Policy-Report-Only", value: fullCsp() },
+              ]
+            : [{ key: "Content-Security-Policy", value: fullCsp() }]),
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "same-origin" },
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
