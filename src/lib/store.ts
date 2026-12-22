@@ -566,11 +566,31 @@ export async function saveSuperAdmin(
   });
 }
 
-export async function updateUser(id: string, patch: Partial<Omit<AppUser, "id" | "createdAt">>): Promise<AppUser> {
+/** Thrown by updateUser when the account isn't as it was when the caller checked it. */
+export class AccountChangedError extends Error {
+  constructor() {
+    super("This account was changed a moment ago, so nothing was saved. Check it and try again.");
+  }
+}
+
+/**
+ * `expected`: the account as the caller read it before deciding the change is allowed. If its role, active state or
+ * session version has changed since, nothing is saved, so two requests at once can't add up to a change that neither
+ * was allowed to make.
+ */
+export async function updateUser(
+  id: string,
+  patch: Partial<Omit<AppUser, "id" | "createdAt">>,
+  expected?: Pick<AppUser, "role" | "active" | "sessionVersion">,
+): Promise<AppUser> {
   return serial(async () => {
     const users = await listUsers();
     const idx = users.findIndex((u) => u.id === id);
     if (idx < 0) throw new Error("That user no longer exists.");
+    const cur = users[idx];
+    if (expected && (cur.role !== expected.role || cur.active !== expected.active || cur.sessionVersion !== expected.sessionVersion)) {
+      throw new AccountChangedError();
+    }
     if (patch.username && users.some((u) => u.id !== id && u.username.toLowerCase() === patch.username!.toLowerCase())) {
       throw new Error(`The username "${patch.username}" is already taken.`);
     }

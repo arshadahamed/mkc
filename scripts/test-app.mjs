@@ -2397,6 +2397,27 @@ ORDER BY o.c, d.age ASC;
     assert.equal(sf.checkSecondFactor, undefined, "The check without a limit can't be called from elsewhere");
   });
 
+  await runTest("An account changed since it was checked isn't overwritten, so two requests at once can't add up", async () => {
+    const store = loadTs("lib/store.ts");
+    const u = await store.createUser({ username: "race_viewer", displayName: "Race", passwordHash: "h", role: "viewer", permissions: ["items"], active: false });
+    const seen = await store.getUserById(u.id);
+    // Two changes decided from the same reading: only the first is saved.
+    const both = await Promise.allSettled([
+      store.updateUser(u.id, { role: "admin" }, seen),
+      store.updateUser(u.id, { active: true }, seen),
+    ]);
+    assert.deepEqual(both.map((r) => r.status), ["fulfilled", "rejected"]);
+    assert.ok(both[1].reason instanceof store.AccountChangedError);
+    const now = await store.getUserById(u.id);
+    assert.deepEqual([now.role, now.active], ["admin", false], "Never an active administrator");
+    // A stale save can't undo a sign-out either.
+    await store.updateUser(u.id, { sessionVersion: now.sessionVersion + 1 });
+    await assert.rejects(store.updateUser(u.id, { displayName: "Old form", sessionVersion: now.sessionVersion }, now), store.AccountChangedError);
+    await store.updateUser(u.id, { displayName: "New form" }, await store.getUserById(u.id));
+    assert.equal((await store.getUserById(u.id)).displayName, "New form");
+    await store.deleteUser(u.id);
+  });
+
   await runTest("Activity chain spots edited, removed, inserted and cut-off entries, and allows deleting old activity", () => {
     const chain = loadTs("lib/activity-chain.ts");
     const key = chain.chainKey("activity-chain-test-secret-0123456789abcdef");

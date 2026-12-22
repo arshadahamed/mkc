@@ -9,6 +9,7 @@ import { passwordProblem } from "@/lib/auth/password-policy";
 import { confirmSecondFactor } from "@/lib/auth/second-factor";
 import { revokeAllQuickPinsForUser, revokeQuickPinsForDeviceId } from "@/lib/auth/quick-pin-store";
 import {
+  AccountChangedError,
   createUser,
   deleteUser,
   getLiveSettings,
@@ -21,6 +22,7 @@ import {
   saveSettings,
   updateSettings,
   updateUser,
+  type AppUser,
   type DefaultPeriod,
   type ModuleKey,
   type Role,
@@ -120,6 +122,17 @@ async function secondFactorBlock(admin: SessionUser, form: FormData, what: strin
   return { error: r.reason === "required" ? undefined : r.error, needsCode: true };
 }
 
+/** Saves a change to the account that was just checked, or says so when it was changed in the meantime. */
+async function updateCheckedUser(target: AppUser, patch: Parameters<typeof updateUser>[1]): Promise<FormState | null> {
+  try {
+    await updateUser(target.id, patch, target);
+    return null;
+  } catch (err) {
+    if (err instanceof AccountChangedError) return { error: err.message };
+    throw err;
+  }
+}
+
 export async function createUserAction(_prev: FormState, form: FormData): Promise<FormState> {
   const admin = await requireLiveAdmin();
   const stepUp = fullAuthBlock(admin);
@@ -193,21 +206,22 @@ export async function updateUserAction(_prev: FormState, form: FormData): Promis
     return { error: "You can't disable or demote your own account. Ask another administrator." };
   }
 
-  // Making someone an administrator, or switching a disabled administrator back on.
-  if (role === "admin" && active && (target.role !== "admin" || !target.active)) {
+  // Making someone an administrator (even a disabled one), or switching a disabled administrator back on.
+  if (role === "admin" && (target.role !== "admin" || (active && !target.active))) {
     const block = await secondFactorBlock(admin, form, `giving ${target.username} administrator access`);
     if (block) return block;
   }
 
   // Disabling or changing role signs the user out everywhere.
   const bump = target.active !== active || target.role !== role ? 1 : 0;
-  await updateUser(target.id, {
+  const problem = await updateCheckedUser(target, {
     displayName: parsed.data.displayName,
     role,
     active,
     permissions,
     sessionVersion: target.sessionVersion + bump,
   });
+  if (problem) return problem;
   if (bump) {
     clearUserPresence(target.id);
     await revokeAllQuickPinsForUser(target.id);
@@ -286,7 +300,8 @@ export async function toggleBlockUserAction(_prev: FormState, form: FormData): P
     return { error: "Keep at least one active administrator." };
   }
   if (block) {
-    await updateUser(id, { active: false, sessionVersion: target.sessionVersion + 1 });
+    const problem = await updateCheckedUser(target, { active: false, sessionVersion: target.sessionVersion + 1 });
+    if (problem) return problem;
     await revokeAllQuickPinsForUser(id);
     clearUserPresence(id);
     await logActivity({ username: admin.username, action: "Blocked user", detail: target.username, ...devMeta(admin), ip: await clientIp() });
@@ -298,7 +313,8 @@ export async function toggleBlockUserAction(_prev: FormState, form: FormData): P
     const refused = await secondFactorBlock(admin, form, `unblocking administrator ${target.username}`);
     if (refused) return { error: refused.error ?? 'Unblocking an administrator needs your two-step code. Open Edit, tick "Account is active", then save.' };
   }
-  await updateUser(id, { active: true });
+  const problem = await updateCheckedUser(target, { active: true });
+  if (problem) return problem;
   await logActivity({ username: admin.username, action: "Unblocked user", detail: target.username, ...devMeta(admin), ip: await clientIp() });
   revalidatePath("/admin/users");
   return { ok: `Unblocked ${target.username}. They can sign in again.` };
