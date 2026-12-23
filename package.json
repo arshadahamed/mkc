@@ -50,6 +50,6 @@
     "eslint-config-next": "16.4.6",
     "svgpath": "^2.6.0",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^7"
   }
 }
