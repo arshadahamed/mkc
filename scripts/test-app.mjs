@@ -2459,6 +2459,25 @@ ORDER BY o.c, d.age ASC;
     for (const m of [u, ...many]) await store.deleteUser(m.id);
   });
 
+  await runTest("Every BUSY query fixes the date order first, so dates are read the same whatever language the SQL login uses", async () => {
+    const db = loadTs("lib/db.ts");
+    const before = globalThis.__busyPool;
+    const sent = [];
+    const answer = { recordset: [], recordsets: [[]] };
+    globalThis.__busyPool = Promise.resolve({ connected: true, request: () => ({ input() {}, query: async (text) => (sent.push(text), answer) }) });
+    try {
+      const opts = { database: null, engine: "mssql" };
+      const text = "SELECT CAST(@day AS datetime) AS d";
+      await db.query(text, { day: "2026-12-23" }, { ...opts, fresh: true });
+      await db.queryMany(text, { day: "2026-12-23" }, { ...opts, fresh: true });
+      await db.query(text, { day: "2026-12-24" }, opts); // also asks whether the data changed
+    } finally {
+      globalThis.__busyPool = before;
+    }
+    assert.ok(sent.length >= 3);
+    for (const text of sent) assert.match(text, /^(SET [^;]+;\s*)*SET DATEFORMAT ymd;/, `British English would read 2026-12-23 as month 23: ${text.slice(0, 90)}`);
+  });
+
   await runTest("Activity chain spots edited, removed, inserted and cut-off entries, and allows deleting old activity", () => {
     const chain = loadTs("lib/activity-chain.ts");
     const key = chain.chainKey("activity-chain-test-secret-0123456789abcdef");

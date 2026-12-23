@@ -14,6 +14,27 @@ npm run version:major   # Breaking changes (e.g. 1.2.0 -> 2.0.0)
 
 ---
 
+## [1.11.0] - 2026-12-23
+
+### Added
+- **Current Stock on the Price List** (`/price-list`): every product shows its BUSY stock with its unit (and the loose amount for items sold loose), "Out of stock" and "Below zero" tags, a stock filter that the CSV export follows, and "Most in stock" / "Least in stock" sorting. Stock stays off printed price lists.
+- **Daily Encrypted Backups of the App's Data** (`Settings → Maintenance`, `npm run backup:restore`): an AES-256-GCM backup of the data folder every day, a status panel and "Back up now". Restoring always unpacks into a new private folder.
+- **Tamper Check on the Activity Log** (`Admin → Activity`): entries are signed and linked to the one before, and the screen shows whether any were changed, removed or cut off.
+
+### Fixed
+- **Dashboard Failing, or Showing Another Day's Figures, on Some SQL Servers** (`src/lib/db.ts`): when the SQL Server login's language uses day-month order (for example British English), dates from the 13th of a month onwards failed with "This screen failed to load", and the 1st to the 12th quietly showed a different day. Every BUSY query now sets the date order itself, so the login's language no longer matters.
+- **Customer Pages Failing to Load** (`/customers/[code]`): fixed the page-size menu that broke every customer page in 1.10.0.
+- **Saves Undoing Each Other** (`src/lib/store.ts`, `src/lib/write-queue.ts`): saves always start from the file on disk and wait for each other, so two changes at the same moment are both kept.
+
+### Security
+- With two-step sign-in on, a current code is also asked for before a database restore, cloud sync or settings import, before resetting another account's password or two-step, and before giving anyone administrator access or switching a disabled administrator back on.
+- Sign-in lockouts double on each repeat (up to 24 hours) and survive restarts; devices an account already uses are counted separately, so nobody else can lock the owner out.
+- Database restore is limited to the Super Administrator, and first-time setup works only from the shop PC or shop network.
+- The full Content-Security-Policy is enforced (`CSP_REPORT_ONLY=true` reverts), and visits over HTTPS get Secure cookies and HSTS.
+- Optional `EDGE_SHARED_SECRET` so the visitor's address is believed only from the Cloudflare Tunnel, a daily limit for automatic SMS (default 200), and webhooks to private addresses are refused.
+- Weekly dependency checks and `npm run audit`.
+
+---
 ## [1.10.0] - 2026-12-21
 
 ### Added

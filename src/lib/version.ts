@@ -15,9 +15,9 @@ export interface ReleaseEntry {
   highlights: string[];
 }
 
-const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.10.0";
+const semver = process.env.NEXT_PUBLIC_APP_VERSION || "1.11.0";
 const build = process.env.NEXT_PUBLIC_APP_BUILD || "";
-const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-21";
+const buildDate = process.env.NEXT_PUBLIC_APP_BUILD_DATE || "2026-12-23";
 const isProd = process.env.NODE_ENV === "production";
 
 export const APP_VERSION = {
@@ -30,6 +30,16 @@ export const APP_VERSION = {
 } as const;
 
 export const RELEASE_HISTORY: readonly ReleaseEntry[] = [
+  {
+    version: "1.11.0",
+    date: "2026-12-23",
+    title: "Dashboard Date Fix, Stock on the Price List, Daily Encrypted Backups & Stronger Two-Step",
+    highlights: [
+      "Fixed the Dashboard and other dated screens on SQL Servers whose login language uses day-month order (such as British English): from the 13th of a month they failed to load, and on the 1st to the 12th they showed another day's figures. Customer pages load again, and two saves at the same moment no longer undo each other.",
+      "Added current stock to every product on the Price list with out-of-stock and below-zero tags, a stock filter and stock sorting, plus a daily encrypted backup of the app's data under Settings → Maintenance.",
+      "Two-step codes now also protect restores, password and two-step resets, and administrator access. The Activity log shows whether any entry was changed or removed, and repeated wrong sign-ins lock for longer each time.",
+    ],
+  },
   {
     version: "1.10.0",
     date: "2026-12-21",

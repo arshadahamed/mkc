@@ -216,7 +216,9 @@ function bind(request: sql.Request, params: Params) {
   }
 }
 
-const PREFIX = "SET NOCOUNT ON; SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;\n";
+// DATEFORMAT: the app sends days as text like "2026-12-23". A SQL login whose language is, say, British English reads
+// that as year-day-month, so days 1 to 12 would quietly show another day's figures and later days would fail.
+const PREFIX = "SET NOCOUNT ON; SET DATEFORMAT ymd; SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;\n";
 
 /* Read-only guard: see sql-guard.ts. */
 export { assertReadOnly, ReadOnlyViolation } from "./sql-guard";
